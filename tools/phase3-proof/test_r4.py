@@ -417,29 +417,42 @@ class Backfill(unittest.TestCase):
 
 
 class Allowlist(unittest.TestCase):
-    def test_the_skeleton_is_aero_only_and_every_entry_a_todo(self):
+    """The filled R4 gate (Task 10, signed 2026-11-28): AERO only, exact paths, no todo, headline flows bounded."""
+
+    def test_aero_only_exact_paths_no_todo(self):
         entries = flatdiff.load_allowlist(HERE / "r4-allowlist.json")
         self.assertEqual(list(entries), ["aero"])
         self.assertTrue(entries["aero"])
         for e in entries["aero"]:
-            self.assertIs(e.get("todo"), True, e["glob"])
+            self.assertNotIn("todo", e, e["glob"])
+            self.assertNotIn("*", e["glob"])
             self.assertTrue(e["glob"].startswith(("incomeStatement.", "notes")), e["glob"])
-            for k in ("rel", "abs", "ratio", "old", "new", "absent"):
-                self.assertNotIn(k, e, e["glob"])  # values are the controller's (Task 10)
+            self.assertTrue(e["reason"].startswith("R4 class "), e["glob"])
 
-    def test_the_skeleton_allows_nothing_yet(self):
-        old = {"asset": "aero", "incomeStatement": {"revenue": {"annualized": 1.0}}}
-        new = {"asset": "aero", "incomeStatement": {"revenue": {"annualized": 2.0}}}
+    def test_headline_flows_are_bounded(self):
+        by = {e["glob"]: e for e in flatdiff.load_allowlist(HERE / "r4-allowlist.json")["aero"]}
+        self.assertEqual(by["incomeStatement.revenue.annualized"]["ratio"], [1.0, 1.16])
+        self.assertEqual(by["incomeStatement.holders.annualized"]["ratio"], [0.94, 1.04])
+        self.assertEqual(by["incomeStatement.scope"]["new"], "complete")
+
+    def _gate(self, old, new):
         d = Path(tempfile.mkdtemp(prefix="r4-al-"))
         try:
             (d / "o.json").write_text(json.dumps(old))
             (d / "n.json").write_text(json.dumps(new))
-            p = subprocess.run([sys.executable, str(HERE / "flatdiff.py"), str(d / "o.json"), str(d / "n.json"), "--allow",
-                                str(HERE / "r4-allowlist.json"), "--asset", "aero"], capture_output=True, text=True)
-            self.assertEqual(p.returncode, 1, p.stdout)
-            self.assertIn("WARN todo", p.stdout)
+            return subprocess.run([sys.executable, str(HERE / "flatdiff.py"), str(d / "o.json"), str(d / "n.json"), "--allow",
+                                   str(HERE / "r4-allowlist.json"), "--asset", old["asset"]], capture_output=True, text=True)
         finally:
             shutil.rmtree(d)
+
+    def test_a_revenue_move_outside_the_band_fails(self):
+        old = {"asset": "aero", "incomeStatement": {"revenue": {"annualized": 100.0}}}
+        self.assertEqual(self._gate(old, {"asset": "aero", "incomeStatement": {"revenue": {"annualized": 108.0}}}).returncode, 0)
+        self.assertEqual(self._gate(old, {"asset": "aero", "incomeStatement": {"revenue": {"annualized": 120.0}}}).returncode, 1)
+
+    def test_other_assets_have_no_entry(self):
+        old = {"asset": "crv", "incomeStatement": {"revenue": {"annualized": 1.0}}}
+        self.assertEqual(self._gate(old, {"asset": "crv", "incomeStatement": {"revenue": {"annualized": 1.0000001}}}).returncode, 1)
 
 
 class Generator(unittest.TestCase):

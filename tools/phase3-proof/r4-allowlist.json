@@ -1,115 +1,1109 @@
 {
- "_comment": "Phase 3 R4 release gate (AERO revenue on chain), SKELETON: AERO paths only (the 12 other assets have no entry and must be byte-identical). Every entry is a todo placeholder (inert: allows nothing, listed as WARN todo); Task 10 replaces them with exact paths from the prod-copy proof, each value-pinned or bounded to the table Mike signs. Classes: F flows (revenue, cost, gross profit, holders, holder flow, below-line), Y yields/multiples/per-token over those flows, L labels (scope, priceBasis, provenance, flags, notes), W the window label. Growth figures follow the R43 lesson if any is forced (abs + rel).",
+ "_comment": "Phase 3 R4 release gate (Task 10, signed by Mike 2026-11-28 'go' in RET-20). AERO only: every path the prod-copy proof (p2proof_20261128t063741z, old orion-2026.11.21.1 vs new 112b441, D 2026-11-26 and D-91) showed differing, exact (no wildcard). Headline flows ratio-pinned to the signed table (revenue x[1.00,1.16], holders x[0.94,1.04], cash yield x[0.94,1.06]); scope, window and onchain_usd price bases value-pinned; the rest unbounded (the whole statement is re-sourced). The 12 other assets have no entry: byte-identical.",
  "aero": [
   {
-   "glob": "incomeStatement.revenue.*",
-   "todo": true,
-   "reason": "R4 class F (flows): revenue becomes voter_rev + lp_rev (flow_usd.voter_fees / flow_usd.lp_fees, pool_scan) instead of flow_usd.fees (DefiLlama); annualized over the measured days (\"N of 91\"). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.belowLine.lines[id=bribes].annualized",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
   },
   {
-   "glob": "incomeStatement.costOfRevenue.*",
-   "todo": true,
-   "reason": "R4 class F: the new lp_fees cost line (of lp_rev, share 1). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.belowLine.lines[id=bribes].bucket",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
   },
   {
-   "glob": "incomeStatement.grossProfit.*",
-   "todo": true,
-   "reason": "R4 class F: gross profit = revenue - LP fees. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.belowLine.lines[id=bribes].captureRule",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
   },
   {
-   "glob": "incomeStatement.holders.*",
-   "todo": true,
-   "reason": "R4 class F: holders voter_fees now of voter_rev (on-chain allocator fees). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.belowLine.lines[id=bribes].growth.annualized",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
   },
   {
-   "glob": "incomeStatement.holderFlow.*",
-   "todo": true,
-   "reason": "R4 class F: holder flow from voter_fees + vote_incentives (protocol_subsidy shown, in_holder_flow false). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.belowLine.lines[id=bribes].growth.change",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
   },
   {
-   "glob": "incomeStatement.belowLine.*",
-   "todo": true,
-   "reason": "R4 class F: below-line vote_incentives and protocol_subsidy (VRM streams, started 2026-10-22). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.belowLine.lines[id=bribes].growth.current",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
   },
   {
-   "glob": "incomeStatement.protocol.*",
-   "todo": true,
-   "reason": "R4 class F: protocol section totals follow the new revenue lines. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.belowLine.lines[id=bribes].growth.note",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
   },
   {
-   "glob": "incomeStatement.unreconciled.*",
-   "todo": true,
-   "reason": "R4 class F: unreconciled stays 0 by construction (two revenue lines); pin the proof's value. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.belowLine.lines[id=bribes].growth.prior",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
   },
   {
-   "glob": "incomeStatement.ratios.*",
-   "todo": true,
-   "reason": "R4 class F: payout ratio / take rate over the new revenue. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.belowLine.lines[id=bribes].haircut",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
   },
   {
-   "glob": "incomeStatement.yields.*",
-   "todo": true,
-   "reason": "R4 class Y: yields over the new holder flow (same price and market cap). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.belowLine.lines[id=bribes].id",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
   },
   {
-   "glob": "incomeStatement.multiples.*",
-   "todo": true,
-   "reason": "R4 class Y: multiples over the new revenue / gross profit / holder flow. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.belowLine.lines[id=bribes].label",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
   },
   {
-   "glob": "incomeStatement.perToken.*",
-   "todo": true,
-   "reason": "R4 class Y: per-token revenue / gross profit / holder flow. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.belowLine.lines[id=bribes].method",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=bribes].notMeasured",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=bribes].priceBasis",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=bribes].recipientBase",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=bribes].sourceTypes",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=bribes].to",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=protocol_subsidy].annualized",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=protocol_subsidy].bucket",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=protocol_subsidy].captureRule",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=protocol_subsidy].growth.annualized",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=protocol_subsidy].growth.change",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=protocol_subsidy].growth.current",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=protocol_subsidy].growth.note",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=protocol_subsidy].growth.prior",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=protocol_subsidy].haircut",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=protocol_subsidy].id",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=protocol_subsidy].inHolderFlow",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=protocol_subsidy].label",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=protocol_subsidy].method",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=protocol_subsidy].note",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=protocol_subsidy].priceBasis",
+   "new": "onchain_usd",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=protocol_subsidy].recipientBase",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=protocol_subsidy].sourceTypes[0]",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=protocol_subsidy].started",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=protocol_subsidy].to",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=vote_incentives].annualized",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=vote_incentives].bucket",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=vote_incentives].captureRule",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=vote_incentives].growth.annualized",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=vote_incentives].growth.change",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=vote_incentives].growth.current",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=vote_incentives].growth.note",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=vote_incentives].growth.prior",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=vote_incentives].haircut",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=vote_incentives].id",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=vote_incentives].label",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=vote_incentives].method",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=vote_incentives].priceBasis",
+   "new": "onchain_usd",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=vote_incentives].recipientBase",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=vote_incentives].sourceTypes[0]",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=vote_incentives].started",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.belowLine.lines[id=vote_incentives].to",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.belowLine.notMeasured",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.belowLine.notMeasured[0]",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.belowLine.toHolders",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.costOfRevenue.annualized",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.costOfRevenue.lines[id=lp_fees].annualized",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.costOfRevenue.lines[id=lp_fees].growth.current",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.costOfRevenue.lines[id=lp_fees].growth.note",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.costOfRevenue.lines[id=lp_fees].growth.prior",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.costOfRevenue.lines[id=lp_fees].method",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.costOfRevenue.lines[id=lp_fees].notMeasured",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.costOfRevenue.lines[id=lp_fees].of",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.costOfRevenue.lines[id=lp_fees].priceBasis",
+   "new": "onchain_usd",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.costOfRevenue.lines[id=lp_fees].sourceTypes",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.costOfRevenue.lines[id=lp_fees].sourceTypes[0]",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.costOfRevenue.measuredAnnualized",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.costOfRevenue.notMeasured",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.costOfRevenue.notMeasured[0]",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.flags[0]",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.flags[1]",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.flags[2]",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.flags[3]",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.grossProfit.annualized",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.grossProfit.growth.current",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.grossProfit.growth.note",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.grossProfit.growth.prior",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.byBucket.cash.fromBelowLine",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.byBucket.cash.fromRevenue",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.byBucket.cash.gross",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.byBucket.cash.net",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.byBucket.cash.yield",
+   "ratio": [
+    0.94,
+    1.06
+   ],
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows; signed proof: 20.70% -> 20.72%"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.fromBelowLine",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.fromRevenue",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.gross",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.growth.annualized",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.growth.change",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.growth.current",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.growth.note",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.growth.prior",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=bribes].bucket",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=bribes].fromBelowLine",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=bribes].gross",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=bribes].growth.annualized",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=bribes].growth.change",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=bribes].growth.current",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=bribes].growth.note",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=bribes].growth.prior",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=bribes].haircut",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=bribes].id",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=bribes].method",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=bribes].metric",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=bribes].net",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=bribes].notMeasured",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=bribes].priceBasis",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=bribes].recipientBase",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=bribes].section",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=bribes].sourceTypes",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=bribes].yield",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=vote_incentives].bucket",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=vote_incentives].fromBelowLine",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=vote_incentives].gross",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=vote_incentives].growth.annualized",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=vote_incentives].growth.change",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=vote_incentives].growth.current",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=vote_incentives].growth.note",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=vote_incentives].growth.prior",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=vote_incentives].haircut",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=vote_incentives].id",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=vote_incentives].method",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=vote_incentives].metric",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=vote_incentives].net",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=vote_incentives].priceBasis",
+   "new": "onchain_usd",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=vote_incentives].recipientBase",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=vote_incentives].section",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=vote_incentives].sourceTypes[0]",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=vote_incentives].yield",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=voter_fees].gross",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=voter_fees].growth.annualized",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=voter_fees].growth.change",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=voter_fees].growth.current",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=voter_fees].growth.note",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=voter_fees].growth.prior",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=voter_fees].metric",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=voter_fees].net",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=voter_fees].priceBasis",
+   "new": "onchain_usd",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=voter_fees].sourceTypes[0]",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=voter_fees].yield",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.net",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.netOfDilution",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.notMeasured",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.notMeasured[0]",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holders.annualized",
+   "ratio": [
+    0.94,
+    1.04
+   ],
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1); signed proof: 91.79M -> 90.11M (x0.982)"
+  },
+  {
+   "glob": "incomeStatement.holders.byBucket.cash.annualized",
+   "ratio": [
+    0.94,
+    1.04
+   ],
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1); signed proof: 91.79M -> 90.11M (x0.982)"
+  },
+  {
+   "glob": "incomeStatement.holders.growth.annualized",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holders.growth.change",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holders.growth.current",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holders.growth.note",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holders.growth.prior",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=voter_fees].annualized",
+   "ratio": [
+    0.94,
+    1.04
+   ],
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1); signed proof: 91.79M -> 90.11M (x0.982)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=voter_fees].gross",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=voter_fees].growth.annualized",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=voter_fees].growth.change",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=voter_fees].growth.current",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=voter_fees].growth.note",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=voter_fees].growth.prior",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=voter_fees].net",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=voter_fees].note",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=voter_fees].of",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=voter_fees].priceBasis",
+   "new": "onchain_usd",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=voter_fees].sourceTypes[0]",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=voter_fees].yield",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
+  },
+  {
+   "glob": "incomeStatement.multiples.mcapToGrossProfit",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
+  },
+  {
+   "glob": "incomeStatement.multiples.mcapToHolderFlow.cash",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
+  },
+  {
+   "glob": "incomeStatement.multiples.mcapToHolderFlow.total",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
+  },
+  {
+   "glob": "incomeStatement.multiples.mcapToRevenue",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
+  },
+  {
+   "glob": "incomeStatement.perToken.grossProfit",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
+  },
+  {
+   "glob": "incomeStatement.perToken.holderFlow.byBucket.cash",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
+  },
+  {
+   "glob": "incomeStatement.perToken.holderFlow.netOfDilution",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
+  },
+  {
+   "glob": "incomeStatement.perToken.holderFlow.total",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
+  },
+  {
+   "glob": "incomeStatement.perToken.perTokenFdv.grossProfit",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
+  },
+  {
+   "glob": "incomeStatement.perToken.perTokenFdv.holderFlow.byBucket.cash",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
+  },
+  {
+   "glob": "incomeStatement.perToken.perTokenFdv.holderFlow.netOfDilution",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
+  },
+  {
+   "glob": "incomeStatement.perToken.perTokenFdv.holderFlow.total",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
+  },
+  {
+   "glob": "incomeStatement.perToken.perTokenFdv.revenue",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
+  },
+  {
+   "glob": "incomeStatement.perToken.revenue",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
+  },
+  {
+   "glob": "incomeStatement.provenance.methods.derived",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.provenance.methods.disclosed",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.provenance.methods.measured",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.provenance.sources[0]",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.provenance.sources[1]",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.provenance.thirdParty",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.provenance.thirdParty[0]",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.provenance.thirdParty[1]",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.ratios.payoutRatio",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
+  },
+  {
+   "glob": "incomeStatement.ratios.payoutRatioBasis",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
+  },
+  {
+   "glob": "incomeStatement.ratios.takeRate",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
+  },
+  {
+   "glob": "incomeStatement.revenue.annualized",
+   "ratio": [
+    1.0,
+    1.16
+   ],
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1); signed proof 2026-11-26: 91.79M -> 99.45M (x1.083; gross scope)"
+  },
+  {
+   "glob": "incomeStatement.revenue.excludedFromExNew",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.excludedFromExNew[0]",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.excludedFromExNew[1]",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.growth.annualized",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.revenue.growth.change",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.revenue.growth.current",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.revenue.growth.note",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.revenue.growth.prior",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.revenue.growthExNew",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.revenue.growthExNew.annualized",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.revenue.growthExNew.change",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.revenue.growthExNew.current",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.revenue.growthExNew.note",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.revenue.growthExNew.prior",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=fees].annualized",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=fees].coverage",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=fees].daysMeasured",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=fees].growth.annualized",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=fees].growth.change",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=fees].growth.current",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=fees].growth.note",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=fees].growth.prior",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=fees].id",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=fees].isNew",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=fees].label",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=fees].method",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=fees].priceBasis",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=fees].provisionalDays",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=fees].settlement",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=fees].sourceTypes[0]",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=fees].started",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=fees].windowSum",
+   "reason": "R4 class W: window label (history_start 2026-10-22)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=lp_rev].annualized",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=lp_rev].coverage",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=lp_rev].daysMeasured",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=lp_rev].growth.annualized",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=lp_rev].growth.change",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=lp_rev].growth.current",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=lp_rev].growth.note",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=lp_rev].growth.prior",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=lp_rev].id",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=lp_rev].isNew",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=lp_rev].label",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=lp_rev].method",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=lp_rev].priceBasis",
+   "new": "onchain_usd",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=lp_rev].provisionalDays",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=lp_rev].settlement",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=lp_rev].sourceTypes[0]",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=lp_rev].started",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=lp_rev].windowSum",
+   "reason": "R4 class W: window label (history_start 2026-10-22)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=voter_rev].annualized",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=voter_rev].coverage",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=voter_rev].daysMeasured",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=voter_rev].growth.annualized",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=voter_rev].growth.change",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=voter_rev].growth.current",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=voter_rev].growth.note",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=voter_rev].growth.prior",
+   "reason": "R4 class G: growth not meaningful until a full prior window after 2026-10-22 (Q5)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=voter_rev].id",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=voter_rev].isNew",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=voter_rev].label",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=voter_rev].method",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=voter_rev].priceBasis",
+   "new": "onchain_usd",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=voter_rev].provisionalDays",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=voter_rev].settlement",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=voter_rev].sourceTypes[0]",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=voter_rev].started",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=voter_rev].windowSum",
+   "reason": "R4 class W: window label (history_start 2026-10-22)"
   },
   {
    "glob": "incomeStatement.scope",
-   "todo": true,
-   "reason": "R4 class L: scope protocol_share_only -> complete (spec section 5); pin old and new. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "old": "protocol_share_only",
+   "new": "complete",
+   "reason": "R4 class L: labels (scope complete, priceBasis onchain_usd, line ids/notes, provenance) of the new statement; Q1"
   },
   {
-   "glob": "incomeStatement.window",
-   "todo": true,
-   "reason": "R4 class W: the window label object appears (history_start 2026-10-22: windowDays, daysMeasured, since); pin new. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.unreconciled.basis",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
   },
   {
-   "glob": "incomeStatement.window.*",
-   "todo": true,
-   "reason": "R4 class W: window.windowDays / daysMeasured / since; pin the signed values. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.unreconciled.pct",
+   "reason": "R4 class F: AERO flows from pool_scan (gross pool fees, allocator, LP cost, below-line vote_incentives/protocol_subsidy) instead of DefiLlama flow_usd.fees; pre-merger days 0 (Phase 3 decision 1)"
   },
   {
-   "glob": "incomeStatement.priceBasis.*",
-   "todo": true,
-   "reason": "R4 class L: flows priced onchain_usd (pool_scan) instead of the DefiLlama series; pin labels. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.window.daysMeasured",
+   "reason": "R4 class W: window label (history_start 2026-10-22)"
   },
   {
-   "glob": "incomeStatement.provenance.*",
-   "todo": true,
-   "reason": "R4 class L: provenance sources / methods / thirdParty lose DefiLlama and gain pool_scan; pin each entry. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.window.since",
+   "new": "2026-10-22",
+   "reason": "R4 class W: window label (history_start 2026-10-22); Q5 history_start"
   },
   {
-   "glob": "incomeStatement.flags",
-   "todo": true,
-   "reason": "R4 class L: the third_party flag goes; pin old/new. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.window.windowDays",
+   "new": 91,
+   "reason": "R4 class W: window label (history_start 2026-10-22); Q5"
   },
   {
-   "glob": "incomeStatement.flags*",
-   "todo": true,
-   "reason": "R4 class L: flags entries (index paths); pin each value. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.yields.cash",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
   },
   {
-   "glob": "incomeStatement.checks",
-   "todo": true,
-   "reason": "R4 class L: AERO's income_statement checks (if any moved); pin. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.yields.multiple",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
   },
   {
-   "glob": "notes",
-   "todo": true,
-   "reason": "R4 class L: report notes (growth not meaningful until a full prior window, spec Q5); pin. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.yields.netShareholder",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
   },
   {
-   "glob": "notes*",
-   "todo": true,
-   "reason": "R4 class L: report notes entries; pin each value. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.yields.pegTrailing",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
+  },
+  {
+   "glob": "incomeStatement.yields.shareholder",
+   "reason": "R4 class Y: yields/multiples/per-token over the new flows"
   }
  ]
 }
