@@ -34,7 +34,7 @@ Linear: RET-240
 
 ---
 
-### Task 1: `beaconOf` (pure matcher) and real-bytecode fixtures
+### Task 1: `beaconOf` (pure matcher) and real-bytecode fixtures — RET-242
 
 **Files:**
 - Create: `tests/fixtures/ingest/beacon-proxies.json`: copy verbatim from `/home/hermes/.hermes/profiles/raymond/workspace/orion/ret-240/beacon-proxies.json`. It holds the real Base runtime code for keys `beacon_proxy_a19acc` (#66), `beacon_proxy_872de3` (#12), `erc1967_proxy_6` (#6) and `eip7702_10` (#10), each with `code`, plus `beacon` where there is one.
@@ -55,7 +55,7 @@ Linear: RET-240
 - [ ] **Step 4: Run** the test file. Expected: PASS. Then `npm run -s typecheck`. Expected: no output.
 - [ ] **Step 5: Commit** `feat(ingest): beaconOf recognises OpenZeppelin BeaconProxy runtime code (<T1 ID>)`.
 
-### Task 2: `from_ignore_beacons_of` through config, plan and scanner
+### Task 2: `from_ignore_beacons_of` through config, plan and scanner — RET-243
 
 **Files:**
 - Modify: `src/config/sources.ts`. Add the key after `from_ignore_clones_of` (~line 101) with the spec §3.1 doc comment, then add it to the `superRefine` ignore loop (~line 112) and to `contractNames` (~line 152).
@@ -85,7 +85,7 @@ Linear: RET-240
 - [ ] **Step 4: Run** `npx vitest run tests/ingest tests/config`. Expected: PASS, with `tests/config/load.test.ts` hash pins unchanged. Then `npm run -s typecheck`. Expected: no output.
 - [ ] **Step 5: Commit** `feat(ingest): transfer_flow from_ignore_beacons_of ignores listed beacons' proxies (<T2 ID>)`.
 
-### Task 3: VVV names the wallet product's beacons
+### Task 3: VVV names the wallet product's beacons — RET-244
 
 **Files:**
 - Modify: `assets/vvv.yaml`. Add the two contracts with the spec §3.4 why-comments, after `sablier_linear` in `contracts:`. Add `from_ignore_beacons_of: [ wallet_beacon, wallet_beacon_old ]` to the sources of `flow_usd.burn`, `flow_tokens.burn` and `flow_usd.burn_programmatic`, with one comment above `flow_usd.burn` naming RET-240.
@@ -101,7 +101,7 @@ Linear: RET-240
 - [ ] **Step 4: Run** the full suite, `npm test`. Expected: every file passes, and no other asset's hash pin moved. Then `npm run -s typecheck && npm run -s build`. Expected: exit 0.
 - [ ] **Step 5: Commit** `feat(vvv): ignore the third-party smart-wallet beacons' proxies on the burn scan (<T3 ID>)`.
 
-### Task 4: Value-neutral proof on a prod copy (controller)
+### Task 4: Value-neutral proof on a prod copy (controller) — RET-245
 
 The controller runs this task, never an implementer. It writes nothing to prod.
 
