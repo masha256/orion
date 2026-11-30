@@ -104,6 +104,34 @@ export function cloneImplementation(code: string): string | null {
   return `0x${c.slice(CLONE_PREFIX.length, CLONE_PREFIX.length + 40)}`;
 }
 
+/** Larger code is never a BeaconProxy: a contract that merely calls some beacon's `implementation()` must not match. */
+export const BEACON_PROXY_MAX_BYTES = 1024;
+/** OpenZeppelin BeaconProxy: PUSH32 immutable beacon (left-padded), mask to address, PUSH4 `implementation()` selector. */
+const BEACON_PATTERN = /7f000000000000000000000000([0-9a-f]{40})6001600160a01b0316635c60da1b/g;
+/** GAS DELEGATECALL. */
+const DELEGATECALL = '5af4';
+
+/**
+ * The beacon an OpenZeppelin BeaconProxy reads its implementation from, lowercased, or null when the code is not such a
+ * proxy: at most BEACON_PROXY_MAX_BYTES, the first byte-aligned BEACON_PATTERN, then a byte-aligned GAS DELEGATECALL after it.
+ */
+export function beaconOf(code: string): string | null {
+  const c = code.toLowerCase().replace(/^0x/, '');
+  if (c.length === 0 || c.length / 2 > BEACON_PROXY_MAX_BYTES) return null;
+  BEACON_PATTERN.lastIndex = 0;
+  for (let m = BEACON_PATTERN.exec(c); m !== null; m = BEACON_PATTERN.exec(c)) {
+    if (m.index % 2 !== 0) {
+      BEACON_PATTERN.lastIndex = m.index + 1;
+      continue;
+    }
+    for (let i = c.indexOf(DELEGATECALL, m.index + m[0].length); i !== -1; i = c.indexOf(DELEGATECALL, i + 1)) {
+      if (i % 2 === 0) return `0x${m[1]}`;
+    }
+    return null;
+  }
+  return null;
+}
+
 /** topic0 of ERC-4626 `Deposit(address indexed sender, address indexed owner, uint256 assets, uint256 shares)`. */
 export const ERC4626_DEPOSIT_TOPIC = '0xdcbc1c05240f31ff3ad067ef1ee35ce4997762752e3a095284754544f4c709d7';
 const ZERO = '0x0000000000000000000000000000000000000000';
