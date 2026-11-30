@@ -17,6 +17,11 @@ contracts:
   venice_safe_b: "0x4665883F3Adb708F301BA75764D39AD0cD2a4D84" # Venice SafeL2 3-of-6, the same owner set as treasury and buyback_safe (getOwners(), measured)
   venice_safe_c: "0xb3c89592D84ae6Adb6A1aa41515ac14eC822B175" # Venice SafeL2 3-of-6, the same owner set (measured)
   sablier_linear: "0x4CB16D4153123A74Bc724d161050959754f378D8" # Sablier V2 LockupLinear (Blockscout tag): the team streams, launch post "10m (10%) granted to Team, 25% unlocked upfront and remainder streaming over 24 months"
+  # Third-party smart-wallet product (RET-240): per-user BeaconProxy wallets swept by keeper 0x6767…7896 through router
+  # 0xe7ca…4254 (the beacon's owner); users burn their own VVV in round amounts. Not a Venice burn leg.
+  wallet_beacon: "0xa19accabcb60375ab61426411cfc3e84e3b289a9"
+  # The same product's earlier beacon (owner = its older router 0x3a7876d6…9e81b); anomaly #12.
+  wallet_beacon_old: "0x872de387c014cae20a06fa6566a462570314022e"
 
 # ORION_BASE_RPC_URL is optional: https://mainnet.base.org is the default for Base.
 ingest: { chain_id: 8453, rpc_url_env: ORION_BASE_RPC_URL, backfill_days: 100 }
@@ -120,13 +125,14 @@ metrics:
   # On-chain transfers to the zero address from the allowlisted senders, one row per completed UTC
   # day, each hour's tokens valued at that hour's chain price (prices.yaml). No external check since Phase 3 R1
   # removed DefiLlama's holders revenue (the usage_index watch comes in R3).
+  # The wallet product's beacon proxies (contracts above) burn users' own VVV: ignored, not reported (RET-240).
   flow_usd.burn:
     type: flow
     unit: usd
     cadence: daily
     staleness_days: 4
     critical: true
-    source: { type: transfer_flow, token: token, to: burn_sink, from_allowlist: [ aerodrome_pool, buyback_safe ], unit: usd }
+    source: { type: transfer_flow, token: token, to: burn_sink, from_allowlist: [ aerodrome_pool, buyback_safe ], from_ignore_beacons_of: [ wallet_beacon, wallet_beacon_old ], unit: usd }
 
   # Informational: same scan, in tokens. Matches Venice's burn history to four decimals per completed month.
   flow_tokens.burn:
@@ -134,7 +140,7 @@ metrics:
     unit: tokens
     cadence: daily
     staleness_days: 4
-    source: { type: transfer_flow, token: token, to: burn_sink, from_allowlist: [ aerodrome_pool, buyback_safe ], unit: tokens }
+    source: { type: transfer_flow, token: token, to: burn_sink, from_allowlist: [ aerodrome_pool, buyback_safe ], from_ignore_beacons_of: [ wallet_beacon, wallet_beacon_old ], unit: tokens }
     cross_checks:
       - { tolerance_pct: 0.1, source: { type: adapter, name: vvv.burn_history_tokens, params: { url: "https://outerface.venice.ai/api/app/vvv/vvv_burn_history" } } }
 
@@ -144,7 +150,7 @@ metrics:
     unit: usd
     cadence: daily
     staleness_days: 4
-    source: { type: transfer_flow, token: token, to: burn_sink, from_allowlist: [ aerodrome_pool, buyback_safe ], count_from: [ aerodrome_pool ], unit: usd }
+    source: { type: transfer_flow, token: token, to: burn_sink, from_allowlist: [ aerodrome_pool, buyback_safe ], from_ignore_beacons_of: [ wallet_beacon, wallet_beacon_old ], count_from: [ aerodrome_pool ], unit: usd }
 
   # Momentum, not a revenue estimate: mean programmatic burn USD per day over 30 completed days.
   # It never feeds a valuation module. Known limits: the 5 USD band mixes Pro+ sign-ups and credit

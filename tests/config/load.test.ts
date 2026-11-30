@@ -356,7 +356,8 @@ describe('metric watch', () => {
     // Re-pinned (Phase 3 R2 Task 6b): price_usd reads price.token with its prices.yaml check; entriesFor reads refs (R11).
     // Re-pinned (Phase 3 R2 Task 6 fix wave, F/R22): diem_price_usd has no fetch-time cross-check (its check runs hourly in the writer).
     // Re-pinned (Phase 3 R3 Task 4): circulating_supply on chain (contracts, the new source, the N5 checks); no CoinGecko field loads.
-    expect(asset('vvv')).toBe('e3cc05364004f5f28832a2271cf30a1b7a09b7ff3a75aa38dae69cc7bccf9ef9');
+    // Re-pinned 2026-11-29 (RET-240): from_ignore_beacons_of on the three burn members (two wallet beacons).
+    expect(asset('vvv')).toBe('65e5cae9632927abea3c051b5f32d1d587a973acd23f96888bd68a49d80ab381');
     // Re-pinned (Phase 3 R2 Task 6 fix wave, F/R22): no fetch-time price cross-check (its check runs hourly in the writer).
     // Re-pinned (Phase 3 R3 Task 4): circulating_supply on chain (contracts, the new source, the N5 checks); no CoinGecko field loads.
     expect(asset('hype')).toBe('d0142eb0bb5a21c73b5f8f2bced176b1fbbccbb2baad2b29aa162ad04c5b1a5a');

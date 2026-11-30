@@ -1,4 +1,5 @@
 import { holderFlowMetrics } from '../../src/config/incomeStatement.js';
+import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { budgetsFor } from '../../src/config/agentPolicy.js';
@@ -32,6 +33,11 @@ const LATEST_TS = GENESIS_TS + Number(LATEST) * 2;
  * to the run block, at the prices CoinGecko gave this test (26.03, 1941.6); their checks (the v3 USDC pools) read the same. */
 const PRICE_READS = liveEvmCalls({ [priceRef('VVV')]: { usd: 26.03 }, [priceRef('DIEM')]: { usd: 1941.6 } }, { endTs: LATEST_TS, startTs: LATEST_TS - 3600 });
 const C = config.contracts;
+/** A real 283-byte BeaconProxy runtime (beacon wallet_beacon), read on Base 2026-11-29 (RET-240). */
+const BEACON_PROXY_CODE = (JSON.parse(readFileSync(fileURLToPath(new URL('../fixtures/ingest/beacon-proxies.json', import.meta.url)), 'utf8')) as Record<'beacon_proxy_a19acc', { code: string }>).beacon_proxy_a19acc.code;
+/** A made-up per-user wallet of the third-party smart-wallet product (RET-240): its burns are ignored, not reported. */
+const WALLET = '0x' + 'a1'.repeat(20);
+const BURN_SCAN = 'transfer_flow:token>burn_sink[aerodrome_pool,buyback_safe]';
 const chain = fixture('chain_reads.json') as { token: Record<string, string>; staking: Record<string, string>; diem: Record<string, string> };
 
 function diemTables(): Record<string, bigint> {
@@ -83,7 +89,9 @@ function world() {
     logs: [
       { blockNumber: blockAt('2026-09-17T10:00:00Z'), logIndex: 0, txHash: '0xa', from: C.aerodrome_pool, value: 400n * E18 },
       { blockNumber: blockAt('2026-09-18T10:00:00Z'), logIndex: 0, txHash: '0xb', from: C.buyback_safe, value: 10_000n * E18 },
+      { blockNumber: blockAt('2026-09-18T12:00:00Z'), logIndex: 0, txHash: '0xc', from: WALLET, value: 25n * E18 }, // ignored (RET-240)
     ],
+    code: { [WALLET]: BEACON_PROXY_CODE },
   });
   // VVV's chain price per hour: the captured CoinGecko hourly series (points at the top of each hour), re-seeded as chain
   // rows with identical prices so the flow values do not move (Phase 3 R2); an hour before the series has no price.
@@ -115,7 +123,25 @@ describe('assets/vvv.yaml', () => {
     // Re-pinned (Phase 3 R2 Task 6b): price_usd reads price.token with its prices.yaml check; entriesFor reads refs (R11).
     // Re-pinned (Phase 3 R2 Task 6 fix wave, F/R22): diem_price_usd has no fetch-time cross-check (its check runs hourly in the writer).
     // Re-pinned (Phase 3 R3 Task 4): circulating_supply on chain (contracts, the new source, the N5 checks); no CoinGecko field loads.
-    expect(loadAsset(ROOT, 'vvv').hash).toBe('e3cc05364004f5f28832a2271cf30a1b7a09b7ff3a75aa38dae69cc7bccf9ef9');
+    // Re-pinned 2026-11-29 (RET-240): from_ignore_beacons_of on the three burn members (two wallet beacons).
+    expect(loadAsset(ROOT, 'vvv').hash).toBe('65e5cae9632927abea3c051b5f32d1d587a973acd23f96888bd68a49d80ab381');
+  });
+
+  it("the burn scan ignores the wallet beacons' proxies", () => {
+    for (const k of ['flow_usd.burn', 'flow_tokens.burn', 'flow_usd.burn_programmatic']) {
+      expect(config.metrics[k].source, k).toMatchObject({ from_ignore_beacons_of: ['wallet_beacon', 'wallet_beacon_old'] });
+    }
+    const groups = buildPlan(config).flowGroups.filter((g) => g.sink === config.contracts.burn_sink.toLowerCase());
+    expect(groups).toHaveLength(1);
+    expect(groups[0].ignoreBeaconsOf).toEqual(['0x872de387c014cae20a06fa6566a462570314022e', '0xa19accabcb60375ab61426411cfc3e84e3b289a9']);
+    // The key changes neither the scan key (the cursor) nor the source id (the history): the same plan without it.
+    const without = structuredClone(config);
+    for (const def of Object.values(without.metrics)) if (def.source?.type === 'transfer_flow') delete def.source.from_ignore_beacons_of;
+    const before = buildPlan(without).flowGroups;
+    expect(before).toHaveLength(1);
+    expect(before[0].ignoreBeaconsOf).toEqual([]);
+    expect([groups[0].scanKey, groups[0].sourceId]).toEqual([before[0].scanKey, BURN_SCAN]);
+    expect(before[0].sourceId).toBe(BURN_SCAN);
   });
 
   it('v2 block shape: an income_statement with the plan line ids', () => {
@@ -211,5 +237,14 @@ describe('assets/vvv.yaml ingestion', () => {
     // Levels, two adapters, token decimals; the prices' run-block and hour-earlier reads (VVV, then DIEM's new calls only).
     // Phase 3 R3: circulating_supply's view_sum is one more multicall (its terms at the run block).
     expect(w.rpc.stats.multicall).toBeLessThanOrEqual(9); // never one call per read
+  });
+
+  it("ignores a burn from the wallet product's beacon proxy: no unlisted_sender, noted (RET-240)", async () => {
+    const w = world();
+    const r = await fetchAsset(w.db, LOADED, NOW, w.deps, { backfillDays: 2 });
+    expect(r.anomalies.filter((a) => a.kind === 'unlisted_sender')).toEqual([]);
+    const scan = r.sources.find((s) => s.sourceId === BURN_SCAN)!;
+    expect(scan.notes.some((n) => n.includes('1 from ignored beacon proxies'))).toBe(true);
+    expect((await listActiveObservations(w.db, 'vvv', 'flow_tokens.burn')).map((o) => o.value)).toEqual([400, 10_000]);
   });
 });

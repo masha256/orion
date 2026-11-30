@@ -84,7 +84,10 @@ export interface RpcTransport {
   multicall(calls: ContractCall[], blockNumber: bigint): Promise<CallResult[]>;
   /** One range of at most `maxLogRange` blocks. */
   getTransferLogs(q: LogQuery): Promise<TransferLog[]>;
-  /** Runtime bytecode at an address ('0x' for none), for clone detection. Optional: only from_ignore_clones_of needs it. */
+  /**
+   * Runtime bytecode at an address ('0x' for none), for clone and beacon-proxy detection. Optional: only
+   * from_ignore_clones_of / from_ignore_beacons_of need it.
+   */
   getCode?(address: string): Promise<string>;
   /** Every log of one transaction's receipt (addresses and topics lowercased). Optional: only mint_sender needs it. */
   getReceiptLogs?(txHash: string): Promise<ReceiptLog[]>;

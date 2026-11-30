@@ -59,7 +59,7 @@ export function harness(
     routes?: Record<string, Route>;
     calls?: Record<string, bigint | Error>;
     logs?: Omit<TransferLog, 'timestamp'>[];
-    /** Runtime code by lowercased address, for clone detection. */
+    /** Runtime code by lowercased address, for clone and beacon-proxy detection. */
     code?: Record<string, string>;
     receipts?: Record<string, ReceiptLog[]>;
     env?: Record<string, string | undefined>;
