@@ -227,7 +227,7 @@ export interface DayScanner {
   /** Counts the transfers of `day` in blocks [from, next - 1]. Reads the chain; writes nothing. */
   scanDay(day: string, from: BlockRef, next: BlockRef): Promise<DayScan>;
   /** Transfers not counted, as configured, over every day scanned so far. */
-  readonly ignored: { zero: number; listed: number; clones: number; dust: number };
+  readonly ignored: { zero: number; listed: number; clones: number; beacons: number; dust: number };
   readonly mintsAttributed: number;
   /** Transfers whose time fell outside their day's 24 hours (bucketed at the nearer edge). */
   readonly edgeHours: number;
@@ -263,15 +263,25 @@ export async function openDayScanner(o: DayScannerArgs): Promise<DayScanner> {
   const ignore = new Set(group.ignore ?? []);
   const cloneImpls = new Set(group.ignoreClonesOf ?? []);
   if (cloneImpls.size > 0 && !rpc.getCode) throw new Error('from_ignore_clones_of needs an RPC transport that reads contract code');
-  // Code does not change for a clone, so one read per sender per scan.
-  const cloneOf = new Map<string, string | null>();
+  const beacons = new Set(group.ignoreBeaconsOf ?? []);
+  if (beacons.size > 0 && !rpc.getCode) throw new Error('from_ignore_beacons_of needs an RPC transport that reads contract code');
+  // Code does not change for a clone or a beacon proxy, so one read per sender per scan, shared by both checks.
+  const codeOf = new Map<string, string>();
+  const codeFor = async (sender: string): Promise<string> => {
+    if (!codeOf.has(sender)) codeOf.set(sender, await rpc.getCode!(sender));
+    return codeOf.get(sender)!;
+  };
   const isIgnoredClone = async (sender: string): Promise<boolean> => {
     if (cloneImpls.size === 0) return false;
-    if (!cloneOf.has(sender)) cloneOf.set(sender, cloneImplementation(await rpc.getCode!(sender)));
-    const impl = cloneOf.get(sender)!;
+    const impl = cloneImplementation(await codeFor(sender));
     return impl !== null && cloneImpls.has(impl);
   };
-  const ignored = { zero: 0, listed: 0, clones: 0, dust: 0 };
+  const isIgnoredBeacon = async (sender: string): Promise<boolean> => {
+    if (beacons.size === 0) return false;
+    const beacon = beaconOf(await codeFor(sender));
+    return beacon !== null && beacons.has(beacon);
+  };
+  const ignored = { zero: 0, listed: 0, clones: 0, beacons: 0, dust: 0 };
   if (group.mintSender && !rpc.getReceiptLogs) throw new Error('mint_sender needs an RPC transport that reads receipts');
   let mintsAttributed = 0;
   let edgeHours = 0;
@@ -322,8 +332,9 @@ export async function openDayScanner(o: DayScannerArgs): Promise<DayScanner> {
         const amountTokens = unitsToNumber(log.value, decimals);
         let name = allow.get(sender);
         if (name === undefined) {
-          // Not this flow, and known to be so: a zero-amount transfer (it moves nothing), a listed sender, or a clone of a
-          // listed implementation. None is counted (an unlisted sender never is); they are only kept out of the report.
+          // Not this flow, and known to be so: a zero-amount transfer (it moves nothing), a listed sender, dust, a clone of a
+          // listed implementation, or a beacon proxy of a listed beacon. None is counted (an unlisted sender never is); they
+          // are only kept out of the report.
           if (log.value === 0n) {
             ignored.zero++;
             continue;
@@ -338,6 +349,10 @@ export async function openDayScanner(o: DayScannerArgs): Promise<DayScanner> {
           }
           if (await isIgnoredClone(sender)) {
             ignored.clones++;
+            continue;
+          }
+          if (await isIgnoredBeacon(sender)) {
+            ignored.beacons++;
             continue;
           }
         }
@@ -548,6 +563,7 @@ export async function scanFlowGroup(args: FlowScanArgs): Promise<FlowScanResult>
       ignored.zero > 0 ? `${ignored.zero} zero-amount` : '',
       ignored.listed > 0 ? `${ignored.listed} from from_ignore senders` : '',
       ignored.clones > 0 ? `${ignored.clones} from ignored clones` : '',
+      ignored.beacons > 0 ? `${ignored.beacons} from ignored beacon proxies` : '',
       ignored.dust > 0 ? `${ignored.dust} dust (below ${group.ignoreBelowTokens} tokens)` : '',
     ].filter((p) => p !== '');
     if (parts.length > 0) outcome.notes.push(`not counted, as configured: ${parts.join(', ')}`);

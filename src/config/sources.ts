@@ -100,6 +100,11 @@ export const SourceSchema = z.discriminatedUnion('type', [
      */
     from_ignore_clones_of: z.array(name).min(1).optional(),
     /**
+     * Beacons whose beacon proxies are ignored like `from_ignore` (a smart-wallet product's per-user wallets, too many to
+     * list). Matched on the sender's runtime code: the OpenZeppelin BeaconProxy shape with the beacon embedded (see beaconOf).
+     */
+    from_ignore_beacons_of: z.array(name).min(1).optional(),
+    /**
      * Who a mint (a transfer from 0x0) is from. erc4626_deposit: the depositor of the vault's own ERC-4626 Deposit event in
      * the same transaction (token = vault, owner = the sink, shares = the minted amount); the allow/ignore lists then apply
      * to that address. A mint with no matching Deposit stays 0x0 (so it is reported). Optional with no default (hashes).
@@ -109,7 +114,7 @@ export const SourceSchema = z.discriminatedUnion('type', [
     if ((s.from_allowlist === undefined) === (s.from_any === undefined)) ctx.addIssue({ code: 'custom', message: 'a transfer_flow needs exactly one of from_allowlist and from_any' });
     if (s.from_any && s.count_from) ctx.addIssue({ code: 'custom', message: 'count_from picks from an allowlist; with from_any every sender counts' });
     const allow = new Set(s.from_allowlist ?? []);
-    for (const n of [...(s.from_ignore ?? []), ...(s.from_ignore_clones_of ?? [])]) {
+    for (const n of [...(s.from_ignore ?? []), ...(s.from_ignore_clones_of ?? []), ...(s.from_ignore_beacons_of ?? [])]) {
       if (allow.has(n)) ctx.addIssue({ code: 'custom', message: `${n} is on from_allowlist and on an ignore list; a sender is one or the other` });
     }
   }),
@@ -149,7 +154,7 @@ export function contractNames(s: SourceConfig): string[] {
     case 'transfer_flow':
       return [
         s.token, s.to, ...(s.from_allowlist ?? []), ...(s.count_from ?? []), ...(s.share_price ? [s.share_price.contract, ...(s.share_price.underlying ? [s.share_price.underlying] : [])] : []),
-        ...(s.from_ignore ?? []), ...(s.from_ignore_clones_of ?? []),
+        ...(s.from_ignore ?? []), ...(s.from_ignore_clones_of ?? []), ...(s.from_ignore_beacons_of ?? []),
       ];
     default:
       return [];

@@ -38,6 +38,8 @@ export interface FlowGroup {
   ignore: string[];
   /** Implementations whose EIP-1167 clones are ignored (from_ignore_clones_of, all members). Not part of the scan key. */
   ignoreClonesOf: string[];
+  /** Beacons whose BeaconProxy senders are ignored (from_ignore_beacons_of, all members). Not part of the scan key. */
+  ignoreBeaconsOf: string[];
   /** Transfers below this many tokens are ignored as dust (ignore_below_tokens; the largest of the members). Set only when given. */
   ignoreBelowTokens?: number;
   /** Every sender not ignored is the flow (from_any): none is unlisted. Set only when true, so plan fixtures keep their shape. */
@@ -126,10 +128,11 @@ export function buildPlan(asset: AssetConfig, opts: { metrics?: string[] } = {})
       const token = address(s.token);
       const sink = address(s.to);
       const scanKey = flowScanKey(s, address);
-      const group = groups.get(scanKey) ?? { scanKey, sourceId: sourceId(s), token, sink, allowlist, ignore: [], ignoreClonesOf: [], members: [] };
+      const group = groups.get(scanKey) ?? { scanKey, sourceId: sourceId(s), token, sink, allowlist, ignore: [], ignoreClonesOf: [], ignoreBeaconsOf: [], members: [] };
       const union = (a: string[], b: string[] | undefined) => [...new Set([...a, ...(b ?? []).map(address)])].sort();
       group.ignore = union(group.ignore, s.from_ignore);
       group.ignoreClonesOf = union(group.ignoreClonesOf, s.from_ignore_clones_of);
+      group.ignoreBeaconsOf = union(group.ignoreBeaconsOf, s.from_ignore_beacons_of);
       if (s.mint_sender) group.mintSender = s.mint_sender;
       if (s.from_any) group.anySender = true;
       if (s.ignore_below_tokens !== undefined) group.ignoreBelowTokens = Math.max(group.ignoreBelowTokens ?? 0, s.ignore_below_tokens);
