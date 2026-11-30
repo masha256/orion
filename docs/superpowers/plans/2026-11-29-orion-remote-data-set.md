@@ -46,7 +46,7 @@ unittest for orion-remote.
 
 ---
 
-### Task 1: `orion data set` gains `--by`, `--dry-run`, `--manual-only`
+### Task 1: `orion data set` gains `--by`, `--dry-run`, `--manual-only` — RET-246
 
 **Files:**
 - Modify: `src/cli/commands/data.ts` (`SetOpts`, the `set <asset> <metric> <value>` command, lines ~29-37 and ~167-210)
@@ -160,7 +160,7 @@ git add src/cli/commands/data.ts tests/cli/cli.test.ts
 git commit -m "feat(cli): data set --manual-only, --by, --dry-run (RET-241)"
 ```
 
-### Task 2: orion-remote `data set` verb, tests and docs
+### Task 2: orion-remote `data set` verb, tests and docs — RET-247
 
 **Files:**
 - Modify: `scripts/provision/files/orion-remote`:
