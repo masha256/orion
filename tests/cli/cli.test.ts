@@ -272,6 +272,14 @@ describe('orion cli', () => {
       expect(await observationCount()).toBe(before);
     });
 
+    it.each(['constructor', '__proto__', 'toString'])('an Object.prototype name (%s) is unknown_metric, with or without --manual-only', async (metric) => {
+      const before = await observationCount();
+      const args = build({ metric });
+      await expect(orion(...args)).rejects.toThrow(expect.objectContaining({ code: 'unknown_metric' }));
+      await expect(orion(...args.filter((a) => a !== '--manual-only'))).rejects.toThrow(expect.objectContaining({ code: 'unknown_metric' }));
+      expect(await observationCount()).toBe(before);
+    });
+
     it('--manual-only refuses an unregistered or missing asset and accepts a paused one', async () => {
       writeFileSync(join(home, 'assets', 'two.yaml'), MINI_ASSET_YAML.replace('id: mini', 'id: two'));
       const two = build();

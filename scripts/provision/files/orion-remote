@@ -31,6 +31,7 @@ undrains and restarts the daemon, logs `recovered ...` to deploys.log and prints
   data set <a> <metric> --value <n> --observed-at <YYYY-MM-DD> --citation <https url> --quote <text>
            [--note <text>] [--for <who>] [--dry-run]
                                   records a cited disclosure (confirmed): orion data set ... --manual-only --by raymond;
+                                  --note becomes the row's source_detail (passed as --detail);
                                   Orion refuses a metric with a source, a flow, a future date, an unregistered asset
   data purge <a> --metrics <k1,k2,...> [--source-type <rung>] [--yes]
                                   a dry run without --yes; --yes exports the rows to ~/home/purged/, then deletes;

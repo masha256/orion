@@ -48,8 +48,11 @@ function manualOnlyGuard(metric: string, def: { type: string; source?: unknown }
   if (def.source !== undefined) {
     throw new OrionError('not_manual_metric', `--manual-only: metric "${metric}" has a source (fetched); only a metric with no source takes a hand-entered disclosure`);
   }
-  if (def.type === 'flow' || opts.periodDays !== undefined) {
-    throw new OrionError('flow_not_allowed', `--manual-only: metric "${metric}" is a ${def.type} metric${opts.periodDays !== undefined ? ' and --period-days is given' : ''}; only a level or schedule metric without --period-days is accepted`);
+  if (def.type === 'flow') {
+    throw new OrionError('flow_not_allowed', `--manual-only: metric "${metric}" is a flow; only a level or schedule metric takes a hand-entered disclosure`);
+  }
+  if (opts.periodDays !== undefined) {
+    throw new OrionError('flow_not_allowed', '--manual-only: drop --period-days; it applies only to flow metrics');
   }
   if (opts.provisional) {
     throw new OrionError('provisional_not_allowed', '--manual-only: drop --provisional; a remote write records an approved figure, always confirmed');
@@ -211,7 +214,8 @@ export function registerData(program: Command, ctx: CliContext): void {
     .option('--json', 'JSON output')
     .action(async (assetId: string, metric: string, value: string, opts: SetOpts) => {
       const { config, hash } = loadAsset(ctx.configRoot, assetId);
-      const def = config.metrics[metric];
+      // Own properties only: `constructor` / `__proto__` / `toString` are inherited, not metrics.
+      const def = Object.hasOwn(config.metrics, metric) ? config.metrics[metric] : undefined;
       if (!def) throw new OrionError('unknown_metric', `metric "${metric}" is not defined in assets/${assetId}.yaml`);
       if (opts.manualOnly) manualOnlyGuard(metric, def, opts, ctx.now());
       if (opts.by !== undefined && !opts.by.trim()) throw new OrionError('by_required', '--by: pass who approved the figure, not blank');
