@@ -8,6 +8,7 @@ tools (node, npm, psql, pg_dump, pg_isready, systemctl). Each fake appends what 
 answers from behaviour.json. A "marker" fake for sh/bash/id/rm/touch on the PATH proves no caller text reached a shell.
 """
 
+import datetime
 import hashlib
 import io
 import json
@@ -906,6 +907,112 @@ class VerbTests(RemoteCase):
         rc, _out, _err = self.remote('inbox aero')
         self.assertEqual(rc, 3)
         self.assertEqual(self.log_lines()[-1].split(' ', 2)[2], 'inbox 2 exit 3')
+
+
+DS_Q = 'Venice just crossed $200m annualized revenue'
+DS_URL = 'https://x.com/ErikVoorhees/status/2125059544569274703'
+DS_BASE = (f'data set vvv revenue_run_rate_usd --value 200000000 --observed-at 2026-11-24 --citation {DS_URL} '
+           f'--quote {shlex.quote(DS_Q)}')
+
+
+def drop(cmd, flag):
+    """`cmd` without `flag` and the value after it (shlex words, re-joined with shlex.join)."""
+    words = shlex.split(cmd)
+    i = words.index(flag)
+    return shlex.join(words[:i] + words[i + 2:])
+
+
+class DataSetVerbTests(RemoteCase):
+    """data set: a cited disclosure (RET-241), passed through as `orion data set ... --manual-only --by ...`."""
+    def setUp(self):
+        super().setUp()
+        self.release(TAG, current=True)
+
+    last = VerbTests.last
+
+    def argv(self, value='200000000', day='2026-11-24', quote=DS_Q, tail=('--manual-only', '--by', 'raymond', '--json')):
+        return ['data', 'set', 'vvv', 'revenue_run_rate_usd', value, '--at', f'{day}T00:00:00.000Z',
+                '--citation', DS_URL, '--quote', quote, *tail]
+
+    def test_data_set_passes_through(self):
+        self.assertEqual(self.last(DS_BASE), self.argv())
+        self.assertEqual(self.last(DS_BASE + " --note 'Mike approved 2026-11-29' --for mike --dry-run"),
+                         self.argv(tail=('--detail', 'Mike approved 2026-11-29', '--manual-only', '--by', 'mike via raymond',
+                                         '--dry-run', '--json')))
+        self.assertEqual(self.last(DS_BASE.replace('200000000', '0.25')), self.argv(value='0.25'))  # a ratio
+        self.assertEqual(self.last(DS_BASE.replace('200000000', '0')), self.argv(value='0'))
+        # flag order is free: --quote first, --value last, same argv
+        reordered = (f'data set vvv revenue_run_rate_usd --quote {shlex.quote(DS_Q)} --citation {DS_URL} '
+                     '--observed-at 2026-11-24 --value 200000000')
+        self.assertEqual(self.last(reordered), self.argv())
+        self.assertEqual(self.log_lines()[-1].split(' ', 2)[2], 'data 12 ok')
+
+    def test_data_set_quote_survives_ssh_quoting(self):
+        q = """it's "200m"; $HOME `id` $(touch /tmp/x) \\ & | > 100%"""
+        argv = self.last(DS_BASE.replace(shlex.quote(DS_Q), shlex.quote(q)))
+        self.assertEqual(argv[argv.index('--quote') + 1], q)
+        self.assertEqual(argv, self.argv(quote=q))
+        # a newline inside quotes passes through too
+        argv = self.last(DS_BASE.replace(shlex.quote(DS_Q), shlex.quote('a\nb')))
+        self.assertEqual(argv[argv.index('--quote') + 1], 'a\nb')
+        self.assertFalse(os.path.exists(self.marker), 'caller text reached a shell')
+        log = '\n'.join(self.log_lines())
+        for text in ('200m', 'Venice', 'x.com', '200000000', 'revenue_run_rate_usd', 'vvv'):
+            self.assertNotIn(text, log)  # remote.log has no argument text
+
+    def test_data_set_refusals(self):
+        today = datetime.datetime.now(datetime.timezone.utc).date()
+        n = len(self.calls())
+        before = len(self.log_lines()) if os.path.exists(os.path.join(self.home, 'remote.log')) else 0
+        cmds = (
+            # value
+            *(DS_BASE.replace('--value 200000000', f'--value {v}')
+              for v in ('1e8', '-5', '007', 'NaN', 'Infinity', '200,000,000', '200000000.', '1' * 16, '0.' + '1' * 13, "''",
+                        '+5', '.5', "'1 '")),
+            # date
+            DS_BASE.replace('2026-11-24', (today + datetime.timedelta(days=1)).isoformat()),
+            DS_BASE.replace('2026-11-24', '2026-02-30'), DS_BASE.replace('2026-11-24', '2026-11-24T02:50:00Z'),
+            DS_BASE.replace('2026-11-24', '24/11/2026'),
+            # citation
+            DS_BASE.replace(DS_URL, 'http://x.com/a'), DS_BASE.replace(DS_URL, shlex.quote('https://x.com/a b')),
+            DS_BASE.replace(DS_URL, 'https://x.com/' + 'a' * 500), DS_BASE.replace(DS_URL, 'ftp://x'),
+            DS_BASE.replace(DS_URL, 'https://'), DS_BASE.replace(DS_URL, shlex.quote('https://x.com/a\nb')),
+            DS_BASE.replace(DS_URL, shlex.quote('https://x.com/a\tb')),
+            # quote, note, who
+            DS_BASE.replace(shlex.quote(DS_Q), shlex.quote('x' * 2001)), DS_BASE.replace(shlex.quote(DS_Q), "'   '"),
+            DS_BASE.replace(shlex.quote(DS_Q), shlex.quote('a\x1bb')),
+            DS_BASE + " --note ''", DS_BASE + " --for 'mike; id'",
+            # required flags, one at a time
+            *(drop(DS_BASE, f) for f in ('--value', '--observed-at', '--citation', '--quote')),
+            # parse() rules
+            DS_BASE + ' --value 1', DS_BASE + ' --by mike', DS_BASE + ' --provisional', DS_BASE + ' --manual-only',
+            DS_BASE + ' --at 2026-11-24', DS_BASE + ' --dry-run --dry-run', DS_BASE + ' extra',
+            DS_BASE.replace('vvv', 'VVV'), DS_BASE.replace('revenue_run_rate_usd', 'Revenue'), 'data set', 'data set vvv',
+        )
+        for cmd in cmds:
+            rc, _o, err = self.remote(cmd)
+            self.assertEqual(rc, 64, cmd)
+            self.assertTrue(err.startswith('orion-remote: '), (cmd, err))
+        self.assertEqual(len(self.calls()), n)  # node never ran
+        lines = self.log_lines()[before:]
+        self.assertEqual(len(lines), len(cmds))
+        for line in lines:
+            self.assertTrue(line.endswith(' refused'), line)
+            self.assertNotIn(DS_Q, line)
+            self.assertNotIn('Venice', line)
+        self.assertIn('--observed-at is in the future', self.remote(cmds[13])[2])
+        self.assertIn('not a calendar day', self.remote(cmds[14])[2])
+        self.assertIn('--quote required', self.remote(drop(DS_BASE, '--quote'))[2])
+        self.assertIn('--value required', self.remote(drop(DS_BASE, '--value'))[2])
+
+    def test_data_set_accepts_today(self):
+        today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
+        self.assertEqual(self.last(DS_BASE.replace('2026-11-24', today)), self.argv(day=today))
+
+    def test_data_unknown_sub_lists_set(self):
+        rc, _o, err = self.remote('data frob')
+        self.assertEqual(rc, 64)
+        self.assertIn('"data set"', err)
 
 
 RUNGS = ('contract_state', 'log_scan', 'first_party_api', 'pool_scan', 'disclosure', 'derived', 'constant', 'market_data',

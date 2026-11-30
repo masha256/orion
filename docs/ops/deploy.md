@@ -1269,7 +1269,11 @@ ssh orion-<env> jobs [--since <iso>]
 ssh orion-stage refresh-staging       # restore prod's latest dump into staging now (docs/ops/daemon.md)
 ssh orion-stage refresh-staging --stdin <sha256> < x.dump   # restore an uploaded pg_dump -Fc dump; waits for the job
 ssh orion-prod load-prod --stdin <sha256> < x.dump          # prod's one-time initial load (empty prod only); waits for the job
+ssh orion-<env> data set <a> <metric> --value <n> --observed-at <d> --citation <https url> --quote '<text>' [--note '<text>'] [--for <who>] [--dry-run]   # a cited disclosure (RET-241); orion-host.sh re-run + this release
 ```
+
+`data set`: single-quote the quote and the note in the ssh command (orion-remote re-splits it with shlex; nothing is
+expanded). A re-run with the same `--observed-at` supersedes the earlier row.
 
 If an orion-remote call died between drain and restart (ssh dropped), the next call of any verb recovers: it undrains,
 restarts the daemon and prints `recovered ...`.

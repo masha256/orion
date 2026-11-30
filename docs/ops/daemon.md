@@ -135,6 +135,8 @@ jobs [--since <iso>]     # the job list (JSON)
 dev-queue [n]            # the watcher's dev queue (~/home/disclosure/dev-queue.md)
 report yield [<a>] [--day <d>] | data anomalies [<a>] [--all] | data sources <a> | data show <a> [<metric>]
                          # report yield prints `report yield --json`: from Phase 2 the v2 object, without the v1 keys (no --legacy here)
+data set <a> <metric> --value <n> --observed-at <d> --citation <https url> --quote '<text>' [--note '<text>'] [--for <who>] [--dry-run]
+                         # a cited disclosure (RET-241; orion-host.sh re-run + this release): orion data set --manual-only --by raymond
 proposals list [<a>] [--all] | agent runs list [<a>] | inbox <a>
 confirm|reject <id> | approve <id> [note] | decline|ack|resolve <id> <note>
 job run-now <kind> [asset] [--slot <iso>]   # enqueues; nightly_report needs --slot (the slot to report again)
