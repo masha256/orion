@@ -5,6 +5,7 @@ import { decideAnomaly, listAnomalies, type Anomaly } from '../../db/anomalies.j
 import { confirmObservation, getObservationsByIds, insertObservation, listActiveObservations, rejectObservation } from '../../db/observations.js';
 import { compareUsd, type UsdComparison } from '../../db/prices.js';
 import { rebuildPriceLevels, type RebuildResult } from '../../db/priceLevels.js';
+import { getRegistryRow } from '../../db/registry.js';
 import { purgeMetrics, purgePrices, type PurgePricesResult, type PurgeResult } from '../../db/purge.js';
 import { repriceAsset, type RepriceResult } from '../../db/reprice.js';
 import { rebuildSupplyLevels, type SupplyRebuildResult } from '../../db/supplyLevels.js';
@@ -33,7 +34,34 @@ interface SetOpts {
   provisional?: boolean;
   citation?: string;
   quote?: string;
+  by?: string;
+  dryRun?: boolean;
+  manualOnly?: boolean;
   json?: boolean;
+}
+
+/**
+ * `data set --manual-only`'s guard (the remote write's): a cited, confirmed disclosure of a level metric with no
+ * source, at a past instant. Runs before the flow / --period-days checks, so a flow is `flow_not_allowed` here.
+ */
+function manualOnlyGuard(metric: string, def: { type: string; source?: unknown }, opts: SetOpts, now: Date): void {
+  if (def.source !== undefined) {
+    throw new OrionError('not_manual_metric', `--manual-only: metric "${metric}" has a source (fetched); only a metric with no source takes a hand-entered disclosure`);
+  }
+  if (def.type === 'flow' || opts.periodDays !== undefined) {
+    throw new OrionError('flow_not_allowed', `--manual-only: metric "${metric}" is a ${def.type} metric${opts.periodDays !== undefined ? ' and --period-days is given' : ''}; only a level or schedule metric without --period-days is accepted`);
+  }
+  if (opts.provisional) {
+    throw new OrionError('provisional_not_allowed', '--manual-only: drop --provisional; a remote write records an approved figure, always confirmed');
+  }
+  if (opts.at === undefined) throw new OrionError('at_required', '--manual-only: pass --at <iso>, the instant the figure was disclosed');
+  const at = Date.parse(opts.at);
+  if (Number.isNaN(at)) throw new OrionError('invalid_at', `--manual-only: --at "${opts.at}" is not an ISO instant`);
+  if (at > now.getTime()) throw new OrionError('at_in_future', `--manual-only: --at ${opts.at} is later than now (${now.toISOString()})`);
+  if (!opts.citation?.startsWith('https://')) {
+    throw new OrionError('citation_not_https', '--manual-only: pass --citation <url>, an https:// link to the disclosure');
+  }
+  if (!opts.quote?.trim()) throw new OrionError('quote_required', '--manual-only: pass --quote <text>, the disclosure\'s words, not blank');
 }
 
 const collect = (value: string, previous: string[]): string[] => [...previous, value];
@@ -173,11 +201,20 @@ export function registerData(program: Command, ctx: CliContext): void {
     .option('--provisional', 'store as provisional (requires --citation)')
     .option('--citation <url>', 'citation url')
     .option('--quote <text>', 'quoted source text')
+    .option('--by <who>', 'who approved the figure, recorded as the provenance approved_by (default: user (data set))')
+    .option('--dry-run', 'run every check (the registry too), print the row it would insert, write nothing')
+    .option(
+      '--manual-only',
+      'the remote write\'s guard: refuse a metric with a source, a flow or --period-days, --provisional, a missing/invalid/future --at, ' +
+        'a non-https --citation, a blank --quote, or an asset not in the registry (or missing)',
+    )
     .option('--json', 'JSON output')
     .action(async (assetId: string, metric: string, value: string, opts: SetOpts) => {
       const { config, hash } = loadAsset(ctx.configRoot, assetId);
       const def = config.metrics[metric];
       if (!def) throw new OrionError('unknown_metric', `metric "${metric}" is not defined in assets/${assetId}.yaml`);
+      if (opts.manualOnly) manualOnlyGuard(metric, def, opts, ctx.now());
+      if (opts.by !== undefined && !opts.by.trim()) throw new OrionError('by_required', '--by: pass who approved the figure, not blank');
       if (def.type === 'flow' && opts.periodDays === undefined) {
         throw new OrionError(
           'missing_period_days',
@@ -190,22 +227,38 @@ export function registerData(program: Command, ctx: CliContext): void {
       const nowIso = ctx.now().toISOString();
       // A figure typed in by hand is a disclosure (its origin reads `manual`; there is no --source since 0006): its
       // provenance is the citation, so --citation is required (spec §3: citation_url NOT NULL when method = disclosed).
-      const provenance = disclosedProvenance(hash, { citationUrl: opts.citation, approvedBy: 'user (data set)', approvedAt: nowIso });
-      const o = await withDb(ctx, async (db) =>
-        await insertObservation(db, {
-          assetId,
-          metricKey: metric,
-          observedAt: opts.at ?? nowIso,
-          periodDays: opts.periodDays === undefined ? null : parseNumber(opts.periodDays, '--period-days'),
-          value: parseNumber(value, 'value'),
-          sourceDetail: opts.detail ?? null,
-          status: opts.provisional ? 'provisional' : 'confirmed',
-          citationUrl: opts.citation ?? null,
-          quotedText: opts.quote ?? null,
-          fetchedAt: nowIso,
-          provenance,
-        }),
-      );
+      const provenance = disclosedProvenance(hash, { citationUrl: opts.citation, approvedBy: opts.by ?? 'user (data set)', approvedAt: nowIso });
+      const input = {
+        assetId,
+        metricKey: metric,
+        observedAt: opts.at ?? nowIso,
+        periodDays: opts.periodDays === undefined ? null : parseNumber(opts.periodDays, '--period-days'),
+        value: parseNumber(value, 'value'),
+        sourceDetail: opts.detail ?? null,
+        status: opts.provisional ? ('provisional' as const) : ('confirmed' as const),
+        citationUrl: opts.citation ?? null,
+        quotedText: opts.quote ?? null,
+        fetchedAt: nowIso,
+        provenance,
+      };
+      const o = await withDb(ctx, async (db) => {
+        if (opts.manualOnly) {
+          const row = await getRegistryRow(db, assetId);
+          if (row === null || row.state === 'missing') {
+            throw new OrionError(
+              'asset_not_registered',
+              `--manual-only: asset "${assetId}" ${row === null ? 'has no registry row' : 'is missing from the registry (its YAML left the release)'}; only a registered asset takes a disclosure`,
+            );
+          }
+        }
+        return opts.dryRun ? null : await insertObservation(db, input);
+      });
+      if (o === null) {
+        output(ctx, opts.json, { dryRun: true, observation: input }, () => [
+          `would record: ${assetId} ${metric} = ${input.value} at ${input.observedAt} (${input.status}) ${input.citationUrl}`,
+        ]);
+        return;
+      }
       output(ctx, opts.json, o, () => [`recorded #${o.id}: ${assetId} ${metric} = ${o.value} at ${o.observedAt} (${o.status})`]);
     });
 

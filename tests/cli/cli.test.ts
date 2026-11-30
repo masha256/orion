@@ -166,6 +166,140 @@ describe('orion cli', () => {
     });
   });
 
+  describe('data set --manual-only / --by / --dry-run', () => {
+    const BASE = [
+      'data', 'set', 'mini', 'revenue_run_rate_usd', '200000000', '--at', '2026-06-20T00:00:00.000Z',
+      '--citation', 'https://x.com/a/status/1', '--quote', 'crossed $200m', '--manual-only', '--by', 'raymond', '--json',
+    ];
+    type Change = { metric?: string; at?: string; citation?: string; quote?: string; by?: string; drop?: string; extra?: string[] };
+    const build = (c: Change = {}): string[] => {
+      const args = [...BASE];
+      if (c.metric !== undefined) args[3] = c.metric;
+      for (const [flag, v] of [['--at', c.at], ['--citation', c.citation], ['--quote', c.quote], ['--by', c.by]] as const) {
+        if (v !== undefined) args[args.indexOf(flag) + 1] = v;
+      }
+      if (c.drop !== undefined) args.splice(args.indexOf(c.drop), 2);
+      return [...args, ...(c.extra ?? [])];
+    };
+    const observationCount = async (): Promise<number> =>
+      (await testDb().one<{ n: number }>('SELECT count(*)::int AS n FROM observations'))!.n;
+
+    beforeEach(async () => {
+      await orion('asset', 'registry', 'seed', '--all', '--reason', 't', '--by', 'mike');
+    });
+
+    it('--manual-only writes a confirmed disclosure with --by as approved_by', async () => {
+      const o = JSON.parse(await orion(...BASE));
+      expect(o).toMatchObject({ status: 'confirmed', citationUrl: 'https://x.com/a/status/1', value: 200000000, quotedText: 'crossed $200m' });
+      expect((await getProvenanceByIds(testDb(), [o.id]))[0]).toMatchObject({
+        method: 'disclosed', sourceType: 'disclosure', locator: { approved_by: 'raymond', citation_url: 'https://x.com/a/status/1' },
+      });
+      const shown = JSON.parse(await orion('data', 'show', 'mini', 'revenue_run_rate_usd', '--json'));
+      expect(shown[0]).toMatchObject({ id: o.id, value: 200000000 });
+    });
+
+    it('re-running at the same --at supersedes, one active row', async () => {
+      const first = JSON.parse(await orion(...BASE));
+      const args = build();
+      args[4] = '210000000';
+      const second = JSON.parse(await orion(...args));
+      const shown = JSON.parse(await orion('data', 'show', 'mini', 'revenue_run_rate_usd', '--json'));
+      expect(shown).toHaveLength(1);
+      expect(shown[0]).toMatchObject({ id: second.id, value: 210000000 });
+      const [old] = await getObservationsByIdsSql([first.id]);
+      expect(old.superseded_by).toBe(second.id);
+    });
+
+    async function getObservationsByIdsSql(ids: number[]): Promise<{ id: number; superseded_by: number | null }[]> {
+      return await testDb().all<{ id: number; superseded_by: number | null }>(
+        'SELECT id::int AS id, superseded_by::int AS superseded_by FROM observations WHERE id = ANY($1::bigint[]) ORDER BY id', [ids],
+      );
+    }
+
+    it('--dry-run writes nothing and prints the row', async () => {
+      const before = await observationCount();
+      const r = JSON.parse(await orion(...BASE, '--dry-run'));
+      expect(r).toMatchObject({
+        dryRun: true,
+        observation: {
+          assetId: 'mini', metricKey: 'revenue_run_rate_usd', value: 200000000, status: 'confirmed',
+          citationUrl: 'https://x.com/a/status/1', quotedText: 'crossed $200m', observedAt: '2026-06-20T00:00:00.000Z',
+          provenance: { method: 'disclosed', locator: { approved_by: 'raymond' } },
+        },
+      });
+      expect(await observationCount()).toBe(before);
+      // The text form.
+      expect(await orion(...BASE.filter((a) => a !== '--json'), '--dry-run')).toBe(
+        'would record: mini revenue_run_rate_usd = 200000000 at 2026-06-20T00:00:00.000Z (confirmed) https://x.com/a/status/1',
+      );
+      // Without --manual-only too.
+      await orion(...BASE.filter((a) => a !== '--manual-only'), '--dry-run');
+      expect(await observationCount()).toBe(before);
+      // A dry run after a real write leaves the real row active.
+      const real = JSON.parse(await orion(...BASE));
+      const after = await observationCount();
+      await orion(...BASE, '--dry-run');
+      expect(await observationCount()).toBe(after);
+      expect((await getObservationsByIdsSql([real.id]))[0].superseded_by).toBeNull();
+    });
+
+    it.each<[string, Change & { sourced?: boolean }, string]>([
+      ['a sourced metric', { metric: 'price_usd', sourced: true }, 'not_manual_metric'],
+      ['a flow', { metric: 'flow_usd.fees', extra: ['--period-days', '30'] }, 'flow_not_allowed'],
+      ['a flow without --period-days', { metric: 'flow_usd.fees' }, 'flow_not_allowed'],
+      ['--period-days on a level', { extra: ['--period-days', '30'] }, 'flow_not_allowed'],
+      ['--provisional', { extra: ['--provisional'] }, 'provisional_not_allowed'],
+      ['no --at', { drop: '--at' }, 'at_required'],
+      ['a bad --at', { at: 'yesterday' }, 'invalid_at'],
+      ['a future --at', { at: new Date(Date.parse(AS_OF) + 86_400_000).toISOString() }, 'at_in_future'],
+      ['an http citation', { citation: 'http://x.com/a' }, 'citation_not_https'],
+      ['no citation', { drop: '--citation' }, 'citation_not_https'],
+      ['a blank quote', { quote: '   ' }, 'quote_required'],
+      ['no quote', { drop: '--quote' }, 'quote_required'],
+    ])('--manual-only refuses %s', async (_n, change, code) => {
+      if (change.sourced) {
+        // A constant source: the brief's http_json is refused by asset validation for a required metric like price_usd.
+        const plain = 'price_usd: { type: level, unit: usd, staleness_days: 3, critical: true }';
+        const yaml = MINI_ASSET_YAML.replace(
+          plain,
+          'price_usd: { type: level, unit: usd, staleness_days: 3, critical: true, source: { type: constant, value: 1, note: test } }',
+        );
+        expect(yaml).not.toBe(MINI_ASSET_YAML);
+        writeFileSync(join(home, 'assets', 'mini.yaml'), yaml);
+      }
+      const before = await observationCount();
+      await expect(orion(...build(change))).rejects.toThrow(expect.objectContaining({ code }));
+      expect(await observationCount()).toBe(before);
+    });
+
+    it('--manual-only refuses an unregistered or missing asset and accepts a paused one', async () => {
+      writeFileSync(join(home, 'assets', 'two.yaml'), MINI_ASSET_YAML.replace('id: mini', 'id: two'));
+      const two = build();
+      two[2] = 'two';
+      await expect(orion(...two)).rejects.toThrow(expect.objectContaining({ code: 'asset_not_registered' }));
+      // Also under --dry-run: the registry check runs.
+      await expect(orion(...two, '--dry-run')).rejects.toThrow(expect.objectContaining({ code: 'asset_not_registered' }));
+      expect(await observationCount()).toBe(0);
+      await orion('asset', 'pause', 'mini', '--reason', 't', '--by', 'mike');
+      expect(JSON.parse(await orion(...BASE))).toMatchObject({ status: 'confirmed', value: 200000000 });
+      await testDb().run("UPDATE asset_registry SET state = 'missing', paused_from = NULL WHERE asset_id = 'mini'");
+      const before = await observationCount();
+      await expect(orion(...BASE)).rejects.toThrow(expect.objectContaining({ code: 'asset_not_registered' }));
+      expect(await observationCount()).toBe(before);
+    });
+
+    it('--by blank is refused; without the new flags approved_by stays "user (data set)"', async () => {
+      await expect(orion(...build({ by: '  ' }))).rejects.toThrow(expect.objectContaining({ code: 'by_required' }));
+      await expect(orion(...build({ by: '' }))).rejects.toThrow(expect.objectContaining({ code: 'by_required' }));
+      expect(await observationCount()).toBe(0);
+      const o = JSON.parse(await orion('data', 'set', 'mini', 'revenue_run_rate_usd', '5', '--at', '2026-06-20T00:00:00.000Z', '--citation', 'https://x.com/a/status/1', '--json'));
+      expect((await getProvenanceByIds(testDb(), [o.id]))[0]).toMatchObject({ locator: { approved_by: 'user (data set)' } });
+      // --by without --manual-only sets approved_by as well.
+      const b = JSON.parse(await orion('data', 'set', 'mini', 'revenue_run_rate_usd', '6', '--at', '2026-06-21T00:00:00.000Z', '--citation', 'https://x.com/a/status/1', '--by', 'mike', '--json'));
+      expect((await getProvenanceByIds(testDb(), [b.id]))[0]).toMatchObject({ locator: { approved_by: 'mike' } });
+    });
+  });
+
   it('data confirm works when the asset YAML is gone or invalid: the row keeps its own config hash', async () => {
     const yaml = join(home, 'assets', 'mini.yaml');
     for (const [what, damage] of [['gone', () => rmSync(yaml)], ['invalid', () => writeFileSync(yaml, 'id: mini\nmetrics: [not, a, map]\n')]] as const) {
