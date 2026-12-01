@@ -408,16 +408,16 @@ export async function reservePayments(ctx: SourceContext, params: Record<string,
 }
 
 /**
- * Nets the reserve payments against the fund's buys first in, first out: each payment is spent from the UTC day AFTER
- * the day it landed (plan decision 1: the payments land at 00:00Z and the extra buying runs the following days), day by
- * day in `feeUsdByDay`'s day order, until spent; an earlier payment is spent before a later one. A day absent from
+ * Nets the reserve payments against the fund's buys first in, first out: each payment is spent from its OWN UTC day
+ * (ruling R18: the payments land at 00:00Z and the fund buys with them that same day; on the real data the 2026-10-04
+ * payment was spent on covered days 10-04 and 10-05, and the 2026-11-03 one on 11-03), day by day in `feeUsdByDay`'s day order, until spent; an earlier payment is spent before a later one. A day absent from
  * `feeUsdByDay` (unknown buys) spends nothing. `unspent`: what is left of each payment after the last day.
  */
 export function netReserve(
   feeUsdByDay: Map<string, number>,
   payments: { ms: number; usd: number; raw?: Json }[],
 ): { net: Map<string, number>; netted: Map<string, number>; unspent: { ms: number; usd: number; left: number }[] } {
-  const queue = [...payments].sort((a, b) => a.ms - b.ms).map((p) => ({ ms: p.ms, usd: p.usd, left: p.usd, startDay: utcDayOf(Math.floor(p.ms / DAY_MS) * DAY_MS + DAY_MS) }));
+  const queue = [...payments].sort((a, b) => a.ms - b.ms).map((p) => ({ ms: p.ms, usd: p.usd, left: p.usd, startDay: utcDayOf(p.ms) }));
   const net = new Map<string, number>();
   const netted = new Map<string, number>();
   for (const day of [...feeUsdByDay.keys()].sort()) {
@@ -456,7 +456,7 @@ const RESERVE_LOOKBACK_DAYS = 3;
 
 /**
  * The fee buys per closed UTC day in [windowStartMs, todayStartMs) (Phase 3 R5, spec §4.1): the fund's buy fills on
- * `pair` per day (px x sz), less the USDC reserve-yield payments netted FIFO from the day after each one landed
+ * `pair` per day (px x sz), less the USDC reserve-yield payments netted FIFO from each one's own UTC day
  * (`netReserve`). Fills and ledger are read from the window start less 3 days, so a payment whose spending began before
  * the window is netted on the right days; the fills run up to now (`fills`, oldest first, today's included: Task 3 rolls a
  * balance reading back to 00:00Z with them).
@@ -595,7 +595,7 @@ const grossSupply: AdapterDef = {
 
 /**
  * Phase 3 R5 (RET-250): the fund's fee buys per closed UTC day (`feeBuysByDay`): its @pair buy fills less the USDC
- * reserve-yield payments netted FIFO from the day after each one. Window: the run's backfill days, else `days` (7).
+ * reserve-yield payments netted FIFO from each one's own UTC day. Window: the run's backfill days, else `days` (7).
  * Each day's slice: `{ basis, fills, reserve_netted }` (a history day also names its stored row).
  */
 const fundFeeBuysDaily: AdapterDef = {
@@ -607,7 +607,7 @@ const fundFeeBuysDaily: AdapterDef = {
   // is the cursor's day + 1 less revisionDays (the night's new day plus revisionDays written days), so days - 1.
   revisionDays: (p) => number(p, 'days', 7) - 1,
   paramsDoc:
-    'pair: the spot pair the fund buys on (e.g. "@107"), fund?: contract name (default assistance_fund), interest?: contract name of the reserve-yield payer (default system_interest), days?: closed UTC days read (default 7; a backfill run reads its own), history_metric?: the stored daily USD series for days before the earliest fill the API serves, url?: the info API. The fund\'s side-B fills per day (px x sz) less the USDC sends interest -> fund in the fund\'s userNonFundingLedgerUpdates, netted first in, first out from the UTC day after each send.',
+    'pair: the spot pair the fund buys on (e.g. "@107"), fund?: contract name (default assistance_fund), interest?: contract name of the reserve-yield payer (default system_interest), days?: closed UTC days read (default 7; a backfill run reads its own), history_metric?: the stored daily USD series for days before the earliest fill the API serves, url?: the info API. The fund\'s side-B fills per day (px x sz) less the USDC sends interest -> fund in the fund\'s userNonFundingLedgerUpdates, netted first in, first out from the UTC day of each send.',
   validateParams(p) {
     const out = unknownParams(p, ['pair', 'fund', 'interest', 'days', 'history_metric', 'url']);
     if (p.pair === undefined) out.push('pair is required (the spot pair the fund buys on, e.g. "@107")');
@@ -639,7 +639,7 @@ const fundFeeBuysDaily: AdapterDef = {
     const fund = ctx.contract(text(params, 'fund', 'assistance_fund'));
     const interest = ctx.contract(text(params, 'interest', 'system_interest'));
     const detail = [
-      `hyperliquid userFillsByTime ${fund} ${pair} buys less ${r.payments.length} reserve payment(s) ${interest} -> fund (userNonFundingLedgerUpdates), netted first in, first out from the UTC day after each`,
+      `hyperliquid userFillsByTime ${fund} ${pair} buys less ${r.payments.length} reserve payment(s) ${interest} -> fund (userNonFundingLedgerUpdates), netted first in, first out from the UTC day of each`,
       ...r.notes,
     ].join('; ');
     return { kind: 'daily_series', points, detail, token: USD_TOKEN };

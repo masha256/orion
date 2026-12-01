@@ -393,7 +393,7 @@ describe('hype.spot_balance and hype.gross_supply', () => {
 });
 
 // Phase 3 R5 Task 2 (RET-250): the fund's @107 buy fills per UTC day, less the USDC reserve-yield payments netted first in,
-// first out from the UTC day AFTER each payment's day (plan decision 1). Window here: 2026-11-07 (d0) .. 11-09 (d2), run at
+// first out from each payment's OWN UTC day (ruling R18; plan decision 1's next-day rule was a misreading). Window here: 2026-11-07 (d0) .. 11-09 (d2), run at
 // 2026-11-10T00:45Z; the fills and the fund's ledger are read from the window start less 3 days.
 describe('hype.fund_fee_buys_daily', () => {
   const INTEREST = '0x5000000000000000000000000000000000000000';
@@ -451,14 +451,14 @@ describe('hype.fund_fee_buys_daily', () => {
     expect(adapterNames()).not.toContain('hype.fund_buys_daily');
   });
 
-  it('nets a payment FIFO from the day after it', async () => {
+  it('nets a payment FIFO from its own day', async () => {
     const w = world(BASE, [send(D0 + 2, '10')]);
     const v = await series(w);
     expect(v.token).toMatchObject({ tokenRef: 'usd' });
     expect(v.points.map((p) => [p.day, p.value, slice(p).basis, slice(p).reserve_netted])).toEqual([
-      ['2026-11-07', 2, 'fills', 0],
+      ['2026-11-07', 0, 'fills', 2],
       ['2026-11-08', 0, 'fills', 8],
-      ['2026-11-09', 3, 'fills', 2],
+      ['2026-11-09', 5, 'fills', 0],
     ]);
     // Each day's slice carries the fills used, as the API listed them (the sell and the other pair are left out).
     expect(slice(v.points[1]).fills).toEqual([BASE[1]]);
@@ -476,35 +476,50 @@ describe('hype.fund_fee_buys_daily', () => {
     const noise = [send(D0 + 5, '1000', { user: OTHER }), send(D0 + 6, '1000', { user: FUND, destination: INTEREST }), send(D0 + 7, '1000', { token: 'HYPE' }), { time: D0 + 8, hash: '0xd', delta: { type: 'deposit', usdc: '1000' } }];
     const v = await series(world(BASE, [send(D0 + 2, '100'), ...noise]));
     expect(v.points.map((p) => [p.day, p.value, slice(p).reserve_netted])).toEqual([
-      ['2026-11-07', 2, 0],
+      ['2026-11-07', 0, 2],
       ['2026-11-08', 0, 8],
       ['2026-11-09', 0, 5],
     ]);
-    expect(v.detail).toMatch(/87 USD of the reserve payment of 2026-11-07T00:00:00\.002Z \(100 USD\) is not spent yet/);
-    // A payment on the last closed day starts netting today: all of it is unspent, and it says so.
-    const late = await series(world(BASE, [send(at(2), '4')]));
-    expect(late.points.map((p) => p.value)).toEqual([2, 8, 5]);
-    expect(late.detail).toMatch(/4 USD of the reserve payment of 2026-11-09T01:00:00\.000Z \(4 USD\) is not spent yet/);
+    expect(v.detail).toMatch(/85 USD of the reserve payment of 2026-11-07T00:00:00\.002Z \(100 USD\) is not spent yet/);
+    // A payment on the last closed day is netted that same day; what that day's buys do not cover is unspent, and it says so.
+    const late = await series(world(BASE, [send(at(2), '7')]));
+    expect(late.points.map((p) => [p.value, slice(p).reserve_netted])).toEqual([[2, 0], [8, 0], [0, 5]]);
+    expect(late.detail).toMatch(/2 USD of the reserve payment of 2026-11-09T01:00:00\.000Z \(7 USD\) is not spent yet/);
   });
 
   it('two payments are spent first in, first out', () => {
     const fee = new Map([['2026-11-07', 5], ['2026-11-08', 5], ['2026-11-09', 5], ['2026-11-10', 5]]);
-    const r = netReserve(fee, [{ ms: at(1), usd: 3, raw: {} }, { ms: D0, usd: 4, raw: {} }]);
-    // The d0 payment (4) is spent on d1 first; the d1 payment (3) starts on d2.
-    expect([...r.net]).toEqual([['2026-11-07', 5], ['2026-11-08', 1], ['2026-11-09', 2], ['2026-11-10', 5]]);
-    expect([...r.netted]).toEqual([['2026-11-07', 0], ['2026-11-08', 4], ['2026-11-09', 3], ['2026-11-10', 0]]);
+    const r = netReserve(fee, [{ ms: at(1), usd: 4, raw: {} }, { ms: D0, usd: 7, raw: {} }]);
+    // The d0 payment (7) spends 5 on d0 and its last 2 on d1 before the d1 payment (4) spends 3 there and its last 1 on d2.
+    expect([...r.net]).toEqual([['2026-11-07', 0], ['2026-11-08', 0], ['2026-11-09', 4], ['2026-11-10', 5]]);
+    expect([...r.netted]).toEqual([['2026-11-07', 5], ['2026-11-08', 5], ['2026-11-09', 1], ['2026-11-10', 0]]);
     expect(r.unspent).toEqual([]);
   });
 
   it('a payment two days before the window start is still netted inside it', async () => {
-    // Paid 11-05 12:00Z: netting starts 11-06 (before the window), whose 4 USD of buys spend 4 of the 10.
-    const before = [fill(D0 - DAY + 3_600_000, '1', '4'), ...BASE];
+    // Paid 11-05 12:00Z: netting starts that day (before the window): 11-05's 1 USD and 11-06's 4 USD spend 5 of the 10.
+    const before = [fill(D0 - 2 * DAY + 13 * 3_600_000, '1', '1'), fill(D0 - DAY + 3_600_000, '1', '4'), ...BASE];
     const v = await series(world(before, [send(D0 - 2 * DAY + 12 * 3_600_000, '10')]));
     expect(v.points.map((p) => [p.day, p.value, slice(p).reserve_netted])).toEqual([
       ['2026-11-07', 0, 2],
-      ['2026-11-08', 4, 4],
+      ['2026-11-08', 5, 3],
       ['2026-11-09', 5, 0],
     ]);
+  });
+
+  it('the real 2026-10-04 payment shape: netted on its own day and the next (ruling R18)', async () => {
+    // Payment 14,580,776.69 at d0 00:00:00.002Z; gross fills d0 8,175,796, d1 9,119,998, d2 1,326,043.
+    const PAY = 14_580_776.69;
+    const G = [8_175_796, 9_119_998, 1_326_043];
+    const v = await series(world([EARLY, ...G.map((g, i) => fill(at(i), String(g), '1'))], [send(D0 + 2, String(PAY))]));
+    const d1 = G[1] - (PAY - G[0]);
+    expect(v.points.map((p) => [p.day, p.value, slice(p).reserve_netted])).toEqual([
+      ['2026-11-07', 0, G[0]],
+      ['2026-11-08', d1, PAY - G[0]],
+      ['2026-11-09', G[2], 0],
+    ]);
+    expect(d1).toBeCloseTo(2_715_017.31, 6);
+    expect(v.detail).not.toMatch(/not spent yet/);
   });
 
   it('days before the earliest fill come from history_metric, netted', async () => {
@@ -568,9 +583,10 @@ describe('hype.fund_fee_buys_daily', () => {
     const w = world([BASE[0], BASE[1], BASE[2], today], [send(D0 + 2, '10')], [row(0, 100)]);
     const r = await feeBuysByDay(w.ctx, { ...P, history_metric: 'flow_usd.af_buys_direct' }, D0, D0 + 3 * DAY);
     expect([...r.days.keys()]).toEqual(['2026-11-07', '2026-11-08', '2026-11-09']);
-    expect(r.days.get('2026-11-07')).toMatchObject({ grossUsd: 100, sz: null, netUsd: 100, reserveNetted: 0, basis: 'history', fills: [] });
-    expect(r.days.get('2026-11-08')).toMatchObject({ grossUsd: 8, sz: 4, netUsd: 0, reserveNetted: 8, basis: 'fills' });
-    expect(r.days.get('2026-11-09')).toMatchObject({ grossUsd: 5, sz: 1, netUsd: 3, reserveNetted: 2, basis: 'fills' });
+    // The d0 payment (10) is netted on d0 itself, a history day.
+    expect(r.days.get('2026-11-07')).toMatchObject({ grossUsd: 100, sz: null, netUsd: 90, reserveNetted: 10, basis: 'history', fills: [] });
+    expect(r.days.get('2026-11-08')).toMatchObject({ grossUsd: 8, sz: 4, netUsd: 8, reserveNetted: 0, basis: 'fills' });
+    expect(r.days.get('2026-11-09')).toMatchObject({ grossUsd: 5, sz: 1, netUsd: 5, reserveNetted: 0, basis: 'fills' });
     expect(r.days.get('2026-11-08')!.fills).toEqual([{ ms: at(1), px: 2, sz: 4, raw: BASE[1] }]);
     // Every @107 buy fill read, today's included (Task 3 rolls a reading back to 00:00Z with them), oldest first.
     expect(r.fills.map((f) => f.ms)).toEqual([at(0), at(1), at(2), today.time]);

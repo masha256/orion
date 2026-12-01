@@ -7333,7 +7333,7 @@
    {
     "metric": "flow_usd.af_fee_buys",
     "adapter": "hype.fund_fee_buys_daily",
-    "params_doc": "pair: the spot pair the fund buys on (e.g. \"@107\"), fund?: contract name (default assistance_fund), interest?: contract name of the reserve-yield payer (default system_interest), days?: closed UTC days read (default 7; a backfill run reads its own), history_metric?: the stored daily USD series for days before the earliest fill the API serves, url?: the info API. The fund's side-B fills per day (px x sz) less the USDC sends interest -> fund in the fund's userNonFundingLedgerUpdates, netted first in, first out from the UTC day after each send."
+    "params_doc": "pair: the spot pair the fund buys on (e.g. \"@107\"), fund?: contract name (default assistance_fund), interest?: contract name of the reserve-yield payer (default system_interest), days?: closed UTC days read (default 7; a backfill run reads its own), history_metric?: the stored daily USD series for days before the earliest fill the API serves, url?: the info API. The fund's side-B fills per day (px x sz) less the USDC sends interest -> fund in the fund's userNonFundingLedgerUpdates, netted first in, first out from the UTC day of each send."
    },
    {
     "metric": "flow_usd.af_fee_inflow",
