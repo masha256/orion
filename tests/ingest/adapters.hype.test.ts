@@ -314,3 +314,78 @@ describe('hype.circulating_supply', () => {
     expect(v({ ...SUB, url: 3 })).not.toEqual([]);
   });
 });
+
+// Phase 3 R5 Task 1 (RET-249): the raw-state levels stored nightly for HYPE's first-party revenue, the Assistance Fund's
+// HYPE balance and HYPE's gross spot totalSupply. Figures from the R5 scoping read (the brief's values).
+describe('hype.spot_balance and hype.gross_supply', () => {
+  const FUND_TOTAL = '49462408.1547392309';
+  const GROSS = '998653417.9858973';
+  const fundState = (total: string | null): State => ({ balances: (total === null ? [] : [{ coin: 'USDC', total: '12.5' }, { coin: 'HYPE', total }]) as State['balances'] });
+  const grossMeta = (supply: unknown = GROSS): [Meta, Ctx[]] => {
+    const [m, ctxs] = structuredClone(spotMeta);
+    return [m, ctxs.map((c) => (c.coin === '@107' ? { ...c, totalSupply: supply } : c)) as Ctx[]];
+  };
+
+  it('are registered on the first-party rung and need no chain', () => {
+    for (const name of ['hype.spot_balance', 'hype.gross_supply']) {
+      expect(adapterNames()).toContain(name);
+      expect(getAdapter(name).needsRpc).toBe(false);
+      expect(ADAPTER_SOURCE_TYPES[name]).toBe('first_party_api');
+    }
+  });
+
+  it("spot_balance reads the coin's total", async () => {
+    const { ctx, http } = ctxWith({ [`spotClearinghouseState:${FUND}`]: fundState(FUND_TOTAL) });
+    const v = await getAdapter('hype.spot_balance').run(ctx, {});
+    expect(v).toEqual({ kind: 'level', value: 49462408.1547392309, observedAt: NOW_ISO, source: 'api', detail: `hyperliquid spotClearinghouseState ${FUND} HYPE` });
+    expect(http.calls).toEqual([CALL({ type: 'spotClearinghouseState', user: FUND })]);
+  });
+
+  it('spot_balance takes the user (a contract name), the coin and the URL from params', async () => {
+    const { ctx, http } = ctxWith({ [`spotClearinghouseState:${DEAD}`]: fundState(FUND_TOTAL) });
+    const usdc = await getAdapter('hype.spot_balance').run(ctx, { user: 'dead', coin: 'USDC', url: 'https://other.test/info' });
+    expect(usdc).toMatchObject({ kind: 'level', value: 12.5, detail: `hyperliquid spotClearinghouseState ${DEAD} USDC` });
+    expect(http.calls).toEqual([{ ...CALL({ type: 'spotClearinghouseState', user: DEAD }), url: 'https://other.test/info' }]);
+    await expect(getAdapter('hype.spot_balance').run(ctxWith().ctx, { user: 'treasury' })).rejects.toThrow(/no contract treasury/);
+  });
+
+  it('spot_balance is 0 for an absent coin', async () => {
+    const v = await getAdapter('hype.spot_balance').run(ctxWith({ [`spotClearinghouseState:${FUND}`]: fundState(null) }).ctx, {});
+    expect(v).toMatchObject({ kind: 'level', value: 0, source: 'api', detail: `hyperliquid spotClearinghouseState ${FUND} HYPE` });
+  });
+
+  it("gross_supply is spotMeta's totalSupply", async () => {
+    const { ctx, http } = ctxWith({ spotMetaAndAssetCtxs: grossMeta() });
+    const v = await getAdapter('hype.gross_supply').run(ctx, {});
+    expect(v).toEqual({ kind: 'level', value: 998653417.9858973, observedAt: NOW_ISO, source: 'api', detail: 'spotMetaAndAssetCtxs @107: total 998653417.9858973' });
+    expect(http.calls).toEqual([CALL({ type: 'spotMetaAndAssetCtxs' })]);
+  });
+
+  it('gross_supply takes the token id from params, else the external ids, and refuses without one', async () => {
+    const v = await getAdapter('hype.gross_supply').run(ctxWith({ spotMetaAndAssetCtxs: grossMeta() }, { hyperliquid_info: INFO }).ctx, { token: TOKEN_ID });
+    expect(v).toMatchObject({ kind: 'level', value: 998653417.9858973 });
+    await expect(getAdapter('hype.gross_supply').run(ctxWith({}, { hyperliquid_info: INFO }).ctx, {})).rejects.toThrow(/no token id/);
+    await expect(getAdapter('hype.gross_supply').run(ctxWith().ctx, { token: '0xdeadbeef' })).rejects.toThrow(/no token with id 0xdeadbeef/);
+  });
+
+  it('a non-numeric field fails by name', async () => {
+    await expect(getAdapter('hype.spot_balance').run(ctxWith({ [`spotClearinghouseState:${FUND}`]: fundState('lots') }).ctx, {})).rejects.toThrow(/the HYPE balance at assistance_fund is missing or not a number/);
+    await expect(getAdapter('hype.spot_balance').run(ctxWith({ [`spotClearinghouseState:${FUND}`]: { balances: 'nope' } }).ctx, {})).rejects.toThrow(/spotClearinghouseState assistance_fund: balances is missing/);
+    await expect(getAdapter('hype.gross_supply').run(ctxWith({ spotMetaAndAssetCtxs: grossMeta('many') }).ctx, {})).rejects.toThrow(/@107 totalSupply is missing or not a number/);
+  });
+
+  it('validate their params: nothing unknown, names and strings where expected', () => {
+    const sb = getAdapter('hype.spot_balance').validateParams!;
+    expect(sb({})).toEqual([]);
+    expect(sb({ user: 'assistance_fund', coin: 'HYPE', url: 'https://other.test/info' })).toEqual([]);
+    expect(sb({ fund: 'assistance_fund' })).toEqual(['unknown param "fund"']);
+    expect(sb({ user: '0xfefe Fund' })).not.toEqual([]);
+    expect(sb({ coin: '' })).not.toEqual([]);
+    expect(sb({ url: 'http://x' })).not.toEqual([]);
+    const gs = getAdapter('hype.gross_supply').validateParams!;
+    expect(gs({})).toEqual([]);
+    expect(gs({ token: TOKEN_ID, url: 'https://other.test/info' })).toEqual([]);
+    expect(gs({ token_id: TOKEN_ID })).toEqual(['unknown param "token_id"']);
+    expect(gs({ token: 107 })).not.toEqual([]);
+  });
+});

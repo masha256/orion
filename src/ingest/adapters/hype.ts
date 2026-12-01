@@ -92,7 +92,7 @@ const isToken = (t: Row | null | undefined): t is Row & { index: number; name: s
  * The `tokenDetails` reply carries it too, but with 94,023 genesis balances (5 MB), which a slow link cannot finish
  * inside any sane timeout; the spot meta is 300 KB.
  */
-async function totalSupply(ctx: SourceContext, params: Record<string, unknown>, tokenId: string): Promise<{ total: number; symbol: string; pair: string }> {
+export async function totalSupply(ctx: SourceContext, params: Record<string, unknown>, tokenId: string): Promise<{ total: number; symbol: string; pair: string }> {
   const spot = await spotMeta(ctx, params);
   const token = spot.tokens.find((t) => typeof t?.tokenId === 'string' && t.tokenId.toLowerCase() === tokenId.toLowerCase());
   if (!isToken(token)) throw new Error(`spotMetaAndAssetCtxs: no token with id ${tokenId}`);
@@ -101,7 +101,7 @@ async function totalSupply(ctx: SourceContext, params: Record<string, unknown>, 
 }
 
 /** One address's balance of the token from its clearinghouse state; an address holding none has no entry and counts as zero. */
-async function balanceAt(ctx: SourceContext, params: Record<string, unknown>, name: string, address: string, symbol: string): Promise<number> {
+export async function balanceAt(ctx: SourceContext, params: Record<string, unknown>, name: string, address: string, symbol: string): Promise<number> {
   const reply = await post(ctx, params, { type: 'spotClearinghouseState', user: address });
   if (!Array.isArray(reply.balances)) throw new Error(`spotClearinghouseState ${name}: balances is missing or not an array`);
   const entry = reply.balances.find((b) => b !== null && typeof b === 'object' && (b as Record<string, unknown>).coin === symbol) as Record<string, unknown> | undefined;
@@ -393,4 +393,53 @@ const reserveYieldPayments: AdapterDef = {
   },
 };
 
-export const hypeAdapters: AdapterDef[] = [totalSupplyLessHeld, circulatingSupply, stakedSupply, emissionRateAnnual, fundBuysDaily, reserveYieldPayments];
+const isHttpsUrl = (x: unknown): boolean => typeof x === 'string' && /^https:\/\/\S+$/.test(x);
+const unknownParams = (p: Record<string, unknown>, allowed: string[]): string[] =>
+  Object.keys(p).filter((k) => !allowed.includes(k)).map((k) => `unknown param "${k}"`);
+
+/**
+ * Phase 3 R5 (RET-249): one address's spot balance of a coin, as a raw-state level stored nightly (the Assistance Fund's
+ * HYPE by default). An address holding none of the coin reads 0 (`balanceAt`).
+ */
+const spotBalance: AdapterDef = {
+  name: 'hype.spot_balance',
+  needsRpc: false,
+  paramsDoc:
+    "user?: contract name (default assistance_fund), coin?: the spot coin (default HYPE), url?: the info API (default the asset's external_ids.hyperliquid_info, else https://api.hyperliquid.xyz/info). The address's spotClearinghouseState balance total for the coin; 0 when the coin is absent.",
+  validateParams(p) {
+    const out = unknownParams(p, ['user', 'coin', 'url']);
+    if (p.user !== undefined && !isName(p.user)) out.push('user must be a contract name');
+    if (p.coin !== undefined && !(typeof p.coin === 'string' && p.coin !== '')) out.push('coin must be a non-empty string');
+    if (p.url !== undefined && !isHttpsUrl(p.url)) out.push('url must be an https URL');
+    return out;
+  },
+  async run(ctx, params) {
+    const name = text(params, 'user', 'assistance_fund');
+    const coin = text(params, 'coin', 'HYPE');
+    const address = ctx.contract(name); // an unknown name is a configuration error and propagates
+    const value = await balanceAt(ctx, params, name, address, coin);
+    return api(ctx, value, `hyperliquid spotClearinghouseState ${address} ${coin}`);
+  },
+};
+
+/** Phase 3 R5 (RET-249): the token's gross spot totalSupply (nothing subtracted), as a raw-state level stored nightly. */
+const grossSupply: AdapterDef = {
+  name: 'hype.gross_supply',
+  needsRpc: false,
+  paramsDoc:
+    "token?: the Hyperliquid token id (default the asset's external_ids.hyperliquid_token), url?: the info API (default the asset's external_ids.hyperliquid_info, else https://api.hyperliquid.xyz/info). The totalSupply of the token's USDC pair context in spotMetaAndAssetCtxs.",
+  validateParams(p) {
+    const out = unknownParams(p, ['token', 'url']);
+    if (p.token !== undefined && !(typeof p.token === 'string' && p.token !== '')) out.push('token must be a token id string');
+    if (p.url !== undefined && !isHttpsUrl(p.url)) out.push('url must be an https URL');
+    return out;
+  },
+  async run(ctx, params) {
+    const tokenId = text(params, 'token', ctx.asset.external_ids.hyperliquid_token ?? '');
+    if (tokenId === '') throw new Error('no token id: set params.token or external_ids.hyperliquid_token');
+    const { total, pair } = await totalSupply(ctx, params, tokenId);
+    return api(ctx, total, `spotMetaAndAssetCtxs ${pair}: total ${total}`);
+  },
+};
+
+export const hypeAdapters: AdapterDef[] = [totalSupplyLessHeld, circulatingSupply, stakedSupply, emissionRateAnnual, fundBuysDaily, reserveYieldPayments, spotBalance, grossSupply];

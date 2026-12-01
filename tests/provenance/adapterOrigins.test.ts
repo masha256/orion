@@ -194,6 +194,9 @@ const SAMPLES: Record<string, () => Promise<SourceValue>> = {
       }),
       { subtract: ['assistance_fund'] },
     ),
+  'hype.spot_balance': async () =>
+    getAdapter('hype.spot_balance').run(hypeCtx('2026-11-30T12:00:00.000Z', () => ({ balances: [{ coin: 'HYPE', total: '49462408.1547392309' }] })), {}),
+  'hype.gross_supply': async () => getAdapter('hype.gross_supply').run(hypeCtx('2026-09-24T12:00:00.000Z', hypeInfo), {}),
   'hype.staked_supply': async () => getAdapter('hype.staked_supply').run(hypeCtx('2026-09-24T12:00:00.000Z', hypeInfo), {}),
   'hype.emission_rate_annual': async () => getAdapter('hype.emission_rate_annual').run(hypeCtx('2026-09-24T12:00:00.000Z', hypeInfo), {}),
   'hype.fund_buys_daily': async () => {
