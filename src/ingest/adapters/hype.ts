@@ -511,7 +511,8 @@ const RESERVE_LOOKBACK_DAYS = 3;
  *
  * Days before the earliest fill the API returned (it keeps the latest 10,000 fills) come from the stored rows of
  * `history_metric` (a daily flow row is stamped at its day's end: it covers the UTC day before its observedAt), gross of
- * reserve, and are netted the same way; such a day with no history row is absent. A day from the earliest fill on with no
+ * reserve, and are netted the same way; such a day with no history row is absent. When the read starts before the
+ * earliest fill's day, that day is partial (the cap cut into it) and is treated like the days before it (ruling R3). A day from the earliest fill on with no
  * fill is a real 0 (the fund buys every day).
  */
 export async function feeBuysByDay(
@@ -529,6 +530,11 @@ export async function feeBuysByDay(
   if (fills.length === 0) throw new Error(`userFillsByTime: no ${pair} buy fill by the fund since ${utcDayOf(readFromMs)}`);
   const earliestFillMs = fills[0].ms;
   const earliestDayStart = Math.floor(earliestFillMs / DAY_MS) * DAY_MS;
+  // Ruling R3: when the read starts before the earliest fill's day, the API's 10,000-fill cap cut into that day, so it is
+  // partial: it is taken from history like the days before it (or not written), never from its fills. When the read
+  // starts on or after it (routine runs), the fills cover every day read.
+  const cut = readFromMs < earliestDayStart;
+  const fillsFromMs = cut ? earliestDayStart + DAY_MS : earliestDayStart;
   const notes: string[] = [];
 
   const byDay = new Map<string, Fill[]>();
@@ -540,7 +546,7 @@ export async function feeBuysByDay(
     list.push(f);
   }
 
-  // The history: only read while a day of the computation range lies before the earliest fill.
+  // The history: only read while a day of the computation range lies before the earliest fill (or is the cap-cut day).
   const history = new Map<string, { value: number; id: number }>();
   const historyMetric = typeof params.history_metric === 'string' && params.history_metric !== '' ? params.history_metric : null;
   if (historyMetric !== null && readFromMs < earliestDayStart) {
@@ -548,7 +554,7 @@ export async function feeBuysByDay(
     for (const o of await ctx.observations(historyMetric)) {
       if (o.periodDays !== 1) continue; // a daily flow row only
       const day = utcDayOf(Date.parse(o.observedAt) - DAY_MS);
-      if (Date.parse(`${day}T00:00:00Z`) < earliestDayStart) history.set(day, { value: o.value, id: o.id });
+      if (Date.parse(`${day}T00:00:00Z`) < fillsFromMs) history.set(day, { value: o.value, id: o.id });
     }
   }
 
@@ -557,14 +563,14 @@ export async function feeBuysByDay(
   const historyDays: string[] = [];
   for (let ms = readFromMs; ms < todayStartMs; ms += DAY_MS) {
     const day = utcDayOf(ms);
-    if (ms >= earliestDayStart) {
+    if (ms >= fillsFromMs) {
       const list = byDay.get(day) ?? [];
       const usd = list.reduce((s, f) => s + f.px * f.sz, 0);
       gross.set(day, usd);
       records.set(day, { day, grossUsd: usd, sz: list.reduce((s, f) => s + f.sz, 0), basis: 'fills', fills: list });
     } else {
       const h = history.get(day);
-      if (h === undefined) continue; // before the API's memory with no stored row: absent, never 0
+      if (h === undefined) continue; // before the API's memory (or the cap-cut day) with no stored row: absent, never 0 or partial
       gross.set(day, h.value);
       records.set(day, { day, grossUsd: h.value, sz: null, basis: 'history', fills: [], historyObservationId: h.id });
       if (ms >= windowStartMs) historyDays.push(day);
@@ -576,6 +582,9 @@ export async function feeBuysByDay(
   for (const [day, r] of records) {
     if (Date.parse(`${day}T00:00:00Z`) < windowStartMs) continue;
     days.set(day, { ...r, netUsd: netting.net.get(day)!, reserveNetted: netting.netted.get(day)! });
+  }
+  if (cut && earliestDayStart >= windowStartMs && !days.has(utcDayOf(earliestDayStart))) {
+    notes.push(`${utcDayOf(earliestDayStart)} not written: the API's earliest fill (${new Date(earliestFillMs).toISOString()}) cuts into it and ${historyMetric ?? 'no history_metric'} has no row for it`);
   }
   if (historyDays.length > 0) notes.push(`${historyDays.length} day(s) before the earliest fill (${new Date(earliestFillMs).toISOString()}) from ${historyMetric}: ${historyDays[0]} to ${historyDays[historyDays.length - 1]}`);
   for (const u of netting.unspent) notes.push(`${u.left} USD of the reserve payment of ${new Date(u.ms).toISOString()} (${u.usd} USD) is not spent yet`);

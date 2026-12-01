@@ -436,7 +436,10 @@ describe('hype.fund_fee_buys_daily', () => {
   };
   const slice = (p: { slice?: unknown }) => p.slice as { basis: string; fills: unknown[]; reserve_netted: number };
   // Fills worth 2, 8 and 5 USD on d0, d1, d2, plus a sell, another pair, and a fill before the window that is not a buy.
-  const BASE = [fill(at(0), '1', '2'), fill(at(1), '2', '4'), fill(at(2), '5', '1'), fill(at(1, 7_200_000), '9', '9', '@107', 'A'), fill(at(2, 7_200_000), '1', '50', '@1')];
+  // EARLY (1 USD on the first lookback day, 11-04) puts the API's memory on the read's first day, as on a routine run: no
+  // day is cap-cut (ruling R3).
+  const EARLY = fill(D0 - 3 * DAY + 3_600_000, '1', '1');
+  const BASE = [fill(at(0), '1', '2'), fill(at(1), '2', '4'), fill(at(2), '5', '1'), fill(at(1, 7_200_000), '9', '9', '@107', 'A'), fill(at(2, 7_200_000), '1', '50', '@1'), EARLY];
 
   it('is registered on the first-party rung, needs no chain, and its rows are dollars', () => {
     expect(adapterNames()).toContain('hype.fund_fee_buys_daily');
@@ -505,30 +508,62 @@ describe('hype.fund_fee_buys_daily', () => {
   });
 
   it('days before the earliest fill come from history_metric, netted', async () => {
-    const later = BASE.slice(1); // the earliest fill is on d1
+    // The API's earliest fill is mid-d1 (the cap cut d1): d0 and d1 come from history, gross of reserve, and are netted.
+    const later = [BASE[1], BASE[2], BASE[3], BASE[4]];
     const params = { ...P, history_metric: 'flow_usd.af_buys_direct' };
-    // d0 = 100 from history; a history row for a day the fills cover is not used, and a 30-day row is not a day.
-    const w = world(later, [send(D0 - DAY + 5, '10')], [row(-2, 999, 30), row(0, 100), row(1, 999)]);
+    // A 30-day row is not a day; a history row for a day the fills cover in full (d2) is not used.
+    const w = world(later, [send(D0 - DAY + 5, '10')], [row(-2, 999, 30), row(0, 100), row(1, 60), row(2, 999)]);
     const v = await series(w, params);
     expect(w.seen).toEqual(['flow_usd.af_buys_direct']);
     expect(v.points.map((p) => [p.day, p.value, slice(p).basis, slice(p).reserve_netted])).toEqual([
       ['2026-11-07', 90, 'history', 10],
-      ['2026-11-08', 8, 'fills', 0],
+      ['2026-11-08', 60, 'history', 0],
       ['2026-11-09', 5, 'fills', 0],
     ]);
     expect(slice(v.points[0]).fills).toEqual([]);
-    // Without a history row d0 is absent, never 0.
+    expect(slice(v.points[1]).fills).toEqual([]);
+    // Without a history row d0 and d1 are absent, never 0 and never partial.
     const bare = await series(world(later, [], []), params);
-    expect(bare.points.map((p) => [p.day, p.value])).toEqual([['2026-11-08', 8], ['2026-11-09', 5]]);
+    expect(bare.points.map((p) => [p.day, p.value])).toEqual([['2026-11-09', 5]]);
+    expect(bare.detail).toMatch(/2026-11-08 not written: the API's earliest fill \(2026-11-08T01:00:00\.000Z\) cuts into it/);
     // And without history_metric the stored rows are never read.
     const none = world(later, [], []);
-    expect((await series(none)).points.map((p) => p.day)).toEqual(['2026-11-08', '2026-11-09']);
+    expect((await series(none)).points.map((p) => p.day)).toEqual(['2026-11-09']);
     expect(none.seen).toEqual([]);
+  });
+
+  it('the cap-cut first fill day comes from history, else is not written (ruling R3)', async () => {
+    // Window d0-d3 (run 11-11); the API's earliest fill is mid-d1, fills on d1..d3.
+    const nowIso = '2026-11-11T00:45:00.000Z';
+    const fills = [fill(at(1, 12 * 3_600_000), '2', '4'), fill(at(2), '5', '1'), fill(at(3), '3', '1')];
+    const params = { pair: '@107', days: 4, history_metric: 'flow_usd.af_buys_direct' };
+    const v = await series(world(fills, [], [row(0, 100), row(1, 50)], nowIso), params);
+    expect(v.points.map((p) => [p.day, p.value, slice(p).basis])).toEqual([
+      ['2026-11-07', 100, 'history'],
+      ['2026-11-08', 50, 'history'],
+      ['2026-11-09', 5, 'fills'],
+      ['2026-11-10', 3, 'fills'],
+    ]);
+    const r = await feeBuysByDay(world(fills, [], [row(0, 100), row(1, 50)], nowIso).ctx, params, D0, D0 + 4 * DAY);
+    expect(r.days.get('2026-11-08')).toMatchObject({ grossUsd: 50, sz: null, basis: 'history', fills: [] });
+    // With no d1 history row, d1 is absent (not its partial 8 USD of fills).
+    const without = await series(world(fills, [], [row(0, 100)], nowIso), params);
+    expect(without.points.map((p) => [p.day, p.value, slice(p).basis])).toEqual([
+      ['2026-11-07', 100, 'history'],
+      ['2026-11-09', 5, 'fills'],
+      ['2026-11-10', 3, 'fills'],
+    ]);
+    // A routine run whose read starts on the earliest fill's day writes that day from its fills, as before.
+    const routine = await series(world(fills, [], [row(1, 50)], nowIso), { pair: '@107', days: 1 });
+    expect(routine.points.map((p) => [p.day, p.value])).toEqual([['2026-11-10', 3]]);
+    const onDay = await series(world([fill(D0 + DAY - 3 * DAY + 5, '1', '1'), ...fills], [], [row(1, 50)], nowIso), { ...params, days: 3 });
+    expect(onDay.points.map((p) => [p.day, p.value, slice(p).basis])).toEqual([['2026-11-08', 8, 'fills'], ['2026-11-09', 5, 'fills'], ['2026-11-10', 3, 'fills']]);
   });
 
   it('feeBuysByDay returns per-day records (HYPE size unknown, null, on a history day) and every fill up to now', async () => {
     const today = fill(Date.parse(NOW) - 60_000, '3', '7');
-    const w = world([...BASE.slice(1), today], [send(D0 + 2, '10')], [row(0, 100)]);
+    // The earliest fill is mid-d0 (cap-cut): d0 comes from history; its fill is still returned in `fills`.
+    const w = world([BASE[0], BASE[1], BASE[2], today], [send(D0 + 2, '10')], [row(0, 100)]);
     const r = await feeBuysByDay(w.ctx, { ...P, history_metric: 'flow_usd.af_buys_direct' }, D0, D0 + 3 * DAY);
     expect([...r.days.keys()]).toEqual(['2026-11-07', '2026-11-08', '2026-11-09']);
     expect(r.days.get('2026-11-07')).toMatchObject({ grossUsd: 100, sz: null, netUsd: 100, reserveNetted: 0, basis: 'history', fills: [] });
@@ -536,23 +571,23 @@ describe('hype.fund_fee_buys_daily', () => {
     expect(r.days.get('2026-11-09')).toMatchObject({ grossUsd: 5, sz: 1, netUsd: 3, reserveNetted: 2, basis: 'fills' });
     expect(r.days.get('2026-11-08')!.fills).toEqual([{ ms: at(1), px: 2, sz: 4, raw: BASE[1] }]);
     // Every @107 buy fill read, today's included (Task 3 rolls a reading back to 00:00Z with them), oldest first.
-    expect(r.fills.map((f) => f.ms)).toEqual([at(1), at(2), today.time]);
+    expect(r.fills.map((f) => f.ms)).toEqual([at(0), at(1), at(2), today.time]);
   });
 
   it('a day with no fill inside the API memory is 0; a run with no fill fails', async () => {
-    const v = await series(world([BASE[0], BASE[2]]));
+    const v = await series(world([EARLY, BASE[0], BASE[2]]));
     expect(v.points.map((p) => [p.day, p.value])).toEqual([['2026-11-07', 2], ['2026-11-08', 0], ['2026-11-09', 5]]);
     await expect(series(world([]))).rejects.toThrow(/no @107 buy fill by the fund/);
   });
 
   it('pages past 2,000 fills in one day', async () => {
     const many = Array.from({ length: 2500 }, (_, i) => fill(at(1, i * 10), '1', '1'));
-    const w = world([BASE[0], ...many, BASE[2]]);
+    const w = world([EARLY, BASE[0], ...many, BASE[2]]);
     const v = await series(w);
     expect(v.points.map((p) => [p.day, p.value])).toEqual([['2026-11-07', 2], ['2026-11-08', 2500], ['2026-11-09', 5]]);
     const pages = w.http.calls.filter((c) => (c.body as { type: string }).type === 'userFillsByTime').map((c) => (c.body as { startTime: number }).startTime);
-    // The first page ends at the 1,999th of the day's fills (the 2,000th fill overall); the second continues 1 ms after it.
-    expect(pages).toEqual([D0 - 3 * DAY, at(1, 1998 * 10) + 1]);
+    // The first page ends at the 1,998th of the day's fills (the 2,000th fill overall); the second continues 1 ms after it.
+    expect(pages).toEqual([D0 - 3 * DAY, at(1, 1997 * 10) + 1]);
   });
 
   it('the window is the run backfill days when set', async () => {
@@ -564,7 +599,7 @@ describe('hype.fund_fee_buys_daily', () => {
 
   it('refuses a missing pair, and history_metric without stored observations', async () => {
     await expect(series(world(BASE), { days: 3 })).rejects.toThrow(/params.pair/);
-    await expect(series(world(BASE.slice(1)), { ...P, history_metric: 'flow_usd.af_buys_direct' })).rejects.toThrow(/stored observations/);
+    await expect(series(world([BASE[1], BASE[2]]), { ...P, history_metric: 'flow_usd.af_buys_direct' })).rejects.toThrow(/stored observations/);
   });
 
   it('validates its params', () => {

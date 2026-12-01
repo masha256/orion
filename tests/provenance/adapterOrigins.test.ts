@@ -211,7 +211,8 @@ const SAMPLES: Record<string, () => Promise<SourceValue>> = {
   },
   'hype.fund_fee_buys_daily': async () => {
     const today = Date.parse('2026-09-19T00:00:00Z');
-    const fills = [{ time: today - DAY + 1000, coin: '@107', side: 'B', px: '40', sz: '2', hash: '0x1' }];
+    // A fill on the read's first day (window start less 3 days): no day is cap-cut.
+    const fills = [{ time: today - 6 * DAY + 1000, coin: '@107', side: 'B', px: '40', sz: '1', hash: '0x0' }, { time: today - DAY + 1000, coin: '@107', side: 'B', px: '40', sz: '2', hash: '0x1' }];
     const ctx = hypeCtx('2026-09-19T12:00:00.000Z', (_u, body) => {
       const b = body as { type: string; startTime: number; endTime: number };
       return b.type === 'userFillsByTime' ? fills.filter((x) => x.time >= b.startTime && x.time <= b.endTime) : [];
