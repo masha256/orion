@@ -81,7 +81,7 @@ Scoping (read-only, DEV-REF marked) in `~/.hermes/profiles/raymond/workspace/ori
 
 ---
 
-### Task 1: Raw-state levels `hype.spot_balance` and `hype.gross_supply`
+### Task 1: Raw-state levels `hype.spot_balance` and `hype.gross_supply` — RET-249
 
 **Files:**
 - Modify: `src/ingest/adapters/hype.ts`, `src/report/sourceTypes.ts` (`ADAPTER_SOURCE_TYPES`: both `first_party_api`)
@@ -100,7 +100,7 @@ Scoping (read-only, DEV-REF marked) in `~/.hermes/profiles/raymond/workspace/ori
 - [ ] **Step 2: Implement both; register rungs.** Run: pass.
 - [ ] **Step 3: Commit** `feat(hype): spot_balance and gross_supply levels (<T1 ID>)`.
 
-### Task 2: `hype.fund_fee_buys_daily` (fills less FIFO reserve netting)
+### Task 2: `hype.fund_fee_buys_daily` (fills less FIFO reserve netting) — RET-250
 
 **Files:**
 - Modify: `src/ingest/adapters/hype.ts` (replaces `hype.fund_buys_daily`; its paging moves into a shared
@@ -135,7 +135,7 @@ Scoping (read-only, DEV-REF marked) in `~/.hermes/profiles/raymond/workspace/ori
 - [ ] **Step 2: Implement.** Run the file and the three renamed tests: pass.
 - [ ] **Step 3: Commit** `feat(hype): fund_fee_buys_daily, reserve netted FIFO from the next day (<T2 ID>)`.
 
-### Task 3: `hype.fund_fee_inflow_daily` (balance path)
+### Task 3: `hype.fund_fee_inflow_daily` (balance path) — RET-251
 
 **Files:**
 - Modify: `src/ingest/adapters/hype.ts`, `src/report/sourceTypes.ts`
@@ -173,7 +173,7 @@ Scoping (read-only, DEV-REF marked) in `~/.hermes/profiles/raymond/workspace/ori
 - [ ] **Step 2: Implement.** Run: pass.
 - [ ] **Step 3: Commit** `feat(hype): fund_fee_inflow_daily, balance path rolled back to 00:00Z (<T3 ID>)`.
 
-### Task 4: `hype.supply_burn_daily` and `burnsByDay`'s signed option
+### Task 4: `hype.supply_burn_daily` and `burnsByDay`'s signed option — RET-252
 
 **Files:**
 - Modify: `src/ingest/adapters/solana.ts` (`burnsByDay(readings, opts?: { onRise?: 'throw' | 'signed' })`, default
@@ -197,7 +197,7 @@ Scoping (read-only, DEV-REF marked) in `~/.hermes/profiles/raymond/workspace/ori
 - [ ] **Step 2: Implement.** Run both files: pass.
 - [ ] **Step 3: Commit** `feat(hype): supply_burn_daily from gross supply, signed (<T4 ID>)`.
 
-### Task 5: HYPE config, income statement and the re-pins
+### Task 5: HYPE config, income statement and the re-pins — RET-253
 
 **Files:**
 - Modify: `assets/hype.yaml`, `src/report/parity.ts` (HYPE pairs), `tests/assets/hype.ingest.test.ts` (plan batches,
@@ -238,7 +238,7 @@ Scoping (read-only, DEV-REF marked) in `~/.hermes/profiles/raymond/workspace/ori
 - [ ] **Step 3: Full suite + typecheck green;** `grep -n 'defillama\|llama' assets/hype.yaml` shows only `external_ids`.
 - [ ] **Step 4: Commit** `feat(hype): revenue first-party, balance + burns; DefiLlama series retired (<T5 ID>)`.
 
-### Task 6: Backfill runner, acceptance tool, release docs
+### Task 6: Backfill runner, acceptance tool, release docs — RET-254
 
 **Files:**
 - Create: `tools/phase3-proof/r5-backfill.sh`, `tools/phase3-proof/r5_acceptance.py`, `tools/phase3-proof/test_r5.py`,
@@ -265,7 +265,7 @@ Scoping (read-only, DEV-REF marked) in `~/.hermes/profiles/raymond/workspace/ori
 - [ ] **Step 3: Full suite + typecheck green.**
 - [ ] **Step 4: Commit** `tools/docs(r5): backfill runner, acceptance, release notes (<T6 ID>)`.
 
-### Task 7: Proof on a prod copy and the sign-off table (controller)
+### Task 7: Proof on a prod copy and the sign-off table (controller) — RET-255
 
 Controller steps only (prod, network, DefiLlama DEV-REF pulls): implementers skip.
 
