@@ -855,6 +855,16 @@
     0.99
    ],
    "reason": "R5 class Y: headline, signed proof: 0.01720 -> 0.01567 (x0.911)"
+  },
+  {
+   "glob": "incomeStatement.protocol.growth.change",
+   "new": null,
+   "reason": "R5 class L: float-noise remainder (~1e-8 USD); old change was a ratio of two ~1e-8 numbers, new growth is not meaningful (history_start) so change is null. Found at the stage gate 2026-12-01; Mike accepted, pinned to new = null"
+  },
+  {
+   "glob": "incomeStatement.protocol.lines[id=remainder].growth.change",
+   "new": null,
+   "reason": "R5 class L: float-noise remainder (~1e-8 USD); old change was a ratio of two ~1e-8 numbers, new growth is not meaningful (history_start) so change is null. Found at the stage gate 2026-12-01; Mike accepted, pinned to new = null"
   }
  ]
 }
