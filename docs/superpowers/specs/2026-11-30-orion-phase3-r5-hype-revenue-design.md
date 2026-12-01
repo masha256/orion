@@ -35,7 +35,7 @@ Success:
 | M2 | Fills look-back | **count-capped**, not time-capped: the 10,000 most recent fills. On 2026-12-01 ~03:45Z the earliest served fill was 2026-11-04T15:25Z (~26 days at ~575-580 fills/day). The API 429s after ~12 rapid calls. |
 | M3 | Stored first-party fills | `flow_usd.af_buys_direct` (monitor_only, `hype.fund_buys_daily`): 64 live rows, gapless, 2026-09-29..12-01. |
 | M4 | What the fund trades | only `@107` (HYPE/USDC), side B. Non-HYPE spot balances at the fund are dust. |
-| M5 | Reserve-yield buys are inside the fills | ~$15M spikes on 10-05/06 and 11-04 match the USDC payments of 10-04 ($14.58M) and 11-03 ($15.92M). Fills + reserve yield double-counts. |
+| M5 | Reserve-yield buys are inside the fills | ~$15M of extra buying on covered days 10-04/05 and 11-03, the payment days of 10-04 ($14.58M, 00:00:00.002Z) and 11-03 ($15.92M, 00:00:00.011Z): the fund spends a payment on the day it lands. Fills + reserve yield double-counts. (Corrected after the proof: scoping first read these days from the rows' day-end `observed_at`, one day late.) |
 | M6 | 23 days 11-08..11-30 (DEV-REF DefiLlama $60.61M) | fills/0.99 $45.99M (−24.1%); fund HYPE balance change × px / 0.99 $48.38M (−20.2%; **+5.2% vs fills**: HYPE reaches the fund without a fill); total-supply drop (burns) $8.38M (13.8%); balance + burns $56.75M (−6.4%). |
 | M7 | Unreconciled | DefiLlama's HYPE methodology also folds in AQAv2 reserve yield (90% share) and priority-fee burns. Balance + burns + Orion's reserve accrual (~$0.53M/day) ≈ $69.0M, ~14% **above** DefiLlama. Not blocking; reconciled in the proof (§7). |
 
@@ -178,11 +178,22 @@ direct inflow); supply increase → negative value + anomaly; revision window su
 ### 7.4 Rollout
 Stage, soak one nightly, then prod on Mike's go. The purges (§6.1-2) are release-block steps that need Mike's approval.
 
+## 7.5 Amendments after the prod-copy proof (2026-12-01)
+
+- **M5 day shift (ruling R18):** reserve payments are spent on their own UTC day (see M5), so §4.1's "from the payment's
+  UTC day onward" stands; the plan's decision 1 ("the day after") was a scoping misread and is withdrawn.
+- **M6's +5.2% was a measurement artifact, not direct inflow:** every fund fill carries `startPosition` (the fund's HYPE
+  balance before it); over all 20,137 fills the API serves (2026-11-04 → 12-01) the non-fill change is −23 HYPE on
+  803,454 bought (−0.003%). Scoping used the combined fund + zero + dead holding at ~00:45Z and a daily price row. So
+  `af_fee_inflow` ≈ `af_fee_buys` (the two_path reads ~0%), and trading ≈ fee buys / 0.99. The balance path stays as the
+  independent check. Zero + dead hold a constant 1,676.5 HYPE: no burn goes there, so the gross-supply fall is complete.
+- Evidence: `~/.hermes/profiles/raymond/workspace/orion/phase3-proof/r5/direct-inflow-attribution.md`.
+
 ## 8. Risks and open items
 
 - **Fills cap (M2):** a nightly outage longer than ~20 days loses fills for good; balance + supply still bound the window
   total (§4.4), but the fills split and the two_path for those days are gone.
-- **Direct HYPE inflow** (+5.2%) is not yet attributed; if it turns out to be non-fee (e.g. a transfer in), the design
+- **Direct HYPE inflow** (+5.2% in scoping) is resolved by §7.5: it was an artifact; if a real one ever appears (e.g. a transfer in), the design
   counts it as revenue until the proof says otherwise. Flagged in the proof.
 - **DefiLlama gap (M7)** is reported in the proof, not blocking.
 - **Burn window** is 45 min off the UTC day (§4.3); immaterial at daily scale, labelled.

@@ -49,9 +49,9 @@ Scoping (read-only, DEV-REF marked) in `~/.hermes/profiles/raymond/workspace/ori
 
 ## Plan decisions for Mike's review (refinements of the spec, no scope change)
 
-1. **Reserve netting starts the UTC day after the payment**, not the payment day (spec §4.1 said "from the payment
-   day"). Measured: both payments landed at 00:00:00Z (10-04, 11-03) and the excess buying ran 10-05/06 and 11-04.
-   Window totals are the same either way; this keeps the day split right.
+1. ~~Reserve netting starts the UTC day after the payment~~ **Withdrawn after the proof (ruling R18):** netting starts
+   on the payment's own UTC day, as spec §4.1 says. The "day after" reading came from rows' day-end `observed_at`; the
+   covered days show each payment spent on the day it lands (spec §7.5).
 2. **Burns are time-spread between readings** (the existing `burnsByDay`, PUMP's rule) instead of a labelled
    00:45Z→00:45Z window (spec §4.3). Each UTC day gets its exact share of the fall between readings; a missed night
    spreads evenly, as the spec asks.
@@ -124,8 +124,8 @@ Scoping (read-only, DEV-REF marked) in `~/.hermes/profiles/raymond/workspace/ori
   Leading days with neither fills nor history are dropped as today.
 
 - [ ] **Step 1: Tests** (fake `postJson` dispatching on `type`):
-  - `'nets a payment FIFO from the day after it'`: payment 10 paid at d0 00:00:00.002Z; fills USD d0 2, d1 8, d2 5 →
-    values `[2, 0, 3]`, `reserve_netted` d1 8, d2 2.
+  - `'nets a payment FIFO from its own day'` (R18; was 'from the day after it'): payment 10 paid at d0 00:00:00.002Z; fills USD d0 2, d1 8, d2 5 →
+    values `[0, 0, 5]`, `reserve_netted` d0 2, d1 8 (R18; was `[2, 0, 3]`).
   - `'a payment larger than the window's buys leaves the rest unspent and says so in the detail'`.
   - `'a payment two days before the window start is still netted inside it'` (Review Focus 2).
   - `'days before the earliest fill come from history_metric, netted'` (Review Focus 3): history rows d0 = 100, earliest
