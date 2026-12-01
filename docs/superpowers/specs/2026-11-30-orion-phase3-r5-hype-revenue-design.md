@@ -2,8 +2,8 @@
 
 Linear: RET-21
 
-Status: Design approved by Mike in the RET-21 thread, 2026-11-30 (Q1 option 1; design sections 1-5 approved as one block).
-Plan: to be written (`docs/superpowers/plans/2026-11-30-orion-phase3-r5-hype-revenue.md`).
+Status: Spec approved by Mike in the RET-21 thread, 2026-11-30 (Q1 option 1; design sections 1-5 and the written spec).
+Plan: `docs/superpowers/plans/2026-11-30-orion-phase3-r5-hype-revenue.md`.
 
 Parent: Phase 3 spec `2026-11-09-orion-phase3-third-party-removal-design.md` §4 (HYPE), §5 (R5), D7/D8. This document
 supersedes §4's HYPE line where they differ: the revenue base is the fund's HYPE **balance change**, not fills, and burned
