@@ -1,6 +1,6 @@
 """Tests of the Phase 3 R5 tools (tools/phase3-proof): r5_acceptance.py (DEV-ONLY, saved files), r5_check.py and
 r5-backfill.sh in --fake mode (no ssh: every remote call reads a file this test writes), and r5-allowlist.json (the
-skeleton: HYPE only, every entry a todo the controller fills in Task 7).
+filled by the controller in Task 7 from the prod-copy proof: HYPE only, exact paths).
 
     python3 -m unittest tools/phase3-proof/test_r5.py
 """
@@ -467,32 +467,44 @@ class Backfill(unittest.TestCase):
 
 
 class Allowlist(unittest.TestCase):
-    """The R5 skeleton: HYPE only, every entry a todo the controller fills from the prod-copy proof (Task 7)."""
+    """The filled R5 gate (Task 7, proof run 2, 2026-12-01): HYPE only, exact paths, no todo, headline flows bounded."""
 
-    def test_the_skeleton_is_hype_only_and_every_entry_a_todo(self):
+    def test_hype_only_exact_paths_no_todo(self):
         entries = flatdiff.load_allowlist(HERE / "r5-allowlist.json")
         self.assertEqual(list(entries), ["hype"])
         self.assertTrue(entries["hype"])
         for e in entries["hype"]:
-            self.assertIs(e.get("todo"), True, e["glob"])
+            self.assertNotIn("todo", e, e["glob"])
+            self.assertNotIn("*", e["glob"])
             self.assertTrue(e["glob"].startswith(("incomeStatement.", "notes")), e["glob"])
             self.assertTrue(e["reason"].startswith("R5 class "), e["glob"])
-            for k in ("rel", "abs", "ratio", "old", "new", "absent"):
-                self.assertNotIn(k, e, e["glob"])  # values are the controller's (Task 7)
 
-    def test_the_skeleton_allows_nothing_yet(self):
-        old = {"asset": "hype", "incomeStatement": {"revenue": {"annualized": 1.0}}}
-        new = {"asset": "hype", "incomeStatement": {"revenue": {"annualized": 2.0}}}
+    def test_headline_flows_are_bounded(self):
+        by = {e["glob"]: e for e in flatdiff.load_allowlist(HERE / "r5-allowlist.json")["hype"]}
+        self.assertEqual(by["incomeStatement.revenue.annualized"]["ratio"], [0.85, 0.99])
+        self.assertEqual(by["incomeStatement.holders.annualized"]["ratio"], [0.85, 0.99])
+        self.assertEqual(by["incomeStatement.revenue.lines[id=trading].annualized"]["ratio"], [0.70, 0.85])
+        self.assertEqual(by["incomeStatement.revenue.lines[id=trading].label"]["new"], "trading fees (Assistance Fund HYPE inflow / 0.99)")
+
+    def _gate(self, old, new):
         d = Path(tempfile.mkdtemp(prefix="r5-al-"))
         try:
             (d / "o.json").write_text(json.dumps(old))
             (d / "n.json").write_text(json.dumps(new))
-            p = subprocess.run([sys.executable, str(HERE / "flatdiff.py"), str(d / "o.json"), str(d / "n.json"), "--allow",
-                                str(HERE / "r5-allowlist.json"), "--asset", "hype"], capture_output=True, text=True)
-            self.assertEqual(p.returncode, 1, p.stdout)
-            self.assertIn("WARN todo", p.stdout)
+            return subprocess.run([sys.executable, str(HERE / "flatdiff.py"), str(d / "o.json"), str(d / "n.json"), "--allow",
+                                   str(HERE / "r5-allowlist.json"), "--asset", old["asset"]], capture_output=True, text=True)
         finally:
             shutil.rmtree(d)
+
+    def test_a_revenue_move_outside_the_band_fails(self):
+        old = {"asset": "hype", "incomeStatement": {"revenue": {"annualized": 100.0}}}
+        self.assertEqual(self._gate(old, {"asset": "hype", "incomeStatement": {"revenue": {"annualized": 92.0}}}).returncode, 0)
+        self.assertEqual(self._gate(old, {"asset": "hype", "incomeStatement": {"revenue": {"annualized": 100.0001}}}).returncode, 1)
+        self.assertEqual(self._gate(old, {"asset": "hype", "incomeStatement": {"revenue": {"annualized": 80.0}}}).returncode, 1)
+
+    def test_other_assets_have_no_entry(self):
+        old = {"asset": "crv", "incomeStatement": {"revenue": {"annualized": 1.0}}}
+        self.assertEqual(self._gate(old, {"asset": "crv", "incomeStatement": {"revenue": {"annualized": 1.0000001}}}).returncode, 1)
 
 
 if __name__ == "__main__":

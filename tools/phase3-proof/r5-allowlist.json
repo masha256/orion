@@ -1,110 +1,860 @@
 {
- "_comment": "Phase 3 R5 release gate (HYPE revenue first-party), SKELETON: HYPE paths only (the 12 other assets have no entry and must be byte-identical). Every entry is a todo placeholder (inert: allows nothing, listed as WARN todo); Task 7 replaces them with exact paths from the prod-copy proof, each value-pinned or bounded to the table Mike signs. Classes: F flows (revenue, cost, gross profit, holders, holder flow, protocol), Y yields/multiples/per-token over those flows, L labels (priceBasis, provenance, flags, checks, notes), W the window label. Growth figures follow the R43 lesson if any is forced (abs + rel).",
+ "_comment": "Phase 3 R5 release gate (Task 7, controller, from proof run 2: copy p2proof_20261201t064615z, old orion-2026.11.30.2 (38f159c) vs new 046c799 after backfill + purge, D 2026-11-29). HYPE only: every path the HYPE flatdiff showed, exact (no wildcard). Headline flows ratio-pinned around the signed table (revenue x0.917, holders x0.911, trading x0.776); label/method/source strings value-pinned; the rest unbounded (the statement is re-sourced). The 12 other assets have no entry: byte-identical (0 diffs at D and D-91 in the proof). Gate runs at the env's D only; D-91 trading goes to 0 by design (DefiLlama history before 2026-09-29 is deleted).",
  "hype": [
   {
-   "glob": "incomeStatement.revenue.*",
-   "todo": true,
-   "reason": "R5 class F (flows): revenue becomes trading (flow_usd.af_fee_inflow / 0.99, the fund's HYPE balance change + fee buys) + burned_fees (flow_usd.hype_burned) + reserve_yield (unchanged) instead of DefiLlama flow_usd.af_buyback / revenue_proxy; measured from history_start 2026-09-29 (\"N of 91\"). TODO (Task 7, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.costOfRevenue.lines[id=hlp].annualized",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
   },
   {
-   "glob": "incomeStatement.costOfRevenue.*",
-   "todo": true,
-   "reason": "R5 class F: the hlp cost line becomes of trading, share 0.01 (protocol rule, Phase 2 decision 7). TODO (Task 7, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.costOfRevenue.lines[id=hlp].growth.current",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
   },
   {
-   "glob": "incomeStatement.grossProfit.*",
-   "todo": true,
-   "reason": "R5 class F: gross profit follows the new revenue (cost of revenue still partly not measured). TODO (Task 7, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.costOfRevenue.lines[id=hlp].growth.note",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
   },
   {
-   "glob": "incomeStatement.holders.*",
-   "todo": true,
-   "reason": "R5 class F: holders af_buyback of trading (share 0.99), the new burned_fees_paid, reserve_yield_paid unchanged. TODO (Task 7, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.costOfRevenue.lines[id=hlp].growth.prior",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
   },
   {
-   "glob": "incomeStatement.holderFlow.*",
-   "todo": true,
-   "reason": "R5 class F: holder flow gross / net from af_fee_inflow + hype_burned + reserve_yield. TODO (Task 7, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.costOfRevenue.lines[id=hlp].method",
+   "new": "derived",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
   },
   {
-   "glob": "incomeStatement.protocol.*",
-   "todo": true,
-   "reason": "R5 class F: the protocol remainder follows the new revenue and holder lines. TODO (Task 7, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.costOfRevenue.lines[id=hlp].notMeasured",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
   },
   {
-   "glob": "incomeStatement.unreconciled.*",
-   "todo": true,
-   "reason": "R5 class F: unreconciled over the new revenue; pin the proof's value. TODO (Task 7, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.costOfRevenue.lines[id=hlp].note",
+   "new": "1 percent of trading fees to the HLP vault (Hyperliquid docs, Trading > Fees: 'fees are entirely directed to the community (HLP, the assistance fund, and deployers)'; the 99/1 split is the protocol's since 2025-08-30, as Phase 2 decision 7 took it)",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
   },
   {
-   "glob": "incomeStatement.ratios.*",
-   "todo": true,
-   "reason": "R5 class F: payout ratio / take rate over the new revenue. TODO (Task 7, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.costOfRevenue.lines[id=hlp].of",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
   },
   {
-   "glob": "incomeStatement.yields.*",
-   "todo": true,
-   "reason": "R5 class Y: yields over the new holder flow (same price and market cap). TODO (Task 7, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.costOfRevenue.lines[id=hlp].priceBasis",
+   "new": "usd_native",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
   },
   {
-   "glob": "incomeStatement.multiples.*",
-   "todo": true,
-   "reason": "R5 class Y: multiples over the new revenue / holder flow. TODO (Task 7, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.costOfRevenue.lines[id=hlp].share",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
   },
   {
-   "glob": "incomeStatement.perToken.*",
-   "todo": true,
-   "reason": "R5 class Y: per-token revenue / holder flow over the new flows (supply unchanged). TODO (Task 7, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.costOfRevenue.lines[id=hlp].sourceTypes",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
   },
   {
-   "glob": "incomeStatement.window",
-   "todo": true,
-   "reason": "R5 class W: the window label from history_start 2026-09-29 (the object may appear where it was absent). TODO (Task 7, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.costOfRevenue.lines[id=hlp].sourceTypes[0]",
+   "new": "first_party_api",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
   },
   {
-   "glob": "incomeStatement.window.*",
-   "todo": true,
-   "reason": "R5 class W: window daysMeasured / since from history_start 2026-09-29. TODO (Task 7, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.costOfRevenue.measuredAnnualized",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
   },
   {
-   "glob": "incomeStatement.priceBasis.*",
-   "todo": true,
-   "reason": "R5 class L: price basis labels of the new first-party lines. TODO (Task 7, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.costOfRevenue.notMeasured[0]",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
   },
   {
-   "glob": "incomeStatement.provenance.*",
-   "todo": true,
-   "reason": "R5 class L: provenance methods / sources (hype.fund_fee_inflow_daily, hype.supply_burn_daily) and no third-party DefiLlama entry. TODO (Task 7, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.costOfRevenue.notMeasured[1]",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
   },
   {
-   "glob": "incomeStatement.flags",
-   "todo": true,
-   "reason": "R5 class L: flags of the new statement (third-party flag removed). TODO (Task 7, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.costOfRevenue.notMeasured[2]",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
   },
   {
-   "glob": "incomeStatement.flags*",
-   "todo": true,
-   "reason": "R5 class L: flags of the new statement (third-party flag removed). TODO (Task 7, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.costOfRevenue.notMeasured[3]",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
   },
   {
-   "glob": "incomeStatement.checks",
-   "todo": true,
-   "reason": "R5 class L: the new af_fee_two_path check (7 days, 10%) appears. TODO (Task 7, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.flags[0]",
+   "new": "cost of revenue not measured: builders, deployers, referrers",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
   },
   {
-   "glob": "incomeStatement.checks*",
-   "todo": true,
-   "reason": "R5 class L: the new af_fee_two_path check's fields (7 days, 10%). TODO (Task 7, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.flags[2]",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
   },
   {
-   "glob": "notes",
-   "todo": true,
-   "reason": "R5 class L: report notes of the new statement (growth not meaningful until a full prior window after 2026-09-29, provisional reserve days). TODO (Task 7, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.holderFlow.byBucket.burn.fromRevenue",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
   },
   {
-   "glob": "notes*",
-   "todo": true,
-   "reason": "R5 class L: report notes of the new statement. TODO (Task 7, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.holderFlow.byBucket.burn.gross",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.byBucket.burn.net",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.byBucket.burn.yield",
+   "reason": "R5 class Y: yields/multiples/per-token over the new flows; unbounded except the ratio-pinned headline yields"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.fromRevenue",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.gross",
+   "ratio": [
+    0.85,
+    0.99
+   ],
+   "reason": "R5 class F: headline, signed proof run 2 (D 2026-11-29): 1,073,841,994 -> 977,860,173 (x0.911)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.growth.annualized",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.growth.change",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.growth.current",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.growth.note",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.growth.prior",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=af_buyback].gross",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=af_buyback].growth.annualized",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=af_buyback].growth.change",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=af_buyback].growth.current",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=af_buyback].growth.note",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=af_buyback].growth.prior",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=af_buyback].method",
+   "new": "derived",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=af_buyback].metric",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=af_buyback].net",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=af_buyback].priceBasis",
+   "new": "usd_native",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=af_buyback].sourceTypes[0]",
+   "new": "first_party_api",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=af_buyback].yield",
+   "reason": "R5 class Y: yields/multiples/per-token over the new flows; unbounded except the ratio-pinned headline yields"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=burned_fees_paid].bucket",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=burned_fees_paid].fromBelowLine",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=burned_fees_paid].gross",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=burned_fees_paid].growth.annualized",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=burned_fees_paid].growth.change",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=burned_fees_paid].growth.current",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=burned_fees_paid].growth.note",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=burned_fees_paid].growth.prior",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=burned_fees_paid].haircut",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=burned_fees_paid].id",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=burned_fees_paid].method",
+   "new": "measured",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=burned_fees_paid].metric",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=burned_fees_paid].net",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=burned_fees_paid].priceBasis",
+   "new": "daily_mean",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=burned_fees_paid].recipientBase",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=burned_fees_paid].section",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=burned_fees_paid].sourceTypes[0]",
+   "new": "first_party_api",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=burned_fees_paid].yield",
+   "reason": "R5 class Y: yields/multiples/per-token over the new flows; unbounded except the ratio-pinned headline yields"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=reserve_yield_paid].growth.annualized",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=reserve_yield_paid].growth.change",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=reserve_yield_paid].growth.note",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.net",
+   "ratio": [
+    0.85,
+    0.99
+   ],
+   "reason": "R5 class F: headline, signed proof run 2 (D 2026-11-29): 1,073,841,994 -> 977,860,173 (x0.911)"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.netOfDilution",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.annualized",
+   "ratio": [
+    0.85,
+    0.99
+   ],
+   "reason": "R5 class F: headline, signed proof run 2 (D 2026-11-29): 1,073,841,994 -> 977,860,173 (x0.911)"
+  },
+  {
+   "glob": "incomeStatement.holders.byBucket.burn.annualized",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.growth.annualized",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.growth.change",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.growth.current",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.growth.note",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
+  },
+  {
+   "glob": "incomeStatement.holders.growth.prior",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=af_buyback].annualized",
+   "ratio": [
+    0.7,
+    0.85
+   ],
+   "reason": "R5 class F: headline, signed proof run 2 (D 2026-11-29): 884,651,800 -> 679,890,789 (x0.769)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=af_buyback].gross",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=af_buyback].growth.annualized",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=af_buyback].growth.change",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=af_buyback].growth.current",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=af_buyback].growth.note",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=af_buyback].growth.prior",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=af_buyback].method",
+   "new": "derived",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=af_buyback].net",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=af_buyback].of",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=af_buyback].priceBasis",
+   "new": "usd_native",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=af_buyback].share",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=af_buyback].sourceTypes[0]",
+   "new": "first_party_api",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=af_buyback].yield",
+   "reason": "R5 class Y: yields/multiples/per-token over the new flows; unbounded except the ratio-pinned headline yields"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].annualized",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].bucket",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].captureRule",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].gross",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].growth.annualized",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].growth.change",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].growth.current",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].growth.note",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].growth.prior",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].haircut",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].id",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].label",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].method",
+   "new": "measured",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].net",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].note",
+   "new": "burned at payment",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].of",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].paidMetric",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].priceBasis",
+   "new": "daily_mean",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].recipientBase",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].share",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].sourceTypes[0]",
+   "new": "first_party_api",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].valuedPer",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=burned_fees_paid].yield",
+   "reason": "R5 class Y: yields/multiples/per-token over the new flows; unbounded except the ratio-pinned headline yields"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=reserve_yield_paid].growth.annualized",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=reserve_yield_paid].growth.change",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=reserve_yield_paid].growth.note",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
+  },
+  {
+   "glob": "incomeStatement.multiples.mcapToHolderFlow.burn",
+   "reason": "R5 class Y: yields/multiples/per-token over the new flows; unbounded except the ratio-pinned headline yields"
+  },
+  {
+   "glob": "incomeStatement.multiples.mcapToHolderFlow.total",
+   "reason": "R5 class Y: yields/multiples/per-token over the new flows; unbounded except the ratio-pinned headline yields"
+  },
+  {
+   "glob": "incomeStatement.multiples.mcapToRevenue",
+   "reason": "R5 class Y: yields/multiples/per-token over the new flows; unbounded except the ratio-pinned headline yields"
+  },
+  {
+   "glob": "incomeStatement.perToken.holderFlow.byBucket.burn",
+   "reason": "R5 class Y: yields/multiples/per-token over the new flows; unbounded except the ratio-pinned headline yields"
+  },
+  {
+   "glob": "incomeStatement.perToken.holderFlow.netOfDilution",
+   "reason": "R5 class Y: yields/multiples/per-token over the new flows; unbounded except the ratio-pinned headline yields"
+  },
+  {
+   "glob": "incomeStatement.perToken.holderFlow.total",
+   "reason": "R5 class Y: yields/multiples/per-token over the new flows; unbounded except the ratio-pinned headline yields"
+  },
+  {
+   "glob": "incomeStatement.perToken.perTokenFdv.holderFlow.byBucket.burn",
+   "reason": "R5 class Y: yields/multiples/per-token over the new flows; unbounded except the ratio-pinned headline yields"
+  },
+  {
+   "glob": "incomeStatement.perToken.perTokenFdv.holderFlow.netOfDilution",
+   "reason": "R5 class Y: yields/multiples/per-token over the new flows; unbounded except the ratio-pinned headline yields"
+  },
+  {
+   "glob": "incomeStatement.perToken.perTokenFdv.holderFlow.total",
+   "reason": "R5 class Y: yields/multiples/per-token over the new flows; unbounded except the ratio-pinned headline yields"
+  },
+  {
+   "glob": "incomeStatement.perToken.perTokenFdv.revenue",
+   "reason": "R5 class Y: yields/multiples/per-token over the new flows; unbounded except the ratio-pinned headline yields"
+  },
+  {
+   "glob": "incomeStatement.perToken.revenue",
+   "reason": "R5 class Y: yields/multiples/per-token over the new flows; unbounded except the ratio-pinned headline yields"
+  },
+  {
+   "glob": "incomeStatement.protocol.annualized",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.protocol.growth.current",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.protocol.growth.note",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
+  },
+  {
+   "glob": "incomeStatement.protocol.growth.prior",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.protocol.lines[id=remainder].annualized",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.protocol.lines[id=remainder].growth.current",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.protocol.lines[id=remainder].growth.note",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
+  },
+  {
+   "glob": "incomeStatement.protocol.lines[id=remainder].growth.prior",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.protocol.lines[id=remainder].priceBasis",
+   "new": "mixed",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.provenance.methods.derived",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
+  },
+  {
+   "glob": "incomeStatement.provenance.methods.measured",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
+  },
+  {
+   "glob": "incomeStatement.provenance.sources[0]",
+   "new": "first_party_api:hype.fund_fee_inflow_daily",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.provenance.sources[1]",
+   "new": "first_party_api:hype.reserve_yield_payments",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.provenance.sources[2]",
+   "new": "first_party_api:hype.supply_burn_daily",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.provenance.thirdParty",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
+  },
+  {
+   "glob": "incomeStatement.provenance.thirdParty[0]",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
+  },
+  {
+   "glob": "incomeStatement.provenance.thirdParty[1]",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
+  },
+  {
+   "glob": "incomeStatement.ratios.payoutRatio",
+   "reason": "R5 class Y: yields/multiples/per-token over the new flows; unbounded except the ratio-pinned headline yields"
+  },
+  {
+   "glob": "incomeStatement.revenue.annualized",
+   "ratio": [
+    0.85,
+    0.99
+   ],
+   "reason": "R5 class F: headline, signed proof run 2 (D 2026-11-29): 1,073,841,994 -> 984,727,757 (x0.917)"
+  },
+  {
+   "glob": "incomeStatement.revenue.excludedFromExNew[0]",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.excludedFromExNew[1]",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.excludedFromExNew[2]",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.growth.annualized",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.growth.change",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.growth.current",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.growth.note",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
+  },
+  {
+   "glob": "incomeStatement.revenue.growth.prior",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.growthExNew.annualized",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.growthExNew.change",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.growthExNew.current",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.growthExNew.note",
+   "new": "not meaningful: the prior window starts before 2026-09-29",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.revenue.growthExNew.prior",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=burned_fees].annualized",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=burned_fees].coverage",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=burned_fees].daysMeasured",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=burned_fees].growth.annualized",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=burned_fees].growth.change",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=burned_fees].growth.current",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=burned_fees].growth.note",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=burned_fees].growth.prior",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=burned_fees].id",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=burned_fees].isNew",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=burned_fees].label",
+   "new": "burned fees (priority fees, HIP-1 auctions)",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=burned_fees].method",
+   "new": "measured",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=burned_fees].priceBasis",
+   "new": "daily_mean",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=burned_fees].provisionalDays",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=burned_fees].settlement",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=burned_fees].sourceTypes[0]",
+   "new": "first_party_api",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=burned_fees].started",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=burned_fees].windowSum",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=reserve_yield].growth.annualized",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=reserve_yield].growth.change",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=reserve_yield].growth.note",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=trading].annualized",
+   "ratio": [
+    0.7,
+    0.85
+   ],
+   "reason": "R5 class F: headline, signed proof run 2 (D 2026-11-29): 884,651,800 -> 686,758,373 (x0.776)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=trading].daysMeasured",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=trading].growth.annualized",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=trading].growth.change",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=trading].growth.current",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=trading].growth.note",
+   "reason": "R5 class L: growth notes/labels follow history_start 2026-09-29 (\"not meaningful\")"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=trading].growth.prior",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=trading].isNew",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=trading].label",
+   "new": "trading fees (Assistance Fund HYPE inflow / 0.99)",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=trading].method",
+   "new": "derived",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=trading].priceBasis",
+   "new": "usd_native",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=trading].sourceTypes[0]",
+   "new": "first_party_api",
+   "reason": "R5 class L: label/method/source re-sourced first-party; value-pinned to the proof run 2 value"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=trading].started",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=trading].windowSum",
+   "reason": "R5 class F: HYPE flows re-sourced (trading = af_fee_inflow / 0.99, burned_fees, HLP 1%); DefiLlama history purged, measured from history_start 2026-09-29; unbounded (the statement is re-sourced, headline ratio-pinned)"
+  },
+  {
+   "glob": "incomeStatement.window.daysMeasured",
+   "reason": "R5 class W: the window becomes N of 91 measured days from history_start"
+  },
+  {
+   "glob": "incomeStatement.window.since",
+   "reason": "R5 class W: the window becomes N of 91 measured days from history_start"
+  },
+  {
+   "glob": "incomeStatement.window.windowDays",
+   "reason": "R5 class W: the window becomes N of 91 measured days from history_start"
+  },
+  {
+   "glob": "incomeStatement.yields.buyback",
+   "ratio": [
+    0.85,
+    0.99
+   ],
+   "reason": "R5 class Y: headline, signed proof: 0.01720 -> 0.01567 (x0.911)"
+  },
+  {
+   "glob": "incomeStatement.yields.multiple",
+   "reason": "R5 class Y: yields/multiples/per-token over the new flows; unbounded except the ratio-pinned headline yields"
+  },
+  {
+   "glob": "incomeStatement.yields.netShareholder",
+   "reason": "R5 class Y: yields/multiples/per-token over the new flows; unbounded except the ratio-pinned headline yields"
+  },
+  {
+   "glob": "incomeStatement.yields.pegTrailing",
+   "reason": "R5 class Y: yields/multiples/per-token over the new flows; unbounded except the ratio-pinned headline yields"
+  },
+  {
+   "glob": "incomeStatement.yields.shareholder",
+   "ratio": [
+    0.85,
+    0.99
+   ],
+   "reason": "R5 class Y: headline, signed proof: 0.01720 -> 0.01567 (x0.911)"
   }
  ]
 }

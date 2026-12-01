@@ -1261,6 +1261,55 @@ with the rows and the cursor purged, its first fetch re-imports the DefiLlama wi
 the five pool metrics' rows stay (the old config does not read them). Rolling forward again: run step 3 again (it
 purges the re-fetched rows; the backfill finds nothing missing).
 
+## Phase 3 R5 release
+
+The release that carries Phase 3 R5, HYPE revenue first-party (`ret-21-hype-revenue`; spec
+`docs/superpowers/specs/2026-11-30-orion-phase3-r5-hype-revenue-design.md`, plan
+`docs/superpowers/plans/2026-11-30-orion-phase3-r5-hype-revenue.md`): HYPE's trading revenue from the Assistance Fund's
+inflow (`flow_usd.af_fee_buys`, `flow_usd.af_fee_inflow`, Hyperliquid `info` API) / 0.99, burned fees
+(`flow_usd.hype_burned`), HLP 1% as a cited cost, two monitor_only levels (`af_hype_balance`, `hype_supply_gross`), and
+DefiLlama's `flow_usd.af_buyback` / `flow_usd.revenue_proxy` plus the interim `flow_usd.af_buys_direct` retired and
+purged. **No migration**, no new orion-remote verb (no `orion-host.sh` re-run): the block uses `status`, `logs`, `jobs`,
+`report yield`, `sql-ro`, `data purge hype --metrics ... [--yes]` and `job run-now backfill hype --metrics ...
+--backfill-days <n>`. The 12 other assets are byte-identical (Task 7 prod-copy proof run 2, 0 diffs at D and D-91; gate
+`tools/phase3-proof/r5-allowlist.json`, HYPE entries only). No new env var: HYPE's price already reads
+`ORION_ETH_RPC_URL` (Chainlink USDC/USD).
+
+**Prerequisites:** merge and tag on `main`, `scripts/release/build.sh <tag>`; the block's scripts run from a checkout of
+the tag (`T`). A normal deploy, staging first, one scheduled nightly soak, then prod on Mike's go.
+
+**Timing.** As R4: outside the env's backfill gate (prod 02:45-20:45 UTC allowed, stage 04:45-22:45 UTC) and the RPC
+quiet windows 16:30-17:15 and 05:00-06:30 PT; `r5-backfill.sh` refuses inside them. One backfill job (~5-15 min).
+
+**Per-env block** (`<env>` = `stage`, then `prod`; paste every output into the thread):
+
+1. **Save `before/`**: `report yield <a> --day D` for the 13 (D = yesterday UTC) with the old release still current.
+2. **Deploy**: `scripts/release/deploy.sh <env> <tag>` from `$T`; `migrations applied: none`. Then `status` (current =
+   the tag) and `logs 30` (`daemon started: ... release <tag>`, no `ORION ALERT`).
+3. **Backfill, verify, purge (one script, one approval):** `$T/tools/phase3-proof/r5-backfill.sh <env>
+   [--expect-purge <n>]`. The backfill runs FIRST (the fee adapters take the days the fills API no longer serves from the
+   stored `flow_usd.af_buys_direct` rows), then the sql-ro check (one active one-day row per day 2026-09-29 -> yesterday
+   for af_fee_buys / af_fee_inflow, 2026-10-03 -> yesterday for hype_burned), then the purge of the three old series:
+   dry run, `Type yes:`, `--yes`, counts equal, export file + sha256 printed (keep them: the only copy of the DefiLlama
+   history besides the nightly dumps). `echo yes | ...` works once the dry-run lines were read.
+4. **Gate**: `report yield <a> --day D` for the 13 into `after/`, then `$T/tools/phase3-proof/flatdiff.py
+   before/<a>.json after/<a>.json --allow $T/tools/phase3-proof/r5-allowlist.json --asset <a>`: the 12 others exit 0 with
+   no entry; HYPE within the signed entries (headline revenue / holders / holder flow / shareholder yield x[0.85, 0.99],
+   trading x[0.70, 0.85]). A path outside them stops the block (Mike decides; no widening on the spot).
+5. **Advisories**: `data anomalies hype`: one `hype:supply_gap:<day>` per historical missed nightly (the proof showed
+   `2026-10-11`, 36 h) is expected; ack after the release with the note "R5 burns backfill: historical missed
+   nightly". Any `hype:balance_gap`, `hype:direct_negative`, `hype:burn_spike` or a two_path mismatch goes to the thread.
+
+**Soak (stage):** one scheduled nightly on the tag with no failed source, HYPE's `af_fee_buys`, `af_fee_inflow`,
+`hype_burned`, `af_hype_balance` and `hype_supply_gross` written for yesterday, the two_path (buys vs inflow, 7 days)
+within 10% (~0% expected: spec §7.5). The soak cron's "known queue" line names HYPE's moves (revenue, holder flow,
+labels, provenance); the 12 others must match prod.
+
+**Rollback** (section 5): allowed (no migration), but `orion-2026.11.30.2` reads DefiLlama again for `af_buyback` and
+`revenue_proxy`: with the rows and cursors purged, its first fetch re-imports DefiLlama's window (100 days), and
+`af_buys_direct`'s purged history comes back only from the export. The new metrics' rows stay (the old config does not
+read them). Rolling forward again: run step 3 again and check that its purge finds exactly the re-fetched rows.
+
 ## The ssh verbs (any release)
 
 ```
