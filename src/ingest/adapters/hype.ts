@@ -240,6 +240,44 @@ const emissionRateAnnual: AdapterDef = {
  * collected forward, next to the DefiLlama series, until it has a window of its own.
  */
 const FILLS_PAGE = 2000;
+const DAY_MS = 86_400_000;
+const utcDayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+
+/** One of the fund's buy fills on the pair: its time, price (USDC per HYPE) and size (HYPE), and the fill as the API listed it. */
+export interface Fill {
+  ms: number;
+  px: number;
+  sz: number;
+  raw: Json;
+}
+
+/**
+ * The fund's side-`B` fills on `pair` in [fromMs, toMs), oldest first, from `userFillsByTime`: pages of at most 2,000
+ * fills, each continuing 1 ms after the last fill's time until a short page. Fills on another pair, sells, and fills
+ * outside the range are skipped (their times still move the page on).
+ */
+export async function fundFills(ctx: SourceContext, params: Record<string, unknown>, fromMs: number, toMs: number): Promise<Fill[]> {
+  const user = ctx.contract(text(params, 'fund', 'assistance_fund'));
+  const pair = text(params, 'pair', '');
+  if (pair === '') throw new Error('params.pair (the spot pair the fund buys on, e.g. "@107") is required');
+  const out: Fill[] = [];
+  let from = fromMs;
+  for (let page = 0; page < 50; page++) {
+    const reply = await ctx.http.postJson(infoUrl(ctx, params), { type: 'userFillsByTime', user, startTime: from, endTime: toMs - 1, aggregateByTime: false });
+    if (!Array.isArray(reply)) throw new Error("userFillsByTime: the info API's reply is not a list");
+    let lastTime = from;
+    for (const f of reply as Record<string, unknown>[]) {
+      const t = amount(f.time, 'a fill time');
+      lastTime = Math.max(lastTime, t);
+      if (f.coin !== pair || f.side !== 'B' || t < fromMs || t >= toMs) continue;
+      out.push({ ms: t, px: amount(f.px, 'a fill price'), sz: amount(f.sz, 'a fill size'), raw: f as Json });
+    }
+    if (reply.length < FILLS_PAGE) break;
+    from = lastTime + 1;
+  }
+  return out;
+}
+
 const fundBuysDaily: AdapterDef = {
   name: 'hype.fund_buys_daily',
   needsRpc: false,
@@ -251,33 +289,21 @@ const fundBuysDaily: AdapterDef = {
     if (pair === '') throw new Error('params.pair (the spot pair the fund buys on, e.g. "@107") is required');
     const days = number(params, 'days', 14);
     const nowMs = Date.parse(ctx.nowIso);
-    const todayStart = Math.floor(nowMs / 86_400_000) * 86_400_000;
+    const todayStart = Math.floor(nowMs / DAY_MS) * DAY_MS;
     const sums = new Map<string, number>();
     /** Each day's slice for its response digest: the fund's buy fills on the pair that day, as the API listed them. */
     const used = new Map<string, Json[]>();
     let fills = 0;
+    // One paged read per day, as before the shared reader (byte-identical requests).
     for (let d = days; d >= 1; d--) {
-      const start = todayStart - d * 86_400_000;
-      const end = start + 86_400_000;
-      let from = start;
-      // Pages of at most FILLS_PAGE fills, oldest first: continue from the last fill's time until the day is done.
-      for (let page = 0; page < 50; page++) {
-        const reply = await ctx.http.postJson(infoUrl(ctx, params), { type: 'userFillsByTime', user, startTime: from, endTime: end - 1, aggregateByTime: false });
-        if (!Array.isArray(reply)) throw new Error("userFillsByTime: the info API's reply is not a list");
-        const day = new Date(start).toISOString().slice(0, 10);
-        let lastTime = from;
-        for (const f of reply as Record<string, unknown>[]) {
-          const t = amount(f.time, 'a fill time');
-          lastTime = Math.max(lastTime, t);
-          if (f.coin !== pair || f.side !== 'B' || t < start || t >= end) continue;
-          sums.set(day, (sums.get(day) ?? 0) + amount(f.px, 'a fill price') * amount(f.sz, 'a fill size'));
-          let list = used.get(day);
-          if (list === undefined) used.set(day, (list = []));
-          list.push(f as Json);
-          fills++;
-        }
-        if (reply.length < FILLS_PAGE) break;
-        from = lastTime + 1;
+      const start = todayStart - d * DAY_MS;
+      const day = utcDayOf(start);
+      for (const f of await fundFills(ctx, params, start, start + DAY_MS)) {
+        sums.set(day, (sums.get(day) ?? 0) + f.px * f.sz);
+        let list = used.get(day);
+        if (list === undefined) used.set(day, (list = []));
+        list.push(f.raw);
+        fills++;
       }
     }
     // A day with no fill is a real zero only when the API returned something for the days around it: the fund buys
@@ -285,7 +311,7 @@ const fundBuysDaily: AdapterDef = {
     if (fills === 0) throw new Error(`userFillsByTime: no ${pair} buy fill by the fund in the last ${days} days`);
     const points: DailyPoint[] = [];
     for (let d = days; d >= 1; d--) {
-      const day = new Date(todayStart - d * 86_400_000).toISOString().slice(0, 10);
+      const day = utcDayOf(todayStart - d * DAY_MS);
       points.push({ day, value: sums.get(day) ?? 0, slice: used.get(day) ?? [] });
     }
     // Drop leading empty days: before the API's memory, not zero buys.
@@ -393,6 +419,169 @@ const reserveYieldPayments: AdapterDef = {
   },
 };
 
+/** One USDC reserve-yield payment into the fund: when it landed, its dollars, and the ledger entry as the API listed it. */
+export interface ReservePayment {
+  ms: number;
+  usd: number;
+  raw: Json;
+}
+
+/**
+ * The USDC reserve-yield payments in [fromMs, toMs): every USDC `send` from the system interest address (`interest`,
+ * default `system_interest`) to the fund (`fund`, default `assistance_fund`) in the FUND's `userNonFundingLedgerUpdates`,
+ * paged as `hype.reserve_yield_payments` pages the interest address's ledger. Oldest first.
+ */
+export async function reservePayments(ctx: SourceContext, params: Record<string, unknown>, fromMs: number, toMs: number): Promise<ReservePayment[]> {
+  const fundAddress = ctx.contract(text(params, 'fund', 'assistance_fund'));
+  const fund = fundAddress.toLowerCase();
+  const interest = ctx.contract(text(params, 'interest', 'system_interest')).toLowerCase();
+  const out: ReservePayment[] = [];
+  let from = fromMs;
+  for (let page = 0; page < 50; page++) {
+    const reply = await ctx.http.postJson(infoUrl(ctx, params), { type: 'userNonFundingLedgerUpdates', user: fundAddress, startTime: from, endTime: toMs });
+    if (!Array.isArray(reply)) throw new Error("userNonFundingLedgerUpdates: the info API's reply is not a list");
+    let last = from;
+    for (const e of reply as Record<string, unknown>[]) {
+      const t = amount(e.time, 'a ledger time');
+      last = Math.max(last, t);
+      const d = e.delta as Record<string, unknown> | undefined;
+      if (t < fromMs || t >= toMs || !d || d.type !== 'send' || d.token !== 'USDC') continue;
+      if (String(d.user ?? '').toLowerCase() !== interest || String(d.destination ?? '').toLowerCase() !== fund) continue;
+      out.push({ ms: t, usd: amount(d.amount, 'a send amount'), raw: e as Json });
+    }
+    if (reply.length < LEDGER_PAGE) break;
+    from = last + 1;
+  }
+  return out.sort((a, b) => a.ms - b.ms);
+}
+
+/**
+ * Nets the reserve payments against the fund's buys first in, first out: each payment is spent from the UTC day AFTER
+ * the day it landed (plan decision 1: the payments land at 00:00Z and the extra buying runs the following days), day by
+ * day in `feeUsdByDay`'s day order, until spent; an earlier payment is spent before a later one. A day absent from
+ * `feeUsdByDay` (unknown buys) spends nothing. `unspent`: what is left of each payment after the last day.
+ */
+export function netReserve(
+  feeUsdByDay: Map<string, number>,
+  payments: { ms: number; usd: number; raw?: Json }[],
+): { net: Map<string, number>; netted: Map<string, number>; unspent: { ms: number; usd: number; left: number }[] } {
+  const queue = [...payments].sort((a, b) => a.ms - b.ms).map((p) => ({ ms: p.ms, usd: p.usd, left: p.usd, startDay: utcDayOf(Math.floor(p.ms / DAY_MS) * DAY_MS + DAY_MS) }));
+  const net = new Map<string, number>();
+  const netted = new Map<string, number>();
+  for (const day of [...feeUsdByDay.keys()].sort()) {
+    const gross = feeUsdByDay.get(day)!;
+    let spent = 0;
+    for (const p of queue) {
+      if (p.left <= 0 || p.startDay > day) continue;
+      const take = Math.min(p.left, gross - spent);
+      if (take <= 0) break;
+      p.left -= take;
+      spent += take;
+    }
+    net.set(day, gross - spent);
+    netted.set(day, spent);
+  }
+  return { net, netted, unspent: queue.filter((p) => p.left > 0).map(({ ms, usd, left }) => ({ ms, usd, left })) };
+}
+
+/** One UTC day of fee buys: the fills' USD (or the stored history row's), the reserve netted from it, and how it was read. */
+export interface FeeBuysDay {
+  day: string;
+  grossUsd: number;
+  /** HYPE bought that day (the fills' size); null on a history day, whose size is unknown. */
+  sz: number | null;
+  netUsd: number;
+  reserveNetted: number;
+  basis: 'fills' | 'history';
+  /** The day's @pair buy fills (empty on a history day). */
+  fills: Fill[];
+  /** The stored row a history day came from. */
+  historyObservationId?: number;
+}
+
+/** How many days before the window the fills and the ledger are read, so a payment netted from before the window start is netted right. */
+const RESERVE_LOOKBACK_DAYS = 3;
+
+/**
+ * The fee buys per closed UTC day in [windowStartMs, todayStartMs) (Phase 3 R5, spec §4.1): the fund's buy fills on
+ * `pair` per day (px x sz), less the USDC reserve-yield payments netted FIFO from the day after each one landed
+ * (`netReserve`). Fills and ledger are read from the window start less 3 days, so a payment whose spending began before
+ * the window is netted on the right days; the fills run up to now (`fills`, oldest first, today's included: Task 3 rolls a
+ * balance reading back to 00:00Z with them).
+ *
+ * Days before the earliest fill the API returned (it keeps the latest 10,000 fills) come from the stored rows of
+ * `history_metric` (a daily flow row is stamped at its day's end: it covers the UTC day before its observedAt), gross of
+ * reserve, and are netted the same way; such a day with no history row is absent. A day from the earliest fill on with no
+ * fill is a real 0 (the fund buys every day).
+ */
+export async function feeBuysByDay(
+  ctx: SourceContext,
+  params: Record<string, unknown>,
+  windowStartMs: number,
+  todayStartMs: number,
+): Promise<{ days: Map<string, FeeBuysDay>; fills: Fill[]; payments: ReservePayment[]; unspent: { ms: number; usd: number; left: number }[]; earliestFillMs: number; notes: string[] }> {
+  const pair = text(params, 'pair', '');
+  if (pair === '') throw new Error('params.pair (the spot pair the fund buys on, e.g. "@107") is required');
+  const nowMs = Date.parse(ctx.nowIso);
+  const readFromMs = windowStartMs - RESERVE_LOOKBACK_DAYS * DAY_MS;
+  const fills = await fundFills(ctx, params, readFromMs, nowMs);
+  const payments = await reservePayments(ctx, params, readFromMs, nowMs);
+  if (fills.length === 0) throw new Error(`userFillsByTime: no ${pair} buy fill by the fund since ${utcDayOf(readFromMs)}`);
+  const earliestFillMs = fills[0].ms;
+  const earliestDayStart = Math.floor(earliestFillMs / DAY_MS) * DAY_MS;
+  const notes: string[] = [];
+
+  const byDay = new Map<string, Fill[]>();
+  for (const f of fills) {
+    if (f.ms >= todayStartMs) continue; // today is not closed: its fills are returned, not summed
+    const day = utcDayOf(f.ms);
+    let list = byDay.get(day);
+    if (list === undefined) byDay.set(day, (list = []));
+    list.push(f);
+  }
+
+  // The history: only read while a day of the computation range lies before the earliest fill.
+  const history = new Map<string, { value: number; id: number }>();
+  const historyMetric = typeof params.history_metric === 'string' && params.history_metric !== '' ? params.history_metric : null;
+  if (historyMetric !== null && readFromMs < earliestDayStart) {
+    if (!ctx.observations) throw new Error('history_metric reads stored observations; the run gave it none');
+    for (const o of await ctx.observations(historyMetric)) {
+      if (o.periodDays !== 1) continue; // a daily flow row only
+      const day = utcDayOf(Date.parse(o.observedAt) - DAY_MS);
+      if (Date.parse(`${day}T00:00:00Z`) < earliestDayStart) history.set(day, { value: o.value, id: o.id });
+    }
+  }
+
+  const gross = new Map<string, number>();
+  const records = new Map<string, Omit<FeeBuysDay, 'netUsd' | 'reserveNetted'>>();
+  const historyDays: string[] = [];
+  for (let ms = readFromMs; ms < todayStartMs; ms += DAY_MS) {
+    const day = utcDayOf(ms);
+    if (ms >= earliestDayStart) {
+      const list = byDay.get(day) ?? [];
+      const usd = list.reduce((s, f) => s + f.px * f.sz, 0);
+      gross.set(day, usd);
+      records.set(day, { day, grossUsd: usd, sz: list.reduce((s, f) => s + f.sz, 0), basis: 'fills', fills: list });
+    } else {
+      const h = history.get(day);
+      if (h === undefined) continue; // before the API's memory with no stored row: absent, never 0
+      gross.set(day, h.value);
+      records.set(day, { day, grossUsd: h.value, sz: null, basis: 'history', fills: [], historyObservationId: h.id });
+      if (ms >= windowStartMs) historyDays.push(day);
+    }
+  }
+
+  const netting = netReserve(gross, payments);
+  const days = new Map<string, FeeBuysDay>();
+  for (const [day, r] of records) {
+    if (Date.parse(`${day}T00:00:00Z`) < windowStartMs) continue;
+    days.set(day, { ...r, netUsd: netting.net.get(day)!, reserveNetted: netting.netted.get(day)! });
+  }
+  if (historyDays.length > 0) notes.push(`${historyDays.length} day(s) before the earliest fill (${new Date(earliestFillMs).toISOString()}) from ${historyMetric}: ${historyDays[0]} to ${historyDays[historyDays.length - 1]}`);
+  for (const u of netting.unspent) notes.push(`${u.left} USD of the reserve payment of ${new Date(u.ms).toISOString()} (${u.usd} USD) is not spent yet`);
+  return { days, fills, payments, unspent: netting.unspent, earliestFillMs, notes };
+}
+
 const isHttpsUrl = (x: unknown): boolean => typeof x === 'string' && /^https:\/\/\S+$/.test(x);
 const unknownParams = (p: Record<string, unknown>, allowed: string[]): string[] =>
   Object.keys(p).filter((k) => !allowed.includes(k)).map((k) => `unknown param "${k}"`);
@@ -442,4 +631,52 @@ const grossSupply: AdapterDef = {
   },
 };
 
-export const hypeAdapters: AdapterDef[] = [totalSupplyLessHeld, circulatingSupply, stakedSupply, emissionRateAnnual, fundBuysDaily, reserveYieldPayments, spotBalance, grossSupply];
+/**
+ * Phase 3 R5 (RET-250): the fund's fee buys per closed UTC day (`feeBuysByDay`): its @pair buy fills less the USDC
+ * reserve-yield payments netted FIFO from the day after each one. Window: the run's backfill days, else `days` (7).
+ * Each day's slice: `{ basis, fills, reserve_netted }` (a history day also names its stored row).
+ */
+const fundFeeBuysDaily: AdapterDef = {
+  name: 'hype.fund_fee_buys_daily',
+  needsRpc: false,
+  // USDC spent, priced by the fills themselves (history rows are dollars too): always dollars.
+  usdNative: () => true,
+  paramsDoc:
+    'pair: the spot pair the fund buys on (e.g. "@107"), fund?: contract name (default assistance_fund), interest?: contract name of the reserve-yield payer (default system_interest), days?: closed UTC days read (default 7; a backfill run reads its own), history_metric?: the stored daily USD series for days before the earliest fill the API serves, url?: the info API. The fund\'s side-B fills per day (px x sz) less the USDC sends interest -> fund in the fund\'s userNonFundingLedgerUpdates, netted first in, first out from the UTC day after each send.',
+  validateParams(p) {
+    const out = unknownParams(p, ['pair', 'fund', 'interest', 'days', 'history_metric', 'url']);
+    if (p.pair === undefined) out.push('pair is required (the spot pair the fund buys on, e.g. "@107")');
+    else if (!(typeof p.pair === 'string' && p.pair !== '')) out.push('pair must be a non-empty string');
+    for (const k of ['fund', 'interest'] as const) if (p[k] !== undefined && !isName(p[k])) out.push(`${k} must be a contract name`);
+    if (p.days !== undefined && !(typeof p.days === 'number' && Number.isInteger(p.days) && p.days >= 1)) out.push('days must be a positive integer');
+    if (p.history_metric !== undefined && !(typeof p.history_metric === 'string' && p.history_metric !== '')) out.push('history_metric must be a metric key');
+    if (p.url !== undefined && !isHttpsUrl(p.url)) out.push('url must be an https URL');
+    return out;
+  },
+  async run(ctx, params) {
+    const pair = text(params, 'pair', '');
+    if (pair === '') throw new Error('params.pair (the spot pair the fund buys on, e.g. "@107") is required');
+    const days = ctx.backfillDays ?? number(params, 'days', 7);
+    const todayStart = Math.floor(Date.parse(ctx.nowIso) / DAY_MS) * DAY_MS;
+    const r = await feeBuysByDay(ctx, params, todayStart - days * DAY_MS, todayStart);
+    const points: DailyPoint[] = [...r.days.values()].map((d) => ({
+      day: d.day,
+      value: d.netUsd,
+      slice: {
+        basis: d.basis,
+        fills: d.fills.map((f) => f.raw),
+        reserve_netted: d.reserveNetted,
+        ...(d.historyObservationId !== undefined ? { history_observation_id: d.historyObservationId, history_value: d.grossUsd } : {}),
+      },
+    }));
+    const fund = ctx.contract(text(params, 'fund', 'assistance_fund'));
+    const interest = ctx.contract(text(params, 'interest', 'system_interest'));
+    const detail = [
+      `hyperliquid userFillsByTime ${fund} ${pair} buys less ${r.payments.length} reserve payment(s) ${interest} -> fund (userNonFundingLedgerUpdates), netted first in, first out from the UTC day after each`,
+      ...r.notes,
+    ].join('; ');
+    return { kind: 'daily_series', points, detail, token: USD_TOKEN };
+  },
+};
+
+export const hypeAdapters: AdapterDef[] = [totalSupplyLessHeld, circulatingSupply, stakedSupply, emissionRateAnnual, fundBuysDaily, reserveYieldPayments, spotBalance, grossSupply, fundFeeBuysDaily];

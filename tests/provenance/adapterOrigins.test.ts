@@ -76,6 +76,7 @@ function seriesStamps(stamps: ReadonlyMap<string, Written>): Record<string, Stam
 /** Every daily-series adapter registered before R4, and the stamp its rows carry: unchanged by the origin fix. */
 const SERIES_API: Record<string, Stamp> = {
   'hype.fund_buys_daily': 'api',
+  'hype.fund_fee_buys_daily': 'api',
   'lit.exchange_fees_daily': 'api',
   'lit.treasury_buys_daily': 'api',
   'solana.supply_burn_daily': 'api',
@@ -207,6 +208,15 @@ const SAMPLES: Record<string, () => Promise<SourceValue>> = {
       return fills.filter((x) => x.time >= b.startTime && x.time <= b.endTime);
     });
     return getAdapter('hype.fund_buys_daily').run(ctx, { pair: '@107', days: 3 });
+  },
+  'hype.fund_fee_buys_daily': async () => {
+    const today = Date.parse('2026-09-19T00:00:00Z');
+    const fills = [{ time: today - DAY + 1000, coin: '@107', side: 'B', px: '40', sz: '2', hash: '0x1' }];
+    const ctx = hypeCtx('2026-09-19T12:00:00.000Z', (_u, body) => {
+      const b = body as { type: string; startTime: number; endTime: number };
+      return b.type === 'userFillsByTime' ? fills.filter((x) => x.time >= b.startTime && x.time <= b.endTime) : [];
+    });
+    return getAdapter('hype.fund_fee_buys_daily').run(ctx, { pair: '@107', days: 3 });
   },
   'hype.reserve_yield_payments': async () => {
     const send = (iso: string, amount: string) => ({ time: Date.parse(iso), hash: `0x${Date.parse(iso)}`, delta: { type: 'send', token: 'USDC', user: HL_INTEREST, destination: HL_FUND, amount } });

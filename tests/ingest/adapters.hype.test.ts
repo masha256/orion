@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import type { Observation } from '../../src/db/observations.js';
+import { feeBuysByDay, netReserve } from '../../src/ingest/adapters/hype.js';
 import { adapterNames, getAdapter } from '../../src/ingest/adapters/registry.js';
 import { ADAPTER_SOURCE_TYPES } from '../../src/report/sourceTypes.js';
 import { fakeHttp, type Route } from '../helpers/fakeHttp.js';
@@ -387,5 +389,194 @@ describe('hype.spot_balance and hype.gross_supply', () => {
     expect(gs({ token: TOKEN_ID, url: 'https://other.test/info' })).toEqual([]);
     expect(gs({ token_id: TOKEN_ID })).toEqual(['unknown param "token_id"']);
     expect(gs({ token: 107 })).not.toEqual([]);
+  });
+});
+
+// Phase 3 R5 Task 2 (RET-250): the fund's @107 buy fills per UTC day, less the USDC reserve-yield payments netted first in,
+// first out from the UTC day AFTER each payment's day (plan decision 1). Window here: 2026-11-07 (d0) .. 11-09 (d2), run at
+// 2026-11-10T00:45Z; the fills and the fund's ledger are read from the window start less 3 days.
+describe('hype.fund_fee_buys_daily', () => {
+  const INTEREST = '0x5000000000000000000000000000000000000000';
+  const OTHER = '0x1111111111111111111111111111111111111111';
+  const NAMES: Record<string, string> = { assistance_fund: FUND, system_interest: INTEREST };
+  const NOW = '2026-11-10T00:45:00.000Z';
+  const DAY = 86_400_000;
+  const D0 = Date.parse('2026-11-07T00:00:00Z');
+  const at = (day: number, ms = 3_600_000) => D0 + day * DAY + ms;
+  type F = { coin: string; side: string; px: string; sz: string; time: number; hash: string };
+  const fill = (time: number, px: string, sz: string, coin = '@107', side = 'B'): F => ({ coin, side, px, sz, time, hash: `0x${time}` });
+  const send = (time: number, amount: string, over: Record<string, unknown> = {}) => ({ time, hash: `0xs${time}`, delta: { type: 'send', token: 'USDC', user: INTEREST, destination: FUND, amount, usdcValue: amount, fee: '0', ...over } });
+  /** A stored daily flow row covering `day`: stamped at the day's end, as writeApiFlow stamps it (apiFlow.ts). */
+  const row = (day: number, value: number, periodDays = 1): Observation => ({
+    id: 1000 + day, assetId: 'hype', metricKey: 'flow_usd.af_buys_direct', observedAt: new Date(D0 + (day + 1) * DAY).toISOString(), periodDays, value,
+    source: 'api', sourceDetail: 'x', status: 'confirmed', citationUrl: null, quotedText: null, fetchedAt: NOW, supersededBy: null,
+  });
+  function world(fills: F[], ledger: unknown[] = [], history: Observation[] | null = null, nowIso = NOW, backfillDays?: number) {
+    const route = (_u: string, body?: unknown) => {
+      const b = body as { type: string; user: string; startTime: number; endTime: number };
+      if (b.type === 'userFillsByTime') return fills.filter((f) => f.time >= b.startTime && f.time <= b.endTime).sort((x, y) => x.time - y.time).slice(0, 2000);
+      if (b.type === 'userNonFundingLedgerUpdates') return b.user === FUND ? (ledger as { time: number }[]).filter((e) => e.time >= b.startTime && e.time <= b.endTime) : [];
+      throw new Error(`no fixture for ${b.type}`);
+    };
+    const http = fakeHttp({ [INFO]: route });
+    const asset = { ...ingestAsset().config, contracts: NAMES, external_ids: { hyperliquid_info: INFO } };
+    const seen: string[] = [];
+    const ctx = sourceCtx({
+      nowIso, http, asset, contract: (n) => NAMES[n] ?? (() => { throw new Error(`no contract ${n}`); })(),
+      ...(history === null ? {} : { observations: async (m: string) => { seen.push(m); return history; } }),
+      ...(backfillDays === undefined ? {} : { backfillDays }),
+    });
+    return { ctx, http, seen };
+  }
+  const P = { pair: '@107', days: 3 };
+  const series = async (w: ReturnType<typeof world>, params: Record<string, unknown> = P) => {
+    const v = await getAdapter('hype.fund_fee_buys_daily').run(w.ctx, params);
+    if (v.kind !== 'daily_series') throw new Error(v.kind);
+    return v;
+  };
+  const slice = (p: { slice?: unknown }) => p.slice as { basis: string; fills: unknown[]; reserve_netted: number };
+  // Fills worth 2, 8 and 5 USD on d0, d1, d2, plus a sell, another pair, and a fill before the window that is not a buy.
+  const BASE = [fill(at(0), '1', '2'), fill(at(1), '2', '4'), fill(at(2), '5', '1'), fill(at(1, 7_200_000), '9', '9', '@107', 'A'), fill(at(2, 7_200_000), '1', '50', '@1')];
+
+  it('is registered on the first-party rung, needs no chain, and its rows are dollars', () => {
+    expect(adapterNames()).toContain('hype.fund_fee_buys_daily');
+    const a = getAdapter('hype.fund_fee_buys_daily');
+    expect(a.needsRpc).toBe(false);
+    expect(a.usdNative?.({ pair: '@107' })).toBe(true);
+    expect(ADAPTER_SOURCE_TYPES['hype.fund_fee_buys_daily']).toBe('first_party_api');
+    // R2: the interim adapter stays registered until Task 5.
+    expect(adapterNames()).toContain('hype.fund_buys_daily');
+  });
+
+  it('nets a payment FIFO from the day after it', async () => {
+    const w = world(BASE, [send(D0 + 2, '10')]);
+    const v = await series(w);
+    expect(v.token).toMatchObject({ tokenRef: 'usd' });
+    expect(v.points.map((p) => [p.day, p.value, slice(p).basis, slice(p).reserve_netted])).toEqual([
+      ['2026-11-07', 2, 'fills', 0],
+      ['2026-11-08', 0, 'fills', 8],
+      ['2026-11-09', 3, 'fills', 2],
+    ]);
+    // Each day's slice carries the fills used, as the API listed them (the sell and the other pair are left out).
+    expect(slice(v.points[1]).fills).toEqual([BASE[1]]);
+    expect(v.detail).toMatch(/hyperliquid userFillsByTime 0xfefe\S+ @107 buys less 1 reserve payment/);
+    // Fills and the fund's ledger, each from the window start less 3 days.
+    const bodies = w.http.calls.map((c) => c.body as Record<string, unknown>);
+    expect(bodies).toEqual([
+      { type: 'userFillsByTime', user: FUND, startTime: D0 - 3 * DAY, endTime: Date.parse(NOW) - 1, aggregateByTime: false },
+      { type: 'userNonFundingLedgerUpdates', user: FUND, startTime: D0 - 3 * DAY, endTime: Date.parse(NOW) },
+    ]);
+  });
+
+  it("a payment larger than the window's buys leaves the rest unspent and says so in the detail", async () => {
+    // Ledger noise that is not a reserve payment: another sender, the fund paying out, another token, a deposit.
+    const noise = [send(D0 + 5, '1000', { user: OTHER }), send(D0 + 6, '1000', { user: FUND, destination: INTEREST }), send(D0 + 7, '1000', { token: 'HYPE' }), { time: D0 + 8, hash: '0xd', delta: { type: 'deposit', usdc: '1000' } }];
+    const v = await series(world(BASE, [send(D0 + 2, '100'), ...noise]));
+    expect(v.points.map((p) => [p.day, p.value, slice(p).reserve_netted])).toEqual([
+      ['2026-11-07', 2, 0],
+      ['2026-11-08', 0, 8],
+      ['2026-11-09', 0, 5],
+    ]);
+    expect(v.detail).toMatch(/87 USD of the reserve payment of 2026-11-07T00:00:00\.002Z \(100 USD\) is not spent yet/);
+    // A payment on the last closed day starts netting today: all of it is unspent, and it says so.
+    const late = await series(world(BASE, [send(at(2), '4')]));
+    expect(late.points.map((p) => p.value)).toEqual([2, 8, 5]);
+    expect(late.detail).toMatch(/4 USD of the reserve payment of 2026-11-09T01:00:00\.000Z \(4 USD\) is not spent yet/);
+  });
+
+  it('two payments are spent first in, first out', () => {
+    const fee = new Map([['2026-11-07', 5], ['2026-11-08', 5], ['2026-11-09', 5], ['2026-11-10', 5]]);
+    const r = netReserve(fee, [{ ms: at(1), usd: 3, raw: {} }, { ms: D0, usd: 4, raw: {} }]);
+    // The d0 payment (4) is spent on d1 first; the d1 payment (3) starts on d2.
+    expect([...r.net]).toEqual([['2026-11-07', 5], ['2026-11-08', 1], ['2026-11-09', 2], ['2026-11-10', 5]]);
+    expect([...r.netted]).toEqual([['2026-11-07', 0], ['2026-11-08', 4], ['2026-11-09', 3], ['2026-11-10', 0]]);
+    expect(r.unspent).toEqual([]);
+  });
+
+  it('a payment two days before the window start is still netted inside it', async () => {
+    // Paid 11-05 12:00Z: netting starts 11-06 (before the window), whose 4 USD of buys spend 4 of the 10.
+    const before = [fill(D0 - DAY + 3_600_000, '1', '4'), ...BASE];
+    const v = await series(world(before, [send(D0 - 2 * DAY + 12 * 3_600_000, '10')]));
+    expect(v.points.map((p) => [p.day, p.value, slice(p).reserve_netted])).toEqual([
+      ['2026-11-07', 0, 2],
+      ['2026-11-08', 4, 4],
+      ['2026-11-09', 5, 0],
+    ]);
+  });
+
+  it('days before the earliest fill come from history_metric, netted', async () => {
+    const later = BASE.slice(1); // the earliest fill is on d1
+    const params = { ...P, history_metric: 'flow_usd.af_buys_direct' };
+    // d0 = 100 from history; a history row for a day the fills cover is not used, and a 30-day row is not a day.
+    const w = world(later, [send(D0 - DAY + 5, '10')], [row(-2, 999, 30), row(0, 100), row(1, 999)]);
+    const v = await series(w, params);
+    expect(w.seen).toEqual(['flow_usd.af_buys_direct']);
+    expect(v.points.map((p) => [p.day, p.value, slice(p).basis, slice(p).reserve_netted])).toEqual([
+      ['2026-11-07', 90, 'history', 10],
+      ['2026-11-08', 8, 'fills', 0],
+      ['2026-11-09', 5, 'fills', 0],
+    ]);
+    expect(slice(v.points[0]).fills).toEqual([]);
+    // Without a history row d0 is absent, never 0.
+    const bare = await series(world(later, [], []), params);
+    expect(bare.points.map((p) => [p.day, p.value])).toEqual([['2026-11-08', 8], ['2026-11-09', 5]]);
+    // And without history_metric the stored rows are never read.
+    const none = world(later, [], []);
+    expect((await series(none)).points.map((p) => p.day)).toEqual(['2026-11-08', '2026-11-09']);
+    expect(none.seen).toEqual([]);
+  });
+
+  it('feeBuysByDay returns per-day records (HYPE size unknown, null, on a history day) and every fill up to now', async () => {
+    const today = fill(Date.parse(NOW) - 60_000, '3', '7');
+    const w = world([...BASE.slice(1), today], [send(D0 + 2, '10')], [row(0, 100)]);
+    const r = await feeBuysByDay(w.ctx, { ...P, history_metric: 'flow_usd.af_buys_direct' }, D0, D0 + 3 * DAY);
+    expect([...r.days.keys()]).toEqual(['2026-11-07', '2026-11-08', '2026-11-09']);
+    expect(r.days.get('2026-11-07')).toMatchObject({ grossUsd: 100, sz: null, netUsd: 100, reserveNetted: 0, basis: 'history', fills: [] });
+    expect(r.days.get('2026-11-08')).toMatchObject({ grossUsd: 8, sz: 4, netUsd: 0, reserveNetted: 8, basis: 'fills' });
+    expect(r.days.get('2026-11-09')).toMatchObject({ grossUsd: 5, sz: 1, netUsd: 3, reserveNetted: 2, basis: 'fills' });
+    expect(r.days.get('2026-11-08')!.fills).toEqual([{ ms: at(1), px: 2, sz: 4, raw: BASE[1] }]);
+    // Every @107 buy fill read, today's included (Task 3 rolls a reading back to 00:00Z with them), oldest first.
+    expect(r.fills.map((f) => f.ms)).toEqual([at(1), at(2), today.time]);
+  });
+
+  it('a day with no fill inside the API memory is 0; a run with no fill fails', async () => {
+    const v = await series(world([BASE[0], BASE[2]]));
+    expect(v.points.map((p) => [p.day, p.value])).toEqual([['2026-11-07', 2], ['2026-11-08', 0], ['2026-11-09', 5]]);
+    await expect(series(world([]))).rejects.toThrow(/no @107 buy fill by the fund/);
+  });
+
+  it('pages past 2,000 fills in one day', async () => {
+    const many = Array.from({ length: 2500 }, (_, i) => fill(at(1, i * 10), '1', '1'));
+    const w = world([BASE[0], ...many, BASE[2]]);
+    const v = await series(w);
+    expect(v.points.map((p) => [p.day, p.value])).toEqual([['2026-11-07', 2], ['2026-11-08', 2500], ['2026-11-09', 5]]);
+    const pages = w.http.calls.filter((c) => (c.body as { type: string }).type === 'userFillsByTime').map((c) => (c.body as { startTime: number }).startTime);
+    // The first page ends at the 1,999th of the day's fills (the 2,000th fill overall); the second continues 1 ms after it.
+    expect(pages).toEqual([D0 - 3 * DAY, at(1, 1998 * 10) + 1]);
+  });
+
+  it('the window is the run backfill days when set', async () => {
+    const w = world(BASE, [], null, NOW, 2);
+    const v = await series(w);
+    expect(v.points.map((p) => p.day)).toEqual(['2026-11-08', '2026-11-09']);
+    expect((w.http.calls[0].body as { startTime: number }).startTime).toBe(D0 + DAY - 3 * DAY);
+  });
+
+  it('refuses a missing pair, and history_metric without stored observations', async () => {
+    await expect(series(world(BASE), { days: 3 })).rejects.toThrow(/params.pair/);
+    await expect(series(world(BASE.slice(1)), { ...P, history_metric: 'flow_usd.af_buys_direct' })).rejects.toThrow(/stored observations/);
+  });
+
+  it('validates its params', () => {
+    const v = getAdapter('hype.fund_fee_buys_daily').validateParams!;
+    expect(v({ pair: '@107' })).toEqual([]);
+    expect(v({ fund: 'assistance_fund', interest: 'system_interest', pair: '@107', days: 7, history_metric: 'flow_usd.af_buys_direct', url: 'https://other.test/info' })).toEqual([]);
+    expect(v({})).toEqual(['pair is required (the spot pair the fund buys on, e.g. "@107")']);
+    expect(v({ pair: '@107', side: 'B' })).toEqual(['unknown param "side"']);
+    expect(v({ pair: '@107', days: 0 })).not.toEqual([]);
+    expect(v({ pair: '@107', days: 1.5 })).not.toEqual([]);
+    expect(v({ pair: '@107', fund: 'Assistance Fund' })).not.toEqual([]);
+    expect(v({ pair: '@107', history_metric: '' })).not.toEqual([]);
+    expect(v({ pair: '@107', url: 'http://x' })).not.toEqual([]);
   });
 });
