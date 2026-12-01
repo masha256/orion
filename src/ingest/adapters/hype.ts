@@ -4,7 +4,7 @@ import type { AdapterWarning, DailyPoint, PeriodicPayment, SourceContext, Source
 import { toFiniteNumber } from '../units.js';
 import { number, text } from './chain.js';
 import type { AdapterDef } from './registry.js';
-import { dailyMeanChainPrice } from './solana.js';
+import { burnsByDay, dailyMeanChainPrice, type SupplyReading } from './solana.js';
 
 /**
  * Hyperliquid's info API (POST, one JSON request type per read), for HYPE. The Assistance Fund lives on HyperCore, which
@@ -652,6 +652,8 @@ const fundFeeBuysDaily: AdapterDef = {
   needsRpc: false,
   // USDC spent, priced by the fills themselves (history rows are dollars too): always dollars.
   usdNative: () => true,
+  // Ruling R9: the last 7 written days (the window) are re-read every night (spec §4.1).
+  revisionDays: (p) => number(p, 'days', 7),
   paramsDoc:
     'pair: the spot pair the fund buys on (e.g. "@107"), fund?: contract name (default assistance_fund), interest?: contract name of the reserve-yield payer (default system_interest), days?: closed UTC days read (default 7; a backfill run reads its own), history_metric?: the stored daily USD series for days before the earliest fill the API serves, url?: the info API. The fund\'s side-B fills per day (px x sz) less the USDC sends interest -> fund in the fund\'s userNonFundingLedgerUpdates, netted first in, first out from the UTC day after each send.',
   validateParams(p) {
@@ -737,6 +739,8 @@ const fundFeeInflowDaily: AdapterDef = {
   needsRpc: false,
   // Fee buys in dollars plus HYPE priced at the day's mean: dollars.
   usdNative: () => true,
+  // Ruling R9: the last 7 written days (the window) are re-read every night (spec §4.1).
+  revisionDays: (p) => number(p, 'days', 7),
   paramsDoc:
     'balance_metric: the stored level of the fund\'s HYPE balance (hype.spot_balance, e.g. af_hype_balance), pair: the spot pair the fund buys on (e.g. "@107"), fund?: contract name (default assistance_fund), interest?: contract name of the reserve-yield payer (default system_interest), days?: closed UTC days written (default 7; a backfill run writes its own), history_metric?: the stored daily USD series for days before the earliest fill the API serves, url?: the info API. hype.fund_fee_buys_daily\'s fee buys plus the HYPE that reached the fund without a fill: the balance readings rolled back to 00:00Z by the fills since, less the fills between them, at the day\'s mean hourly price of hyperliquid:spot/<pair>.',
   validateParams(p) {
@@ -890,4 +894,118 @@ const fundFeeInflowDaily: AdapterDef = {
   },
 };
 
-export const hypeAdapters: AdapterDef[] = [totalSupplyLessHeld, circulatingSupply, stakedSupply, emissionRateAnnual, fundBuysDaily, reserveYieldPayments, spotBalance, grossSupply, fundFeeBuysDaily, fundFeeInflowDaily];
+const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+/**
+ * Phase 3 R5 (RET-252, spec §4.3, §4.4): HYPE burned per closed UTC day, from the fall in the token's gross spot
+ * totalSupply between readings (`burnsByDay`, spread over the time between them, so a missed night spreads evenly),
+ * priced at the day's mean hourly price of `hyperliquid:spot/<pair>`; `amount` is the HYPE.
+ *
+ * - Readings: the stored `supply_metric` levels (`hype.gross_supply`, detail `spotMetaAndAssetCtxs <pair>: total <n>`)
+ *   plus one live read now. Before the first stored one (or the live read, when none is stored), the `history_metric`
+ *   levels (`hype.total_supply`) whose detail records the total (`spotMetaAndAssetCtxs <pair>: total <n> less ...`):
+ *   the total, never the row's value (which is net of the fund and the dead addresses). Read only when the window
+ *   starts before the first gross reading.
+ * - Signed: a supply rise is a negative day, written as measured, and warns `hype:supply_rise:<day>`.
+ * - A day is written only with a reading at or before its start and one at or after its end, and its 24 hourly prices
+ *   (an unpriced day is named in the detail). Window: the run's backfill days, else `days` (7).
+ */
+const supplyBurnDaily: AdapterDef = {
+  name: 'hype.supply_burn_daily',
+  needsRpc: false,
+  computedFrom: ['hype.gross_supply'],
+  // Ruling R9: the last 7 written days (the window) are re-read every night (spec §4.1).
+  revisionDays: (p) => number(p, 'days', 7),
+  paramsDoc:
+    "supply_metric: the stored level of HYPE's gross totalSupply (hype.gross_supply, e.g. hype_supply_gross), history_metric?: the stored total_supply level (hype.total_supply) whose detail records the total, for times before the first supply_metric reading, days?: closed UTC days written (default 7; a backfill run writes its own), token?: the Hyperliquid token id (default the asset's external_ids.hyperliquid_token), url?: the info API. The fall in the gross totalSupply between readings, spread over the time between them (a rise is a negative day and warns), in HYPE, at the day's mean hourly price of hyperliquid:spot/<pair>.",
+  validateParams(p) {
+    const out = unknownParams(p, ['supply_metric', 'history_metric', 'days', 'token', 'url']);
+    if (p.supply_metric === undefined) out.push('supply_metric is required (the stored hype_supply_gross level)');
+    else if (!(typeof p.supply_metric === 'string' && p.supply_metric !== '')) out.push('supply_metric must be a metric key');
+    if (p.history_metric !== undefined && !(typeof p.history_metric === 'string' && p.history_metric !== '')) out.push('history_metric must be a metric key');
+    if (p.days !== undefined && !(typeof p.days === 'number' && Number.isInteger(p.days) && p.days >= 1)) out.push('days must be a positive integer');
+    if (p.token !== undefined && !(typeof p.token === 'string' && p.token !== '')) out.push('token must be a token id string');
+    if (p.url !== undefined && !isHttpsUrl(p.url)) out.push('url must be an https URL');
+    return out;
+  },
+  async run(ctx, params) {
+    const supplyMetric = text(params, 'supply_metric', '');
+    if (supplyMetric === '') throw new Error('params.supply_metric (the stored level hype.gross_supply writes, e.g. hype_supply_gross) is required');
+    if (!ctx.observations) throw new Error('this adapter reads the stored supply readings (stored observations); the run gave it none');
+    if (!ctx.chainHourPrices) throw new Error('this adapter prices from the stored chain prices; the run gave it none');
+    const tokenId = text(params, 'token', ctx.asset.external_ids.hyperliquid_token ?? '');
+    if (tokenId === '') throw new Error('no token id: set params.token or external_ids.hyperliquid_token');
+    const historyMetric = typeof params.history_metric === 'string' && params.history_metric !== '' ? params.history_metric : null;
+    const days = ctx.backfillDays ?? number(params, 'days', 7);
+    const nowMs = Date.parse(ctx.nowIso);
+    const todayStart = Math.floor(nowMs / DAY_MS) * DAY_MS;
+    const windowStart = todayStart - days * DAY_MS;
+
+    const live = await totalSupply(ctx, params, tokenId);
+    const ref = `hyperliquid:spot/${live.pair}`;
+    const pairRe = escapeRegExp(live.pair);
+    // The gross readings: hype.gross_supply's rows of this pair (its detail is exactly the total), plus the live read.
+    const grossShape = new RegExp(`^spotMetaAndAssetCtxs ${pairRe}: total [0-9.]+$`);
+    const stored: SupplyReading[] = (await ctx.observations(supplyMetric))
+      .filter((o) => o.periodDays === null && grossShape.test(o.sourceDetail ?? '') && Date.parse(o.observedAt) <= nowMs)
+      .map((o) => ({ ms: Date.parse(o.observedAt), supply: o.value }));
+    const firstGrossMs = Math.min(nowMs, ...stored.map((r) => r.ms));
+
+    // The history: total_supply's recorded totals before the first gross reading, read only when the window needs them.
+    const history: SupplyReading[] = [];
+    if (historyMetric !== null && windowStart < firstGrossMs) {
+      const totalShape = new RegExp(`^spotMetaAndAssetCtxs ${pairRe}: total ([0-9.]+) less `);
+      for (const o of await ctx.observations(historyMetric)) {
+        if (o.periodDays !== null) continue;
+        const m = totalShape.exec(o.sourceDetail ?? '');
+        const ms = Date.parse(o.observedAt);
+        if (m === null || ms >= firstGrossMs) continue;
+        history.push({ ms, supply: Number(m[1]) });
+      }
+    }
+
+    const readings = [...history, ...stored, { ms: nowMs, supply: live.total }].sort((a, b) => a.ms - b.ms);
+    const burned = burnsByDay(readings, { onRise: 'signed' });
+    const price = dailyMeanChainPrice(await ctx.chainHourPrices(ref, windowStart, todayStart), windowStart, todayStart);
+
+    const points: DailyPoint[] = [];
+    const warnings: AdapterWarning[] = [];
+    const unpriced: string[] = [];
+    for (let ms = windowStart; ms < todayStart; ms += DAY_MS) {
+      const day = utcDayOf(ms);
+      const tokens = burned.get(day);
+      if (tokens === undefined) continue;
+      if (tokens < 0) warnings.push({ dedupeKey: `hype:supply_rise:${day}`, detail: { day, burned_hype: tokens } });
+      const p = price.get(day);
+      if (p === undefined) {
+        unpriced.push(day);
+        continue;
+      }
+      points.push({ day, value: tokens * p, amount: tokens });
+    }
+
+    // A pair of readings more than a day apart that touches the window: its fall is spread evenly over the gap (§4.4).
+    const gaps: string[] = [];
+    for (let i = 1; i < readings.length; i++) {
+      const a = readings[i - 1];
+      const b = readings[i];
+      const span = Math.floor(b.ms / DAY_MS) - Math.floor(a.ms / DAY_MS);
+      if (span > 1 && b.ms > windowStart && a.ms < todayStart) gaps.push(`${utcDayOf(a.ms)} -> ${utcDayOf(b.ms)} spread evenly over ${span} days`);
+    }
+    const detail = [
+      `hyperliquid spotMetaAndAssetCtxs ${live.pair} totalSupply: ${points.length} days from ${stored.length} readings of ${supplyMetric} and the live ${live.total}, the fall spread over the time between readings (a rise is a negative day), priced at the day mean of ${ref}`,
+      ...(history.length > 0 ? [`${history.length} reading(s) of ${historyMetric}'s recorded total before the first ${supplyMetric} reading`] : []),
+      ...(gaps.length > 0 ? [`gap(s): ${gaps.join(', ')}`] : []),
+      ...(unpriced.length > 0 ? [`no price (fewer than 24 hours of ${ref}) for ${unpriced.join(', ')}`] : []),
+    ].join('; ');
+    return {
+      kind: 'daily_series',
+      points,
+      detail,
+      token: { tokenRef: ref, symbol: live.symbol, decimals: null, coingeckoId: null },
+      ...(warnings.length > 0 ? { warnings } : {}),
+    };
+  },
+};
+
+export const hypeAdapters: AdapterDef[] = [totalSupplyLessHeld, circulatingSupply, stakedSupply, emissionRateAnnual, fundBuysDaily, reserveYieldPayments, spotBalance, grossSupply, fundFeeBuysDaily, fundFeeInflowDaily, supplyBurnDaily];

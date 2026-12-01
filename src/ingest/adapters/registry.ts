@@ -36,6 +36,11 @@ export interface AdapterDef {
    * amount = value and no request (ruling R18).
    */
   usdNative?(params: Record<string, unknown>): boolean;
+  /**
+   * For a flow written as a daily series: the written days every routine run reads again (a changed day supersedes its
+   * row). Absent: the API-flow default (REVISION_DAYS). Ruling R9: the HYPE flows re-read 7 days (spec §4.1).
+   */
+  revisionDays?(params: Record<string, unknown>): number;
 }
 
 /** An `adapter` source as the config holds it. */

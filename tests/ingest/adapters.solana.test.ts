@@ -80,6 +80,32 @@ describe('burnsByDay: the daily burn from successive supply readings', () => {
   it('gives nothing from fewer than two readings', () => {
     expect(burnsByDay([{ ms: 0, supply: 10 }]).size).toBe(0);
   });
+
+  it('PUMP still refuses a supply rise', async () => {
+    // Review Focus 5: the option defaults to today's behaviour, explicitly or not; PUMP's adapter passes none.
+    expect(() => burnsByDay([{ ms: 0, supply: 10 }, { ms: DAY, supply: 11 }], {})).toThrow(/supply rose by 1\.000000/);
+    expect(() => burnsByDay([{ ms: 0, supply: 10 }, { ms: DAY, supply: 11 }], { onRise: 'throw' })).toThrow(/not a burn-only mint/);
+    await expect(burnRun('usd', stored([['2026-10-14T06:00:00.000Z', 800e9]]), 896e9).result).rejects.toThrow(/supply rose by .* not a burn-only mint/);
+    // Its flow keeps the default revision window (no adapter-level revisionDays).
+    expect(getAdapter('solana.supply_burn_daily').revisionDays).toBeUndefined();
+  });
+
+  it('signed: a rise is a negative day', () => {
+    const days = burnsByDay(
+      [
+        { ms: T('2026-10-13T00:00:00Z'), supply: 1000 },
+        { ms: T('2026-10-14T00:00:00Z'), supply: 976 }, // 24 burned
+        { ms: T('2026-10-15T12:00:00Z'), supply: 1012 }, // +36 over 36h: 1 an hour minted
+        { ms: T('2026-10-16T00:00:00Z'), supply: 1000 }, // 12 burned over 12h
+      ],
+      { onRise: 'signed' },
+    );
+    expect([...days]).toEqual([
+      ['2026-10-13', 24],
+      ['2026-10-14', -24],
+      ['2026-10-15', 0], // 12h minting 1 an hour, then 12h burning 1 an hour
+    ]);
+  });
 });
 
 /** Stored total_supply readings, as the solana.token_supply adapter writes them. */

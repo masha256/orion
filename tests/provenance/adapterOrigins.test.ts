@@ -78,6 +78,7 @@ const SERIES_API: Record<string, Stamp> = {
   'hype.fund_buys_daily': 'api',
   'hype.fund_fee_buys_daily': 'api',
   'hype.fund_fee_inflow_daily': 'api',
+  'hype.supply_burn_daily': 'api',
   'lit.exchange_fees_daily': 'api',
   'lit.treasury_buys_daily': 'api',
   'solana.supply_burn_daily': 'api',
@@ -238,6 +239,20 @@ const SAMPLES: Record<string, () => Promise<SourceValue>> = {
       return out;
     };
     return getAdapter('hype.fund_fee_inflow_daily').run({ ...ctx, observations: async () => [stored], chainHourPrices }, { pair: '@107', days: 1, balance_metric: 'af_hype_balance' });
+  },
+  'hype.supply_burn_daily': async () => {
+    const ctx = hypeCtx('2026-09-24T00:45:00.000Z', hypeInfo);
+    const gross = (iso: string, total: number): Observation => ({
+      id: 1, assetId: 'hype', metricKey: 'hype_supply_gross', observedAt: iso, periodDays: null, value: total, source: 'api',
+      sourceDetail: `spotMetaAndAssetCtxs @107: total ${total}`, status: 'confirmed', citationUrl: null, quotedText: null, fetchedAt: iso, supersededBy: null,
+    });
+    const chainHourPrices = async (_ref: string, fromMs: number, toMs: number) => {
+      const out = new Map<number, number>();
+      for (let h = fromMs; h < toMs; h += 3_600_000) out.set(h, 40);
+      return out;
+    };
+    const stored = [gross('2026-09-22T00:00:00.000Z', 999_000_000), gross('2026-09-23T00:00:00.000Z', 998_999_000)];
+    return getAdapter('hype.supply_burn_daily').run({ ...ctx, observations: async () => stored, chainHourPrices }, { supply_metric: 'hype_supply_gross', days: 2 });
   },
   'hype.reserve_yield_payments': async () => {
     const send = (iso: string, amount: string) => ({ time: Date.parse(iso), hash: `0x${Date.parse(iso)}`, delta: { type: 'send', token: 'USDC', user: HL_INTEREST, destination: HL_FUND, amount } });

@@ -124,10 +124,12 @@ export interface SupplyReading {
 /**
  * Tokens burned on each UTC day, from successive supply readings: the drop between two readings is spread over the time
  * between them (burns run all day: ~9k a day for PUMP), so a day is complete once one reading sits at or before its
- * start and one at or after its end. A rise in supply is refused: the asset's config must point at a mint with no mint
- * authority, where supply can only fall.
+ * start and one at or after its end. A rise in supply is refused by default (`onRise: 'throw'`): the asset's config must
+ * point at a mint with no mint authority, where supply can only fall. With `onRise: 'signed'` (HYPE, Phase 3 R5) a rise
+ * is spread the same way as a negative burn: written as measured, never clamped.
  */
-export function burnsByDay(readings: SupplyReading[]): Map<string, number> {
+export function burnsByDay(readings: SupplyReading[], opts: { onRise?: 'throw' | 'signed' } = {}): Map<string, number> {
+  const onRise = opts.onRise ?? 'throw';
   const rs = [...readings].sort((a, b) => a.ms - b.ms);
   const out = new Map<string, number>();
   if (rs.length < 2) return out;
@@ -136,7 +138,7 @@ export function burnsByDay(readings: SupplyReading[]): Map<string, number> {
     const b = rs[i];
     if (b.ms === a.ms) continue;
     const drop = a.supply - b.supply;
-    if (drop < 0) {
+    if (drop < 0 && onRise === 'throw') {
       throw new Error(`supply rose by ${(-drop).toFixed(6)} between ${new Date(a.ms).toISOString()} and ${new Date(b.ms).toISOString()}: not a burn-only mint`);
     }
     const rate = drop / (b.ms - a.ms);

@@ -842,3 +842,175 @@ describe('hype.fund_fee_inflow_daily', () => {
     expect(v({ pair: '@107', balance_metric: 'af_hype_balance', url: 'http://x' })).not.toEqual([]);
   });
 });
+
+// Phase 3 R5 Task 4 (RET-252): burned HYPE per closed UTC day from the fall in the gross spot totalSupply between
+// readings (burnsByDay, time-spread, signed), priced at the day's mean hourly price of hyperliquid:spot/@107. Run at
+// d3 00:45Z (d0 = 2026-11-07) unless a test says otherwise.
+describe('hype.supply_burn_daily', () => {
+  const DAY = 86_400_000;
+  const HOUR = 3_600_000;
+  const M45 = 45 * 60_000;
+  const D0 = Date.parse('2026-11-07T00:00:00Z');
+  const at = (day: number, ms = 0) => D0 + day * DAY + ms;
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const dayOf = (day: number) => iso(at(day)).slice(0, 10);
+  const REF = 'hyperliquid:spot/@107';
+  /** A stored level row (gross: what hype.gross_supply writes; history: what hype.total_supply wrote, prod's detail shape). */
+  const row = (metricKey: string, ms: number, value: number, sourceDetail: string, id = ms): Observation => ({
+    id, assetId: 'hype', metricKey, observedAt: iso(ms), periodDays: null, value,
+    source: 'api', sourceDetail, status: 'confirmed', citationUrl: null, quotedText: null, fetchedAt: iso(ms), supersededBy: null,
+  });
+  const gross = (ms: number, total: number) => row('hype_supply_gross', ms, total, `spotMetaAndAssetCtxs @107: total ${total}`);
+  /** total_supply's row: the value is the total less the fund and the dead addresses; the detail records the total. */
+  const hist = (ms: number, total: number, less = 49425130.24821591) =>
+    row('total_supply', ms, total - less, `spotMetaAndAssetCtxs @107: total ${total} less ${less} at assistance_fund, zero, dead`);
+  const metaWith = (supply: number): [Meta, Ctx[]] => {
+    const [m, ctxs] = structuredClone(spotMeta);
+    return [m, ctxs.map((c) => (c.coin === '@107' ? { ...c, totalSupply: String(supply) } : c)) as Ctx[]];
+  };
+  function world(o: { live: number; stored?: Observation[]; history?: Observation[]; nowIso?: string; days?: number; price?: (hourMs: number) => number | null; backfillDays?: number }) {
+    const http = fakeHttp({ [INFO]: info({ spotMetaAndAssetCtxs: metaWith(o.live) }) });
+    const asset = { ...ingestAsset().config, contracts: CONTRACTS, external_ids: { hyperliquid_info: INFO, hyperliquid_token: TOKEN_ID } };
+    const seen: string[] = [];
+    const priced: [string, number, number][] = [];
+    const ctx = sourceCtx({
+      nowIso: o.nowIso ?? iso(at(3, M45)), http, asset, contract: (n) => CONTRACTS[n as keyof typeof CONTRACTS],
+      ...(o.backfillDays !== undefined ? { backfillDays: o.backfillDays } : {}),
+      observations: async (m: string) => {
+        seen.push(m);
+        return m === 'hype_supply_gross' ? (o.stored ?? []) : m === 'total_supply' ? (o.history ?? []) : [];
+      },
+      chainHourPrices: async (ref: string, fromMs: number, toMs: number) => {
+        priced.push([ref, fromMs, toMs]);
+        const out = new Map<number, number>();
+        for (let h = fromMs; h < toMs; h += HOUR) {
+          const p = (o.price ?? (() => 50))(h);
+          if (p !== null) out.set(h, p);
+        }
+        return out;
+      },
+    });
+    const params: Record<string, unknown> = { supply_metric: 'hype_supply_gross', history_metric: 'total_supply', days: o.days ?? 3 };
+    return { ctx, http, seen, priced, params };
+  }
+  const run = async (w: ReturnType<typeof world>, params: Record<string, unknown> = w.params) => {
+    const v = await getAdapter('hype.supply_burn_daily').run(w.ctx, params);
+    if (v.kind !== 'daily_series') throw new Error(v.kind);
+    return v;
+  };
+
+  it('is registered on the first-party rung, needs no chain, is computed from gross_supply, and is not dollars', () => {
+    expect(adapterNames()).toContain('hype.supply_burn_daily');
+    const a = getAdapter('hype.supply_burn_daily');
+    expect(a.needsRpc).toBe(false);
+    expect(a.computedFrom).toEqual(['hype.gross_supply']);
+    expect(a.usdNative?.({ supply_metric: 'hype_supply_gross' }) ?? false).toBe(false);
+    expect(ADAPTER_SOURCE_TYPES['hype.supply_burn_daily']).toBe('first_party_api');
+  });
+
+  it('the three HYPE flows re-read 7 written days (their days), the spec revision (ruling R9)', () => {
+    for (const name of ['hype.fund_fee_buys_daily', 'hype.fund_fee_inflow_daily', 'hype.supply_burn_daily']) {
+      expect(getAdapter(name).revisionDays?.({})).toBe(7);
+      expect(getAdapter(name).revisionDays?.({ days: 10 })).toBe(10);
+    }
+    // Every other adapter keeps the default (no revisionDays): byte-identical for the other assets.
+    expect(adapterNames().filter((n) => getAdapter(n).revisionDays !== undefined)).toEqual(['hype.fund_fee_buys_daily', 'hype.fund_fee_inflow_daily', 'hype.supply_burn_daily']);
+  });
+
+  it('burns from gross readings, priced at the day mean, amount in HYPE', async () => {
+    // 24 HYPE burned a day; d0 starts before the first reading (not whole, not written). d2's mean: 40 then 60 = 50.
+    const stored = [gross(at(0, M45), 1000), gross(at(1, M45), 976), gross(at(2, M45), 952), row('hype_supply_gross', at(1, 2 * HOUR), 5, 'spotMetaAndAssetCtxs @999: total 5')];
+    const price = (h: number) => (h < at(2) ? 30 : h < at(2, 12 * HOUR) ? 40 : 60);
+    const w = world({ live: 928, stored, price });
+    const v = await run(w);
+    expect(v.points).toEqual([
+      { day: dayOf(1), value: 24 * 30, amount: 24 },
+      { day: dayOf(2), value: 24 * 50, amount: 24 },
+    ]);
+    expect(v.token).toEqual({ tokenRef: REF, symbol: 'HYPE', decimals: null, coingeckoId: null });
+    expect(v.warnings ?? []).toEqual([]);
+    expect(w.priced).toEqual([[REF, at(0), at(3)]]);
+    expect(w.http.calls).toEqual([CALL({ type: 'spotMetaAndAssetCtxs' })]);
+    // d0 starts before the first gross reading, so total_supply is read (it has no row here).
+    expect(w.seen).toEqual(['hype_supply_gross', 'total_supply']);
+    expect(v.detail).toMatch(/spotMetaAndAssetCtxs @107 totalSupply: 2 days from 3 readings of hype_supply_gross and the live 928/);
+  });
+
+  it('signed: a rise is a negative day', async () => {
+    // d1: supply +12 (a mint) -> -12 burned, written as measured and warned; d2: 24 burned.
+    const stored = [gross(at(0), 1000), gross(at(1), 976), gross(at(2), 988)];
+    const v = await run(world({ live: 964, stored, nowIso: iso(at(3)) }));
+    expect(v.points).toEqual([
+      { day: dayOf(0), value: 24 * 50, amount: 24 },
+      { day: dayOf(1), value: -12 * 50, amount: -12 },
+      { day: dayOf(2), value: 24 * 50, amount: 24 },
+    ]);
+    expect(v.warnings).toEqual([{ dedupeKey: `hype:supply_rise:${dayOf(1)}`, detail: { day: dayOf(1), burned_hype: -12 } }]);
+  });
+
+  it('history readings fill days before the first gross reading', async () => {
+    // Prod's total_supply detail records the gross total; the row's value (less the fund and dead) is never used.
+    const T0 = 998658081.7764028;
+    const history = [
+      hist(at(0, M45), T0),
+      hist(at(1, M45), T0 - 24),
+      hist(at(2, 12 * HOUR), 1), // after the first gross reading: not used
+      row('total_supply', at(1, 12 * HOUR), 5, 'tokenDetails @107: something else'), // another shape: not used
+    ];
+    const stored = [gross(at(2, M45), T0 - 48)];
+    const w = world({ live: T0 - 72, stored, history });
+    const v = await run(w);
+    expect(v.points.map((p) => p.day)).toEqual([dayOf(1), dayOf(2)]);
+    for (const p of v.points) {
+      expect(p.amount).toBeCloseTo(24, 6);
+      expect(p.value).toBeCloseTo(24 * 50, 4);
+    }
+    expect(w.seen).toEqual(['hype_supply_gross', 'total_supply']);
+    expect(v.detail).toMatch(/2 reading\(s\) of total_supply's recorded total before the first hype_supply_gross reading/);
+    // Without a history_metric no day has a reading at its start: nothing is written (never a guess).
+    const bare = await run(world({ live: T0 - 72, stored, history }), { supply_metric: 'hype_supply_gross', days: 3 });
+    expect(bare.points).toEqual([]);
+  });
+
+  it('a 28-day gap spreads evenly', async () => {
+    // One reading at d0 00:45Z, the next (live) at d28 00:45Z: 280 HYPE over 28 days, 10 a day on each whole day.
+    const w = world({ live: 720, stored: [gross(at(-1, M45), 1010), gross(at(0, M45), 1000)], nowIso: iso(at(28, M45)), days: 28 });
+    const v = await run(w);
+    expect(v.points).toHaveLength(28);
+    expect(v.points[0].day).toBe(dayOf(0));
+    for (const p of v.points) expect(p.amount).toBeCloseTo(10, 9);
+    expect(v.points.reduce((s, p) => s + p.amount!, 0)).toBeCloseTo(280, 6);
+    expect(v.detail).toContain(`${dayOf(0)} -> ${dayOf(28)} spread evenly over 28 days`);
+  });
+
+  it('an unpriced day is not written and is named in the detail; the window is the run backfill days when set', async () => {
+    const stored = [gross(at(0), 1000), gross(at(1), 976), gross(at(2), 952)];
+    const w = world({ live: 928, stored, price: (h) => (h === at(1, 5 * HOUR) ? null : 50) });
+    const v = await run(w);
+    // A gross reading at the window's start: total_supply is not read.
+    expect(w.seen).toEqual(['hype_supply_gross']);
+    expect(v.points.map((p) => p.day)).toEqual([dayOf(0), dayOf(2)]);
+    expect(v.detail).toContain(`no price (fewer than 24 hours of ${REF}) for ${dayOf(1)}`);
+    const back = await run(world({ live: 928, stored, backfillDays: 2 }));
+    expect(back.points.map((p) => p.day)).toEqual([dayOf(1), dayOf(2)]);
+  });
+
+  it('refuses without supply_metric, stored observations or hourly prices', async () => {
+    const w = world({ live: 1 });
+    await expect(run(w, { days: 3 })).rejects.toThrow(/supply_metric/);
+    await expect(getAdapter('hype.supply_burn_daily').run({ ...w.ctx, observations: undefined }, w.params)).rejects.toThrow(/stored observations/);
+    await expect(getAdapter('hype.supply_burn_daily').run({ ...w.ctx, chainHourPrices: undefined }, w.params)).rejects.toThrow(/chain prices/);
+  });
+
+  it('validates its params', () => {
+    const v = getAdapter('hype.supply_burn_daily').validateParams!;
+    expect(v({ supply_metric: 'hype_supply_gross' })).toEqual([]);
+    expect(v({ supply_metric: 'hype_supply_gross', history_metric: 'total_supply', days: 7, token: TOKEN_ID, url: 'https://other.test/info' })).toEqual([]);
+    expect(v({})).toEqual(['supply_metric is required (the stored hype_supply_gross level)']);
+    expect(v({ supply_metric: 'hype_supply_gross', pair: '@107' })).toEqual(['unknown param "pair"']);
+    expect(v({ supply_metric: '' })).not.toEqual([]);
+    expect(v({ supply_metric: 'hype_supply_gross', history_metric: 3 })).not.toEqual([]);
+    expect(v({ supply_metric: 'hype_supply_gross', days: 0 })).not.toEqual([]);
+    expect(v({ supply_metric: 'hype_supply_gross', url: 'http://x' })).not.toEqual([]);
+  });
+});

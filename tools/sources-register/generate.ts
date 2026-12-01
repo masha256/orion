@@ -102,6 +102,7 @@ export const ADAPTER_ENDPOINTS: Record<string, (params: AdapterParams, asset: As
   'hype.gross_supply': (p, a) => [http(str(p, 'url', a.external_ids.hyperliquid_info ?? HYPERLIQUID_INFO))],
   'hype.fund_fee_buys_daily': (p, a) => [http(str(p, 'url', a.external_ids.hyperliquid_info ?? HYPERLIQUID_INFO))],
   'hype.fund_fee_inflow_daily': (p, a) => [http(str(p, 'url', a.external_ids.hyperliquid_info ?? HYPERLIQUID_INFO))],
+  'hype.supply_burn_daily': (p, a) => [http(str(p, 'url', a.external_ids.hyperliquid_info ?? HYPERLIQUID_INFO))],
   'lit.treasury_buys_daily': (p) => [http(str(p, 'api', LIGHTER_API))],
   'lit.exchange_fees_daily': (p) => [http(str(p, 'api', LIGHTER_API))],
   'lit.app_fee_share': (p) => [http(str(p, 'url', LIGHTER_APP))],

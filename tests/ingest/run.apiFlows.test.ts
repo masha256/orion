@@ -345,3 +345,61 @@ describe('fetchAsset: an adapter series on the pool_scan rung (Phase 3 R4)', () 
     }
   });
 });
+
+/**
+ * Ruling R9 (RET-252): an adapter may set its flow's revision days (`revisionDays(params)`); the HYPE flows re-read 7
+ * written days (spec §4.1). An adapter without it keeps REVISION_DAYS, so every other asset is unchanged.
+ */
+describe('fetchAsset: an adapter series sets its own revision days (ruling R9)', () => {
+  const WITH = 'test.revision_7_daily';
+  const WITHOUT = 'test.revision_default_daily';
+  const state: { points: DailyPoint[] } = { points: [] };
+  beforeAll(() => {
+    for (const name of [WITH, WITHOUT]) {
+      (ADAPTER_SOURCE_TYPES as Record<string, SourceType>)[name] = 'first_party_api';
+      registerAdapter({
+        name,
+        needsRpc: false,
+        ...(name === WITH ? { revisionDays: (p: Record<string, unknown>) => (typeof p.days === 'number' ? p.days : 7) } : {}),
+        run: async () => ({ kind: 'daily_series', points: state.points, detail: `revision test ${name}` }),
+      });
+    }
+  });
+  afterAll(() => {
+    for (const name of [WITH, WITHOUT]) delete (ADAPTER_SOURCE_TYPES as Record<string, SourceType>)[name];
+  });
+  const yamlFor = (name: string) => {
+    const yaml = FIXTURE.replace('source: { type: defillama, slug: hyperliquid, data_type: dailyHoldersRevenue }', `source: { type: adapter, name: ${name}, params: {} }`);
+    if (!yaml.includes(name)) throw new Error('the fixture no longer has the line this test edits');
+    return yaml;
+  };
+  const adapterWorld = (name: string, points: Record<string, number>, db: Db = testDb()): Harness => {
+    state.points = Object.entries(points).map(([day, value]) => ({ day, value }));
+    return harness(db, { loaded: parseAssetYaml(yamlFor(name)) });
+  };
+  // 2026-09-08 .. 09-18 (NOW 2026-09-19T12:00Z): the cursor lands on 09-18.
+  const BASE = Object.fromEntries(Array.from({ length: 11 }, (_, i) => [`2026-09-${String(8 + i).padStart(2, '0')}`, 100 + i]));
+
+  it('an adapter with revisionDays 7 re-reads and supersedes a value changed 6 days back on a routine run', async () => {
+    const h = adapterWorld(WITH, BASE);
+    await fetch(h);
+    expect((await getCursor(h.db, 'hype', `adapter:${WITH}>${METRIC}`))!.lastDay).toBe('2026-09-18');
+    const r = await fetch(adapterWorld(WITH, { ...BASE, '2026-09-12': 5000, '2026-09-11': 6000 }, h.db));
+    // 09-12 is the 7th written day back (09-12..09-18): superseded; 09-11 is outside the window: unchanged.
+    expect(r.written.map((w) => [w.observedAt.slice(0, 10), w.value])).toEqual([['2026-09-13', 5000]]);
+    expect(r.sources.find((s) => s.sourceId === `adapter:${WITH}`)!.notes.join('\n')).toMatch(/revised by the source, superseded: 2026-09-12/);
+    expect((await byDay(h))['2026-09-12']).toBe(BASE['2026-09-11']);
+  });
+
+  it(`an adapter without it keeps the ${REVISION_DAYS}-day behaviour`, async () => {
+    expect(REVISION_DAYS).toBe(3);
+    const h = adapterWorld(WITHOUT, BASE);
+    await fetch(h);
+    const old = await fetch(adapterWorld(WITHOUT, { ...BASE, '2026-09-12': 5000 }, h.db));
+    expect(old.written).toEqual([]);
+    expect((await byDay(h))['2026-09-13']).toBe(BASE['2026-09-12']);
+    // A change inside the last 3 written days is still taken.
+    const recent = await fetch(adapterWorld(WITHOUT, { ...BASE, '2026-09-16': 7000 }, h.db));
+    expect(recent.written.map((w) => [w.observedAt.slice(0, 10), w.value])).toEqual([['2026-09-17', 7000]]);
+  });
+});

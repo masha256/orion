@@ -17,7 +17,7 @@ import { INPUT_ORIGIN_KEY, originOf } from '../provenance/origin.js';
 import { responseDigest, type Json, type Provenance } from '../provenance/types.js';
 import type { SourceType } from '../report/sourceTypes.js';
 import { MS_PER_DAY, OrionError, STD_METRICS } from '../types.js';
-import { adapterNeedsRpc } from './adapters/registry.js';
+import { adapterNeedsRpc, getAdapter } from './adapters/registry.js';
 import { checkRevenueStale, REVENUE_STALE_MOVE_PCT, type IndexPoint } from './alerts.js';
 import { coveredDays, DEFAULT_API_FLOW_BACKFILL_DAYS, DEFILLAMA_REVISION_DAYS, seriesOriginOf, writeApiFlow } from './apiFlow.js';
 import { writePeriodicPayments } from './periodic.js';
@@ -359,7 +359,7 @@ export async function fetchAsset(db: Db, loaded: LoadedAsset, now: Date, deps: F
           const flow = await writeApiFlow({
             db, asset, configHash: loaded.hash, metricKey: r.metricKey, scanKey: `${batch.sourceId}>${r.metricKey}`, points: result.value.points, detail: result.value.detail, now,
             backfillDays: opts.backfillDays ?? (r.source.type === 'defillama' ? r.source.backfill_days : historyDays) ?? DEFAULT_API_FLOW_BACKFILL_DAYS, rescan: opts.backfillDays !== undefined,
-            revisionDays: r.source.type === 'defillama' ? (r.source.revision_days ?? DEFILLAMA_REVISION_DAYS) : undefined,
+            revisionDays: r.source.type === 'defillama' ? (r.source.revision_days ?? DEFILLAMA_REVISION_DAYS) : getAdapter(r.source.name).revisionDays?.(r.source.params),
             adopt: opts.adopt ?? false, dryRun, outcome, validate: (value) => validateReading(def, value),
             ...(result.value.token ? { token: result.value.token } : {}),
           });
