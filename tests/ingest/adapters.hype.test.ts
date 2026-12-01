@@ -615,3 +615,230 @@ describe('hype.fund_fee_buys_daily', () => {
     expect(v({ pair: '@107', url: 'http://x' })).not.toEqual([]);
   });
 });
+
+describe('hype.fund_fee_inflow_daily', () => {
+  const INTEREST = '0x5000000000000000000000000000000000000000';
+  const NAMES: Record<string, string> = { assistance_fund: FUND, system_interest: INTEREST };
+  const DAY = 86_400_000;
+  const HOUR = 3_600_000;
+  const D0 = Date.parse('2026-11-07T00:00:00Z');
+  /** `day` days after d0 (negative: before), plus `ms` into it. */
+  const at = (day: number, ms = 0) => D0 + day * DAY + ms;
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const dayOf = (day: number) => iso(at(day)).slice(0, 10);
+  const M45 = 45 * 60_000;
+  type F = { coin: string; side: string; px: string; sz: string; time: number; hash: string };
+  const fill = (time: number, px: number, sz: number): F => ({ coin: '@107', side: 'B', px: String(px), sz: String(sz), time, hash: `0x${time}` });
+  /** A stored af_hype_balance row, as hype.spot_balance writes it (a level stamped at read time). */
+  const reading = (ms: number, value: number, id = ms): Observation => ({
+    id, assetId: 'hype', metricKey: 'af_hype_balance', observedAt: iso(ms), periodDays: null, value,
+    source: 'api', sourceDetail: `hyperliquid spotClearinghouseState ${FUND} HYPE`, status: 'confirmed', citationUrl: null, quotedText: null, fetchedAt: iso(ms), supersededBy: null,
+  });
+  /** A stored daily af_buys_direct row covering `day` (stamped at the day's end). */
+  const historyRow = (day: number, value: number): Observation => ({
+    id: 5000 + day, assetId: 'hype', metricKey: 'flow_usd.af_buys_direct', observedAt: iso(at(day + 1)), periodDays: 1, value,
+    source: 'api', sourceDetail: 'x', status: 'confirmed', citationUrl: null, quotedText: null, fetchedAt: iso(at(day + 1)), supersededBy: null,
+  });
+  /** Hourly prices: `price` every hour, except the hours in `missing`. */
+  function world(o: { fills: F[]; readings: Observation[]; live: number; nowIso: string; days: number; history?: Observation[]; missing?: number[]; price?: number }) {
+    const route = (_u: string, body?: unknown) => {
+      const b = body as { type: string; user: string; startTime: number; endTime: number };
+      if (b.type === 'userFillsByTime') return o.fills.filter((f) => f.time >= b.startTime && f.time <= b.endTime).sort((x, y) => x.time - y.time);
+      if (b.type === 'userNonFundingLedgerUpdates') return [];
+      if (b.type === 'spotClearinghouseState') return { balances: [{ coin: 'USDC', total: '5' }, { coin: 'HYPE', total: String(o.live) }] };
+      throw new Error(`no fixture for ${b.type}`);
+    };
+    const http = fakeHttp({ [INFO]: route });
+    const asset = { ...ingestAsset().config, contracts: NAMES, external_ids: { hyperliquid_info: INFO } };
+    const seen: string[] = [];
+    const priced: [string, number, number][] = [];
+    const ctx = sourceCtx({
+      nowIso: o.nowIso, http, asset, contract: (n) => NAMES[n] ?? (() => { throw new Error(`no contract ${n}`); })(),
+      observations: async (m: string) => {
+        seen.push(m);
+        return m === 'af_hype_balance' ? o.readings : (o.history ?? []);
+      },
+      chainHourPrices: async (ref: string, fromMs: number, toMs: number) => {
+        priced.push([ref, fromMs, toMs]);
+        const out = new Map<number, number>();
+        for (let h = fromMs; h < toMs; h += HOUR) if (!(o.missing ?? []).includes(h)) out.set(h, o.price ?? 50);
+        return out;
+      },
+    });
+    return { ctx, http, seen, priced, params: { pair: '@107', days: o.days, balance_metric: 'af_hype_balance' } as Record<string, unknown> };
+  }
+  const run = async (w: ReturnType<typeof world>, params: Record<string, unknown> = w.params) => {
+    const v = await getAdapter('hype.fund_fee_inflow_daily').run(w.ctx, params);
+    if (v.kind !== 'daily_series') throw new Error(v.kind);
+    return v;
+  };
+  type Slice = { basis: string; b00_start: number | null; b00_end: number | null; fill_sz: number | null; direct_hype: number | null; price: number | null; fee_buys: number };
+  const sl = (p: { slice?: unknown }) => p.slice as Slice;
+  /** A fill on the read's first day (window start less 3 days), so no day is cap-cut (ruling R3). */
+  const early = (days: number, nowDay: number) => fill(at(nowDay - days - 3, HOUR), 1, 1);
+  const calls = (w: ReturnType<typeof world>) => w.http.calls.map((c) => c.body as { type: string; startTime?: number; endTime?: number; user?: string });
+
+  it('is registered on the first-party rung, needs no chain, its rows are dollars, and it is not computedFrom anything', () => {
+    expect(adapterNames()).toContain('hype.fund_fee_inflow_daily');
+    const a = getAdapter('hype.fund_fee_inflow_daily');
+    expect(a.needsRpc).toBe(false);
+    expect(a.usdNative?.({ pair: '@107', balance_metric: 'af_hype_balance' })).toBe(true);
+    expect(a.computedFrom).toBeUndefined();
+    expect(ADAPTER_SOURCE_TYPES['hype.fund_fee_inflow_daily']).toBe('first_party_api');
+  });
+
+  it('rolls a 00:45Z reading back by the fills since midnight', async () => {
+    // d0 00:45 reads 1000 after 4 + 6 HYPE bought since 00:00Z: 990 at 00:00Z. The live read at d1 00:45 (1100) after 5.
+    const fills = [early(1, 1), fill(at(0, 10 * 60_000), 50, 4), fill(at(0, 30 * 60_000), 50, 6), fill(at(0, 5 * HOUR), 50, 20), fill(at(1, 20 * 60_000), 50, 5)];
+    const w = world({ fills, readings: [reading(at(0, M45), 1000)], live: 1100, nowIso: iso(at(1, M45)), days: 1 });
+    const v = await run(w);
+    expect(v.points.map((p) => p.day)).toEqual([dayOf(0)]);
+    expect(sl(v.points[0])).toMatchObject({ basis: 'measured', b00_start: 990, b00_end: 1095, fill_sz: 30 });
+    // direct = (1095 - 990) - 30 = 75.
+    expect(sl(v.points[0]).direct_hype).toBeCloseTo(75, 9);
+  });
+
+  it("one day: fee buys plus direct HYPE at the day's mean price", async () => {
+    const fills = [early(1, 1), fill(at(0, HOUR), 50, 80)];
+    const w = world({ fills, readings: [reading(at(0, M45), 900)], live: 990, nowIso: iso(at(1, M45)), days: 1 });
+    const v = await run(w);
+    expect(v.token).toMatchObject({ tokenRef: 'usd' });
+    expect(v.points).toHaveLength(1);
+    expect(v.points[0].day).toBe(dayOf(0));
+    expect(v.points[0].value).toBeCloseTo(4500, 9);
+    expect(sl(v.points[0])).toEqual({ basis: 'measured', b00_start: 900, b00_end: 990, fill_sz: 80, direct_hype: 10, price: 50, fee_buys: 4000 });
+    expect(v.warnings ?? []).toEqual([]);
+    // Priced from HYPE's own hourly rows over the window; the balance from the fund's clearinghouse state; the stored readings by metric.
+    expect(w.priced).toEqual([['hyperliquid:spot/@107', at(0), at(1)]]);
+    expect(calls(w).filter((c) => c.type === 'spotClearinghouseState')).toEqual([{ type: 'spotClearinghouseState', user: FUND }]);
+    expect(w.seen).toEqual(['af_hype_balance']);
+    expect(v.detail).toMatch(/hyperliquid spotClearinghouseState 0xfefe\S+ HYPE/);
+  });
+
+  it('a missed night spreads direct HYPE by fill USD', async () => {
+    // B00 900 at d0, 1200 at d3; fills 80/100/60 HYPE for 4000/5000/3000 USD: direct 300 - 240 = 60, spread 20/25/15.
+    const fills = [early(3, 3), fill(at(0, HOUR), 50, 80), fill(at(1, HOUR), 50, 100), fill(at(2, HOUR), 50, 60)];
+    const w = world({ fills, readings: [reading(at(0, M45), 900)], live: 1200, nowIso: iso(at(3, M45)), days: 3 });
+    const v = await run(w);
+    expect(v.points.map((p) => [p.day, sl(p).basis, sl(p).direct_hype])).toEqual([
+      [dayOf(0), 'spread', 20],
+      [dayOf(1), 'spread', 25],
+      [dayOf(2), 'spread', 15],
+    ]);
+    expect(v.points.map((p) => p.value)).toEqual([5000, 6250, 3750]);
+    // Every spread day names the pair it came from.
+    for (const p of v.points) expect(sl(p)).toMatchObject({ b00_start: 900, b00_end: 1200 });
+    expect(v.warnings).toHaveLength(1);
+    expect(v.warnings![0].dedupeKey).toBe(`hype:balance_gap:${dayOf(0)}`);
+    expect(v.warnings![0].detail).toMatchObject({ from: dayOf(0), to: dayOf(3) });
+  });
+
+  it('a missed night with no fills spreads evenly', async () => {
+    const fills = [early(2, 2)];
+    const w = world({ fills, readings: [reading(at(0, M45), 900)], live: 1000, nowIso: iso(at(2, M45)), days: 2 });
+    const v = await run(w);
+    expect(v.points.map((p) => [sl(p).basis, sl(p).direct_hype, p.value])).toEqual([['spread', 50, 2500], ['spread', 50, 2500]]);
+  });
+
+  it('days before the first reading are fills_only (Review Focus 1)', async () => {
+    // Window d0-d4 (run d5); stored readings on d3 and d4, the live read on d5.
+    const fills = [early(5, 5), ...[0, 1, 2, 3, 4].map((d) => fill(at(d, HOUR), 50, 10 * (d + 1)))];
+    const w = world({ fills, readings: [reading(at(3, M45), 1000), reading(at(4, M45), 1045)], live: 1100, nowIso: iso(at(5, M45)), days: 5 });
+    const v = await run(w);
+    expect(v.points.map((p) => [p.day, sl(p).basis, p.value])).toEqual([
+      [dayOf(0), 'fills_only', 500],
+      [dayOf(1), 'fills_only', 1000],
+      [dayOf(2), 'fills_only', 1500],
+      // d3: (1045 - 1000) - 40 = 5 HYPE direct; d4: (1100 - 1045) - 50 = 5.
+      [dayOf(3), 'measured', 2000 + 250],
+      [dayOf(4), 'measured', 2500 + 250],
+    ]);
+    expect(sl(v.points[0])).toEqual({ basis: 'fills_only', b00_start: null, b00_end: null, fill_sz: 10, direct_hype: null, price: null, fee_buys: 500 });
+    // The release night: no stored reading yet, only the live read today: every closed day is fills_only (never 0, never skipped).
+    const first = await run(world({ fills, readings: [], live: 1100, nowIso: iso(at(5, M45)), days: 5 }));
+    expect(first.points.map((p) => [sl(p).basis, p.value])).toEqual([['fills_only', 500], ['fills_only', 1000], ['fills_only', 1500], ['fills_only', 2000], ['fills_only', 2500]]);
+    // d3 is complete only with a d4 reading: run on d4 with the d3 reading stored, the live read is d3's end.
+    const d4 = await run(world({ fills: fills.filter((f) => f.time < at(4, M45)), readings: [reading(at(3, M45), 1000)], live: 1045, nowIso: iso(at(4, M45)), days: 4 }));
+    expect(d4.points.map((p) => [p.day, sl(p).basis])).toEqual([[dayOf(0), 'fills_only'], [dayOf(1), 'fills_only'], [dayOf(2), 'fills_only'], [dayOf(3), 'measured']]);
+  });
+
+  it('a 02:45Z reading and a second reading the same day (Review Focus 4)', async () => {
+    // d0: 30 + 20 HYPE bought before 02:45, 50 after; a manual rerun at 14:00 read 5000 (not used: the earliest is).
+    const fills = [early(1, 1), fill(at(0, HOUR), 50, 30), fill(at(0, 2 * HOUR), 50, 20), fill(at(0, 3 * HOUR), 50, 50), fill(at(1, HOUR), 50, 7)];
+    const readings = [reading(at(0, 14 * HOUR), 5000), reading(at(0, 2 * HOUR + M45), 1000)];
+    const v = await run(world({ fills, readings, live: 1100, nowIso: iso(at(1, 2 * HOUR + M45)), days: 1 }));
+    // B00(d0) = 1000 - 50 = 950; B00(d1) = 1100 - 7 = 1093; direct = 143 - 100 = 43.
+    expect(sl(v.points[0])).toMatchObject({ basis: 'measured', b00_start: 950, b00_end: 1093, fill_sz: 100, direct_hype: 43 });
+    expect(v.points[0].value).toBe(5000 + 43 * 50);
+  });
+
+  it('negative direct inflow is written and warns', async () => {
+    const fills = [early(1, 1), fill(at(0, HOUR), 50, 80)];
+    const v = await run(world({ fills, readings: [reading(at(0, M45), 1000)], live: 1050, nowIso: iso(at(1, M45)), days: 1 }));
+    expect(sl(v.points[0])).toMatchObject({ basis: 'measured', direct_hype: -30 });
+    expect(v.points[0].value).toBe(4000 - 30 * 50);
+    expect(v.warnings).toEqual([{ dedupeKey: `hype:direct_negative:${dayOf(0)}`, detail: expect.objectContaining({ day: dayOf(0), direct_hype: -30 }) }]);
+  });
+
+  it('an unpriced day is skipped and named in the detail', async () => {
+    // d1 lacks its 05:00Z price: no value for d1 (a fills_only day needs no price and is still written).
+    const fills = [early(3, 3), fill(at(0, HOUR), 50, 10), fill(at(1, HOUR), 50, 10), fill(at(2, HOUR), 50, 10)];
+    const w = world({ fills, readings: [reading(at(1, M45), 1000), reading(at(2, M45), 1010)], live: 1020, nowIso: iso(at(3, M45)), days: 3, missing: [at(1, 5 * HOUR)] });
+    const v = await run(w);
+    expect(v.points.map((p) => [p.day, sl(p).basis])).toEqual([[dayOf(0), 'fills_only'], [dayOf(2), 'measured']]);
+    expect(v.detail).toContain(`no price (fewer than 24 hours of hyperliquid:spot/@107) for ${dayOf(1)}`);
+  });
+
+  it('a balance pair over a history day (fill size unknown) is fills_only, with a note (ruling R7)', async () => {
+    // The API's earliest fill is mid-d1 (cap-cut): d0 and d1 come from history (size unknown), d2 from fills.
+    const fills = [fill(at(1, 12 * HOUR), 50, 4), fill(at(2, HOUR), 50, 10)];
+    const history = [historyRow(0, 100), historyRow(1, 60)];
+    const w = world({ fills, readings: [reading(at(0, M45), 1000), reading(at(1, M45), 1010), reading(at(2, M45), 1020)], live: 1040, nowIso: iso(at(3, M45)), days: 3, history });
+    const v = await run(w, { ...w.params, history_metric: 'flow_usd.af_buys_direct' });
+    expect(v.points.map((p) => [p.day, sl(p).basis, p.value])).toEqual([
+      [dayOf(0), 'fills_only', 100],
+      [dayOf(1), 'fills_only', 60],
+      // d2: (1040 - 1020) - 10 = 10 HYPE direct.
+      [dayOf(2), 'measured', 500 + 500],
+    ]);
+    expect(sl(v.points[0]).fill_sz).toBeNull();
+    expect(v.detail).toMatch(/fills_only.*fill size.*unknown/);
+  });
+
+  it('a pair crossing the window start reads the left reading\'s fills from its day, and no earlier reading (ruling R6)', async () => {
+    // Window d3-d4 (run d5, days 2): the fee buys read from d0. Stored readings on d-3 (unused), d-2 (the left bracket) and none after.
+    const fills = [-3, -2, -1, 0, 1, 2, 3, 4].map((d) => fill(at(d, HOUR), 50, 10));
+    const readings = [reading(at(-3, M45), 1), reading(at(-2, M45), 1000)];
+    const w = world({ fills, readings, live: 1140, nowIso: iso(at(5, M45)), days: 2 });
+    const v = await run(w);
+    // B00 1000 -> 1140 over d-2..d4 (7 days, 70 HYPE bought): 70 direct, 10 a day (equal fill USD).
+    expect(v.points.map((p) => [p.day, sl(p).basis, sl(p).direct_hype, p.value])).toEqual([
+      [dayOf(3), 'spread', 10, 1000],
+      [dayOf(4), 'spread', 10, 1000],
+    ]);
+    const fillReads = calls(w).filter((c) => c.type === 'userFillsByTime').map((c) => [c.startTime, c.endTime]);
+    expect(fillReads).toEqual([[at(0), at(5, M45) - 1], [at(-2), at(0) - 1]]);
+    expect(v.warnings!.map((x) => x.dedupeKey)).toEqual([`hype:balance_gap:${dayOf(-2)}`]);
+  });
+
+  it('refuses without balance_metric, stored observations or hourly prices', async () => {
+    const w = world({ fills: [early(1, 1)], readings: [], live: 1, nowIso: iso(at(1, M45)), days: 1 });
+    await expect(run(w, { pair: '@107', days: 1 })).rejects.toThrow(/balance_metric/);
+    const bare = { ...w.ctx, observations: undefined };
+    await expect(getAdapter('hype.fund_fee_inflow_daily').run(bare, w.params)).rejects.toThrow(/stored observations/);
+    const noPrices = { ...w.ctx, chainHourPrices: undefined };
+    await expect(getAdapter('hype.fund_fee_inflow_daily').run(noPrices, w.params)).rejects.toThrow(/chain prices/);
+  });
+
+  it('validates its params', () => {
+    const v = getAdapter('hype.fund_fee_inflow_daily').validateParams!;
+    expect(v({ pair: '@107', balance_metric: 'af_hype_balance' })).toEqual([]);
+    expect(v({ fund: 'assistance_fund', interest: 'system_interest', pair: '@107', days: 7, history_metric: 'flow_usd.af_buys_direct', balance_metric: 'af_hype_balance', url: 'https://other.test/info' })).toEqual([]);
+    expect(v({ pair: '@107' })).toEqual(['balance_metric is required (the stored af_hype_balance level)']);
+    expect(v({ balance_metric: 'af_hype_balance' })).toEqual(['pair is required (the spot pair the fund buys on, e.g. "@107")']);
+    expect(v({ pair: '@107', balance_metric: 'af_hype_balance', side: 'B' })).toEqual(['unknown param "side"']);
+    expect(v({ pair: '@107', balance_metric: '' })).not.toEqual([]);
+    expect(v({ pair: '@107', balance_metric: 'af_hype_balance', days: 0 })).not.toEqual([]);
+    expect(v({ pair: '@107', balance_metric: 'af_hype_balance', url: 'http://x' })).not.toEqual([]);
+  });
+});

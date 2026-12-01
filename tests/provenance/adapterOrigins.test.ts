@@ -77,6 +77,7 @@ function seriesStamps(stamps: ReadonlyMap<string, Written>): Record<string, Stam
 const SERIES_API: Record<string, Stamp> = {
   'hype.fund_buys_daily': 'api',
   'hype.fund_fee_buys_daily': 'api',
+  'hype.fund_fee_inflow_daily': 'api',
   'lit.exchange_fees_daily': 'api',
   'lit.treasury_buys_daily': 'api',
   'solana.supply_burn_daily': 'api',
@@ -218,6 +219,25 @@ const SAMPLES: Record<string, () => Promise<SourceValue>> = {
       return b.type === 'userFillsByTime' ? fills.filter((x) => x.time >= b.startTime && x.time <= b.endTime) : [];
     });
     return getAdapter('hype.fund_fee_buys_daily').run(ctx, { pair: '@107', days: 3 });
+  },
+  'hype.fund_fee_inflow_daily': async () => {
+    const today = Date.parse('2026-09-19T00:00:00Z');
+    const fills = [{ time: today - 4 * DAY + 1000, coin: '@107', side: 'B', px: '40', sz: '2', hash: '0x1' }, { time: today - DAY + 1000, coin: '@107', side: 'B', px: '40', sz: '2', hash: '0x2' }];
+    const ctx = hypeCtx('2026-09-19T00:45:00.000Z', (_u, body) => {
+      const b = body as { type: string; startTime: number; endTime: number };
+      if (b.type === 'spotClearinghouseState') return { balances: [{ coin: 'HYPE', total: '103' }] };
+      return b.type === 'userFillsByTime' ? fills.filter((x) => x.time >= b.startTime && x.time <= b.endTime) : [];
+    });
+    const stored: Observation = {
+      id: 1, assetId: 'hype', metricKey: 'af_hype_balance', observedAt: '2026-09-18T00:00:00.000Z', periodDays: null, value: 100, source: 'api',
+      sourceDetail: `hyperliquid spotClearinghouseState ${HL_FUND} HYPE`, status: 'confirmed', citationUrl: null, quotedText: null, fetchedAt: '2026-09-18T00:00:00.000Z', supersededBy: null,
+    };
+    const chainHourPrices = async (_ref: string, fromMs: number, toMs: number) => {
+      const out = new Map<number, number>();
+      for (let h = fromMs; h < toMs; h += 3_600_000) out.set(h, 40);
+      return out;
+    };
+    return getAdapter('hype.fund_fee_inflow_daily').run({ ...ctx, observations: async () => [stored], chainHourPrices }, { pair: '@107', days: 1, balance_metric: 'af_hype_balance' });
   },
   'hype.reserve_yield_payments': async () => {
     const send = (iso: string, amount: string) => ({ time: Date.parse(iso), hash: `0x${Date.parse(iso)}`, delta: { type: 'send', token: 'USDC', user: HL_INTEREST, destination: HL_FUND, amount } });

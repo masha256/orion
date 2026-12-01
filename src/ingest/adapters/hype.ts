@@ -1,9 +1,10 @@
 import { USD_TOKEN } from '../../db/prices.js';
 import type { Json } from '../../provenance/types.js';
-import type { DailyPoint, PeriodicPayment, SourceContext, SourceValue } from '../types.js';
+import type { AdapterWarning, DailyPoint, PeriodicPayment, SourceContext, SourceValue } from '../types.js';
 import { toFiniteNumber } from '../units.js';
 import { number, text } from './chain.js';
 import type { AdapterDef } from './registry.js';
+import { dailyMeanChainPrice } from './solana.js';
 
 /**
  * Hyperliquid's info API (POST, one JSON request type per read), for HYPE. The Assistance Fund lives on HyperCore, which
@@ -513,14 +514,15 @@ const RESERVE_LOOKBACK_DAYS = 3;
  * `history_metric` (a daily flow row is stamped at its day's end: it covers the UTC day before its observedAt), gross of
  * reserve, and are netted the same way; such a day with no history row is absent. When the read starts before the
  * earliest fill's day, that day is partial (the cap cut into it) and is treated like the days before it (ruling R3). A day from the earliest fill on with no
- * fill is a real 0 (the fund buys every day).
+ * fill is a real 0 (the fund buys every day). `fillsFromMs`: the first day start from which the fills cover whole days (the
+ * read's start, or the day after the cap-cut day); a day before it has no known HYPE size.
  */
 export async function feeBuysByDay(
   ctx: SourceContext,
   params: Record<string, unknown>,
   windowStartMs: number,
   todayStartMs: number,
-): Promise<{ days: Map<string, FeeBuysDay>; fills: Fill[]; payments: ReservePayment[]; unspent: { ms: number; usd: number; left: number }[]; earliestFillMs: number; notes: string[] }> {
+): Promise<{ days: Map<string, FeeBuysDay>; fills: Fill[]; payments: ReservePayment[]; unspent: { ms: number; usd: number; left: number }[]; earliestFillMs: number; fillsFromMs: number; notes: string[] }> {
   const pair = text(params, 'pair', '');
   if (pair === '') throw new Error('params.pair (the spot pair the fund buys on, e.g. "@107") is required');
   const nowMs = Date.parse(ctx.nowIso);
@@ -588,7 +590,7 @@ export async function feeBuysByDay(
   }
   if (historyDays.length > 0) notes.push(`${historyDays.length} day(s) before the earliest fill (${new Date(earliestFillMs).toISOString()}) from ${historyMetric}: ${historyDays[0]} to ${historyDays[historyDays.length - 1]}`);
   for (const u of netting.unspent) notes.push(`${u.left} USD of the reserve payment of ${new Date(u.ms).toISOString()} (${u.usd} USD) is not spent yet`);
-  return { days, fills, payments, unspent: netting.unspent, earliestFillMs, notes };
+  return { days, fills, payments, unspent: netting.unspent, earliestFillMs, fillsFromMs, notes };
 }
 
 const isHttpsUrl = (x: unknown): boolean => typeof x === 'string' && /^https:\/\/\S+$/.test(x);
@@ -688,4 +690,204 @@ const fundFeeBuysDaily: AdapterDef = {
   },
 };
 
-export const hypeAdapters: AdapterDef[] = [totalSupplyLessHeld, circulatingSupply, stakedSupply, emissionRateAnnual, fundBuysDaily, reserveYieldPayments, spotBalance, grossSupply, fundFeeBuysDaily];
+
+/** One balance reading of the fund: its read time, the balance then, and (once rolled back) the balance at its day's 00:00Z. */
+interface BalanceReading {
+  ms: number;
+  balance: number;
+  day: string;
+  dayStartMs: number;
+  /** The balance at 00:00Z of its day; null when that day's fills are not known (a history day, before the API's memory). */
+  b00: number | null;
+}
+
+/** HYPE bought (size) and its USD (px x sz, gross of reserve) on each UTC day, from fills. */
+function fillsPerDay(fills: Fill[]): Map<string, { sz: number; usd: number }> {
+  const out = new Map<string, { sz: number; usd: number }>();
+  for (const f of fills) {
+    const day = utcDayOf(f.ms);
+    const d = out.get(day) ?? { sz: 0, usd: 0 };
+    d.sz += f.sz;
+    d.usd += f.px * f.sz;
+    out.set(day, d);
+  }
+  return out;
+}
+
+const BALANCE_COIN = 'HYPE';
+
+/**
+ * Phase 3 R5 (RET-251, spec §4.2, §4.4): the fund's fee inflow per closed UTC day = its fee buys (`feeBuysByDay`) plus
+ * the HYPE that reached it without a fill, at the day's mean hourly price of `hyperliquid:spot/<pair>`.
+ *
+ * - Readings: the stored `balance_metric` levels (`hype.spot_balance` of the fund, stamped at read time) plus one live
+ *   read now; per UTC day the earliest. Used: those on window days, plus the last one before the window (the left
+ *   bracket of a pair crossing the window start) when no reading falls on the window's first day (ruling R6).
+ * - Each is rolled back to 00:00Z of its day: `B00 = B(t) - sz of the fund's @pair buy fills in [00:00Z, t)`. A left
+ *   bracket older than the fee buys' read gets its own `fundFills` read, from its day's 00:00Z to where that read starts.
+ * - Consecutive readings on days a < b: `direct = (B00(b) - B00(a)) - sz of the fills on days a..b-1`; one day is
+ *   `measured`; a longer pair is `spread` over its days by each day's fill USD (evenly when all are 0) and warns
+ *   `hype:balance_gap:<a>`. A pair over any day whose fill size is unknown (a history day) is `fills_only` (ruling R7).
+ * - `value = fee buys + direct x mean price`; a day without its 24 hourly prices is not written (named in the detail).
+ *   Days before the first reading are `fills_only` (value = fee buys); a day on or after the last reading's day is not
+ *   complete and not written. A negative direct inflow is written as measured and warns `hype:direct_negative:<d>`.
+ */
+const fundFeeInflowDaily: AdapterDef = {
+  name: 'hype.fund_fee_inflow_daily',
+  needsRpc: false,
+  // Fee buys in dollars plus HYPE priced at the day's mean: dollars.
+  usdNative: () => true,
+  paramsDoc:
+    'balance_metric: the stored level of the fund\'s HYPE balance (hype.spot_balance, e.g. af_hype_balance), pair: the spot pair the fund buys on (e.g. "@107"), fund?: contract name (default assistance_fund), interest?: contract name of the reserve-yield payer (default system_interest), days?: closed UTC days written (default 7; a backfill run writes its own), history_metric?: the stored daily USD series for days before the earliest fill the API serves, url?: the info API. hype.fund_fee_buys_daily\'s fee buys plus the HYPE that reached the fund without a fill: the balance readings rolled back to 00:00Z by the fills since, less the fills between them, at the day\'s mean hourly price of hyperliquid:spot/<pair>.',
+  validateParams(p) {
+    const out = unknownParams(p, ['pair', 'fund', 'interest', 'days', 'history_metric', 'balance_metric', 'url']);
+    if (p.balance_metric === undefined) out.push('balance_metric is required (the stored af_hype_balance level)');
+    else if (!(typeof p.balance_metric === 'string' && p.balance_metric !== '')) out.push('balance_metric must be a metric key');
+    if (p.pair === undefined) out.push('pair is required (the spot pair the fund buys on, e.g. "@107")');
+    else if (!(typeof p.pair === 'string' && p.pair !== '')) out.push('pair must be a non-empty string');
+    for (const k of ['fund', 'interest'] as const) if (p[k] !== undefined && !isName(p[k])) out.push(`${k} must be a contract name`);
+    if (p.days !== undefined && !(typeof p.days === 'number' && Number.isInteger(p.days) && p.days >= 1)) out.push('days must be a positive integer');
+    if (p.history_metric !== undefined && !(typeof p.history_metric === 'string' && p.history_metric !== '')) out.push('history_metric must be a metric key');
+    if (p.url !== undefined && !isHttpsUrl(p.url)) out.push('url must be an https URL');
+    return out;
+  },
+  async run(ctx, params) {
+    const balanceMetric = text(params, 'balance_metric', '');
+    if (balanceMetric === '') throw new Error('params.balance_metric (the stored level hype.spot_balance writes, e.g. af_hype_balance) is required');
+    const pair = text(params, 'pair', '');
+    if (pair === '') throw new Error('params.pair (the spot pair the fund buys on, e.g. "@107") is required');
+    if (!ctx.observations) throw new Error('this adapter reads the stored balance readings (stored observations); the run gave it none');
+    if (!ctx.chainHourPrices) throw new Error('this adapter prices from the stored chain prices; the run gave it none');
+    const fundName = text(params, 'fund', 'assistance_fund');
+    const fund = ctx.contract(fundName);
+    const days = ctx.backfillDays ?? number(params, 'days', 7);
+    const nowMs = Date.parse(ctx.nowIso);
+    const todayStart = Math.floor(nowMs / DAY_MS) * DAY_MS;
+    const windowStart = todayStart - days * DAY_MS;
+    const readFromMs = windowStart - RESERVE_LOOKBACK_DAYS * DAY_MS;
+    const ref = `hyperliquid:spot/${pair}`;
+    const notes: string[] = [];
+
+    const buys = await feeBuysByDay(ctx, params, windowStart, todayStart);
+    const live = await balanceAt(ctx, params, fundName, fund, BALANCE_COIN);
+
+    // Readings: the stored levels of this fund's balance plus the live one; per UTC day the earliest.
+    const stored = (await ctx.observations(balanceMetric)).filter(
+      (o) => o.periodDays === null && (o.sourceDetail ?? '').toLowerCase().includes(fund.toLowerCase()) && Date.parse(o.observedAt) <= nowMs,
+    );
+    const earliest = new Map<string, { ms: number; balance: number }>();
+    for (const r of [...stored.map((o) => ({ ms: Date.parse(o.observedAt), balance: o.value })), { ms: nowMs, balance: live }]) {
+      const day = utcDayOf(r.ms);
+      const had = earliest.get(day);
+      if (had === undefined || r.ms < had.ms) earliest.set(day, r);
+    }
+    const all = [...earliest.values()].sort((a, b) => a.ms - b.ms);
+    // Ruling R6: the readings on window days, plus the last one before the window when none falls on its first day.
+    const inWindow = all.filter((r) => r.ms >= windowStart);
+    const before = all.filter((r) => r.ms < windowStart);
+    const left = inWindow[0].ms >= windowStart + DAY_MS && before.length > 0 ? before[before.length - 1] : null;
+    const used = [...(left ? [left] : []), ...inWindow];
+
+    // The fills that cover whole days: the fee buys' read (from its first whole day), and for a left bracket older than
+    // that read, the fills from the bracket's day up to where that read starts.
+    let fills = buys.fills;
+    let coverFromMs = buys.fillsFromMs;
+    if (left !== null && left.ms < readFromMs) {
+      const leftDayStart = Math.floor(left.ms / DAY_MS) * DAY_MS;
+      if (buys.fillsFromMs > readFromMs) {
+        notes.push(`the reading of ${new Date(left.ms).toISOString()} is not rolled back: the API's fills do not reach back to ${utcDayOf(readFromMs)}`);
+      } else {
+        const older = await fundFills(ctx, params, leftDayStart, readFromMs);
+        // The fund buys every day: fills that do not start on the bracket's day mean the API no longer serves it.
+        if (older.length > 0 && utcDayOf(older[0].ms) === utcDayOf(leftDayStart)) {
+          fills = [...older, ...buys.fills];
+          coverFromMs = leftDayStart;
+        } else {
+          notes.push(`the reading of ${new Date(left.ms).toISOString()} is not rolled back: no fills served from ${utcDayOf(leftDayStart)}`);
+        }
+      }
+    }
+    const perDay = fillsPerDay(fills);
+    const known = (dayStartMs: number): boolean => dayStartMs >= coverFromMs && buys.days.get(utcDayOf(dayStartMs))?.sz !== null;
+    const sizeOn = (dayStartMs: number) => perDay.get(utcDayOf(dayStartMs)) ?? { sz: 0, usd: 0 };
+
+    const readings: BalanceReading[] = used.map((r) => {
+      const dayStartMs = Math.floor(r.ms / DAY_MS) * DAY_MS;
+      const since = fills.filter((f) => f.ms >= dayStartMs && f.ms < r.ms).reduce((s, f) => s + f.sz, 0);
+      return { ms: r.ms, balance: r.balance, day: utcDayOf(r.ms), dayStartMs, b00: known(dayStartMs) ? r.balance - since : null };
+    });
+
+    // Each day's direct HYPE, from the pair of readings around it.
+    type Direct = { basis: 'measured' | 'spread'; b00Start: number; b00End: number; direct: number };
+    const direct = new Map<string, Direct>();
+    const brokenPairs: string[] = [];
+    const warnings: AdapterWarning[] = [];
+    for (let i = 0; i + 1 < readings.length; i++) {
+      const a = readings[i];
+      const b = readings[i + 1];
+      const span: number[] = [];
+      for (let ms = a.dayStartMs; ms < b.dayStartMs; ms += DAY_MS) span.push(ms);
+      if (a.b00 === null || b.b00 === null || !span.every(known)) {
+        brokenPairs.push(`${a.day} -> ${b.day}`);
+        continue;
+      }
+      const total = b.b00 - a.b00 - span.reduce((s, ms) => s + sizeOn(ms).sz, 0);
+      if (span.length === 1) {
+        direct.set(a.day, { basis: 'measured', b00Start: a.b00, b00End: b.b00, direct: total });
+        continue;
+      }
+      const usd = span.map((ms) => sizeOn(ms).usd);
+      const usdSum = usd.reduce((s, x) => s + x, 0);
+      span.forEach((ms, k) => {
+        const share = usdSum > 0 ? (total * usd[k]) / usdSum : total / span.length;
+        direct.set(utcDayOf(ms), { basis: 'spread', b00Start: a.b00!, b00End: b.b00!, direct: share });
+      });
+      warnings.push({ dedupeKey: `hype:balance_gap:${a.day}`, detail: { from: a.day, to: b.day, days: span.length, b00_start: a.b00, b00_end: b.b00, direct_hype: total } });
+    }
+    if (brokenPairs.length > 0) notes.push(`fills_only for the days of the balance pair(s) ${brokenPairs.join(', ')}: a day's fill size is unknown (history rows, or before the API's fills), never guessed`);
+
+    const price = dailyMeanChainPrice(await ctx.chainHourPrices(ref, windowStart, todayStart), windowStart, todayStart);
+    const firstReadingDay = readings[0].dayStartMs;
+    const lastReadingDay = readings[readings.length - 1].dayStartMs;
+    const points: DailyPoint[] = [];
+    const unpriced: string[] = [];
+    const noBuys: string[] = [];
+    const count = { measured: 0, spread: 0, fills_only: 0 };
+    for (let ms = windowStart; ms < todayStart && ms < lastReadingDay; ms += DAY_MS) {
+      const day = utcDayOf(ms);
+      const fee = buys.days.get(day);
+      if (fee === undefined) {
+        noBuys.push(day);
+        continue;
+      }
+      const d = ms >= firstReadingDay ? direct.get(day) : undefined;
+      if (d === undefined) {
+        count.fills_only++;
+        points.push({ day, value: fee.netUsd, slice: { basis: 'fills_only', b00_start: null, b00_end: null, fill_sz: fee.sz, direct_hype: null, price: null, fee_buys: fee.netUsd } });
+        continue;
+      }
+      if (d.direct < 0) warnings.push({ dedupeKey: `hype:direct_negative:${day}`, detail: { day, direct_hype: d.direct, b00_start: d.b00Start, b00_end: d.b00End, fill_sz: fee.sz, basis: d.basis } });
+      const p = price.get(day);
+      if (p === undefined) {
+        unpriced.push(day);
+        continue;
+      }
+      count[d.basis]++;
+      points.push({
+        day,
+        value: fee.netUsd + d.direct * p,
+        slice: { basis: d.basis, b00_start: d.b00Start, b00_end: d.b00End, fill_sz: fee.sz, direct_hype: d.direct, price: p, fee_buys: fee.netUsd },
+      });
+    }
+    if (noBuys.length > 0) notes.push(`no fee buys (no fills, no history row) for ${noBuys.join(', ')}: not written`);
+    if (unpriced.length > 0) notes.push(`no price (fewer than 24 hours of ${ref}) for ${unpriced.join(', ')}`);
+    const detail = [
+      `hyperliquid spotClearinghouseState ${fund} ${BALANCE_COIN}: ${readings.length} reading(s) of ${balanceMetric} and the live ${live}, rolled back to 00:00Z by userFillsByTime ${pair} buys, priced at the day mean of ${ref}; ${count.measured} measured, ${count.spread} spread, ${count.fills_only} fills_only`,
+      ...buys.notes,
+      ...notes,
+    ].join('; ');
+    return { kind: 'daily_series', points, detail, token: USD_TOKEN, ...(warnings.length > 0 ? { warnings } : {}) };
+  },
+};
+
+export const hypeAdapters: AdapterDef[] = [totalSupplyLessHeld, circulatingSupply, stakedSupply, emissionRateAnnual, fundBuysDaily, reserveYieldPayments, spotBalance, grossSupply, fundFeeBuysDaily, fundFeeInflowDaily];
