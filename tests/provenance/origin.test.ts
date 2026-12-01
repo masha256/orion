@@ -35,7 +35,7 @@ const PROD: Shape[] = [
     'crv.emission_rate_annual', 'solana.owner_balance', 'solana.owners_balance', 'solana.supply_less_owners', 'solana.token_supply', 'vvv.diem_target_supply', 'vvv.staker_emission_share',
   ].map((n): Shape => [n, adapter(n), 'onchain']),
   // measured, every other rung on prod.
-  ['first_party_api', { method: 'measured', sourceType: 'first_party_api', locator: { adapter: 'hype.fund_buys_daily', params: {} }, formula: null }, 'api'],
+  ['first_party_api', { method: 'measured', sourceType: 'first_party_api', locator: { adapter: 'hype.fund_fee_buys_daily', params: {} }, formula: null }, 'api'],
   ['first_party_api http_json', { method: 'measured', sourceType: 'first_party_api', locator: { endpoint: 'https://api.venice.ai/x', path: 'a.b' }, formula: null }, 'api'],
   ['log_scan', { method: 'measured', sourceType: 'log_scan', locator: { contracts: ['0xabc'], event: 'Transfer(address,address,uint256)', topics: { to: '0xdef' }, senders: 'any' }, formula: null }, 'onchain'],
   ['market_data', { method: 'measured', sourceType: 'market_data', locator: { provider: 'coingecko', endpoint: '/coins/markets', id: 'x', field: 'price' }, formula: null }, 'api'],
@@ -50,7 +50,7 @@ const WRITERS: Shape[] = [
   // A derivation over a DefiLlama flow (run.ts stamps a derivation over a defillama input 'api'; its rung inherits third_party).
   ['derived over defillama', { method: 'derived', sourceType: 'third_party', locator: { metrics: ['flow_usd.fees'], params: {} }, formula: 'flow_annualized@1' }, 'api'],
   // R10.7: a derivation over a first-party or contract-state adapter's series records input_origin 'api' in its locator.
-  ['derived over an adapter series', { method: 'derived', sourceType: 'derived', locator: { metrics: ['flow_usd.af_buys_direct'], params: { metric: 'flow_usd.af_buys_direct', days: 91 }, input_origin: 'api' }, formula: 'flow_annualized@1' }, 'api'],
+  ['derived over an adapter series', { method: 'derived', sourceType: 'derived', locator: { metrics: ['flow_usd.af_fee_inflow'], params: { metric: 'flow_usd.af_fee_inflow', days: 91 }, input_origin: 'api' }, formula: 'flow_annualized@1' }, 'api'],
   ['derived over defillama, input_origin written', { method: 'derived', sourceType: 'third_party', locator: { metrics: ['flow_usd.fees'], params: {}, input_origin: 'api' }, formula: 'flow_annualized@1' }, 'api'],
   // R17's correction stays manual whatever its locator says.
   ['manual_* with input_origin', { method: 'derived', sourceType: 'derived', locator: { note: 'x', input_origin: 'api' }, formula: 'manual_mean_of_neighbours@1' }, 'manual'],

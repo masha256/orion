@@ -198,11 +198,11 @@ describe('fetchAsset: a revenue run rate derived from an API-series flow', () =>
   });
 
   /** The same run rate over a first-party adapter's daily series (Phase 3 R5: HYPE revenue from its own API). */
-  const fundBuys: AdapterDef = getAdapter('hype.fund_buys_daily');
+  const fundBuys: AdapterDef = getAdapter('hype.fund_fee_buys_daily');
   afterEach(() => registerAdapter(fundBuys));
   const overAdapter = yaml.replace(
     'flow_usd.buyback: { type: flow, unit: usd, staleness_days: 7, critical: true, source: { type: defillama, slug: hyperliquid, data_type: dailyHoldersRevenue } }',
-    'flow_usd.buyback: { type: flow, unit: usd, staleness_days: 7, critical: true, source: { type: adapter, name: hype.fund_buys_daily, params: { pair: "@107", days: 5 } } }',
+    'flow_usd.buyback: { type: flow, unit: usd, staleness_days: 7, critical: true, source: { type: adapter, name: hype.fund_fee_buys_daily, params: { pair: "@107", days: 5 } } }',
   );
 
   it('over a first-party adapter series: writes the run rate, records input_origin api in its locator, and reads it back as api (R10.7)', async () => {

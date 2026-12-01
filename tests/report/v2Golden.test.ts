@@ -32,6 +32,12 @@ import { ALL_ASSETS, repoAsset, syntheticInput } from '../helpers/syntheticRepor
  * synthetic flows are the four pool-scan series the statement reads, none before 2026-10-22; voter_rev + lp_rev, the
  * lp_fees cost line, vote_incentives and protocol_subsidy below the line, the "N of 91 days" window). The 60 entries of
  * the 12 other assets are byte-identical.
+ *
+ * Phase 3 R5 Task 5 (RET-253) rewrote hype's 5 entries only, inputs and reports: its revenue moved first party (the
+ * synthetic flows are the fund's fee inflow, none before 2026-09-29, the burns and the unchanged reserve yield; trading =
+ * inflow / 0.99, derived; burned_fees and burned_fees_paid; hlp 1 percent of trading; history_start 2026-09-29, so the
+ * "N of 91 days" window and growth not meaningful; no third_party line). The 60 entries of the 12 other assets are
+ * byte-identical (flatdiff, empty allowlist).
  */
 const GOLDEN = fileURLToPath(new URL('./golden/v2-report-13.json', import.meta.url));
 

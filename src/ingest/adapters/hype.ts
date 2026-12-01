@@ -234,12 +234,6 @@ const emissionRateAnnual: AdapterDef = {
   },
 };
 
-/**
- * The fund's buys, read from its own fills: USDC spent per completed UTC day on the HYPE spot pair (`pair`, e.g. "@107"),
- * summed px x sz over buy fills. A daily series, written like an API flow (cursor, revision days, never a zero for a day
- * the API did not return). The info API keeps about two weeks of fills, so history starts when this goes live: it is
- * collected forward, next to the DefiLlama series, until it has a window of its own.
- */
 const FILLS_PAGE = 2000;
 const DAY_MS = 86_400_000;
 const utcDayOf = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
@@ -278,49 +272,6 @@ export async function fundFills(ctx: SourceContext, params: Record<string, unkno
   }
   return out;
 }
-
-const fundBuysDaily: AdapterDef = {
-  name: 'hype.fund_buys_daily',
-  needsRpc: false,
-  // USDC spent, priced by the fills themselves: always dollars.
-  usdNative: () => true,
-  async run(ctx, params) {
-    const user = ctx.contract(text(params, 'fund', 'assistance_fund'));
-    const pair = text(params, 'pair', '');
-    if (pair === '') throw new Error('params.pair (the spot pair the fund buys on, e.g. "@107") is required');
-    const days = number(params, 'days', 14);
-    const nowMs = Date.parse(ctx.nowIso);
-    const todayStart = Math.floor(nowMs / DAY_MS) * DAY_MS;
-    const sums = new Map<string, number>();
-    /** Each day's slice for its response digest: the fund's buy fills on the pair that day, as the API listed them. */
-    const used = new Map<string, Json[]>();
-    let fills = 0;
-    // One paged read per day, as before the shared reader (byte-identical requests).
-    for (let d = days; d >= 1; d--) {
-      const start = todayStart - d * DAY_MS;
-      const day = utcDayOf(start);
-      for (const f of await fundFills(ctx, params, start, start + DAY_MS)) {
-        sums.set(day, (sums.get(day) ?? 0) + f.px * f.sz);
-        let list = used.get(day);
-        if (list === undefined) used.set(day, (list = []));
-        list.push(f.raw);
-        fills++;
-      }
-    }
-    // A day with no fill is a real zero only when the API returned something for the days around it: the fund buys
-    // every day, so an empty day inside the API's memory is written as 0 and an empty run fails the read.
-    if (fills === 0) throw new Error(`userFillsByTime: no ${pair} buy fill by the fund in the last ${days} days`);
-    const points: DailyPoint[] = [];
-    for (let d = days; d >= 1; d--) {
-      const day = utcDayOf(todayStart - d * DAY_MS);
-      points.push({ day, value: sums.get(day) ?? 0, slice: used.get(day) ?? [] });
-    }
-    // Drop leading empty days: before the API's memory, not zero buys.
-    while (points.length > 0 && points[0].value === 0) points.shift();
-    // USDC spent, priced by the fills themselves: token 'usd' (spec §4).
-    return { kind: 'daily_series', points, detail: `hyperliquid userFillsByTime ${user} ${pair} buys`, token: USD_TOKEN };
-  },
-};
 
 /**
  * The USDC reserve yield (AQAv2), read from Hyperliquid's own ledger (Mike, 2026-10-12, option A). The protocol accrues
@@ -1031,4 +982,4 @@ const supplyBurnDaily: AdapterDef = {
   },
 };
 
-export const hypeAdapters: AdapterDef[] = [totalSupplyLessHeld, circulatingSupply, stakedSupply, emissionRateAnnual, fundBuysDaily, reserveYieldPayments, spotBalance, grossSupply, fundFeeBuysDaily, fundFeeInflowDaily, supplyBurnDaily];
+export const hypeAdapters: AdapterDef[] = [totalSupplyLessHeld, circulatingSupply, stakedSupply, emissionRateAnnual, reserveYieldPayments, spotBalance, grossSupply, fundFeeBuysDaily, fundFeeInflowDaily, supplyBurnDaily];

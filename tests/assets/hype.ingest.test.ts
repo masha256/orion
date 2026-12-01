@@ -4,14 +4,15 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { loadAsset } from '../../src/config/load.js';
 import { listPersonaNames, loadPersona, skillsFor } from '../../src/config/personas.js';
-import { listActiveObservations } from '../../src/db/observations.js';
+import { insertObservation, listActiveObservations } from '../../src/db/observations.js';
+import { testProvenance } from '../helpers/provenance.js';
 import { buildPlan } from '../../src/ingest/plan.js';
 import { fetchAsset, type FetchDeps } from '../../src/ingest/run.js';
-import { addDays } from '../../src/ingest/time.js';
 import { fakeHttp } from '../helpers/fakeHttp.js';
 import { fakeRpc } from '../helpers/fakeRpc.js';
 import { ETH_USDC_FEED, feedCalls } from '../helpers/livePrices.js';
 import { useTestDb } from '../helpers/db.js';
+import { fakePriceWriter } from '../helpers/chainPrices.js';
 import { statementShape } from '../helpers/assets.js';
 
 const testDb = useTestDb();
@@ -40,15 +41,12 @@ const INTEREST_LEDGER = [
   send('2026-10-04T00:00:00.002Z', SYS, AF, '14580774.6853202805'),
 ];
 
-/** 100 days of holders revenue ending on the last complete day, about 1.55M USD a day (139.5M over any 90 days; DefiLlama's real 90-day sum was 140.5M on 2026-09-24). */
-function chart(): { totalDataChart: [number, number][] } {
-  const points: [number, number][] = [];
-  for (let i = 100; i >= 1; i--) {
-    const day = addDays('2026-09-23', 1 - i);
-    points.push([Date.parse(`${day}T00:00:00Z`) / 1000, 1_500_000 + (i % 5) * 25_000]);
-  }
-  return { totalDataChart: points };
-}
+/** The fund's buy fills the info API still serves: from 2026-09-14 (its memory), two buys a day on @107 (10 and 20 HYPE at 50). */
+const FILLS_FROM = Date.parse('2026-09-14T00:00:00Z');
+const DAY = 86_400_000;
+/** HYPE's hourly chain price in this world (hyperliquid:spot/@107, Phase 3 R2), which the fund's inflow and the burns are priced at. */
+const HYPE_REF = 'hyperliquid:spot/@107';
+const HOURLY = 50;
 
 function world(now: Date = NOW) {
   const fixtures: Record<string, unknown> = { spotMetaAndAssetCtxs: recorded('spotMetaAndAssetCtxs'), validatorSummaries: recorded('validatorSummaries') };
@@ -62,22 +60,23 @@ function world(now: Date = NOW) {
   wallet('community_grants', '105001.0', '2874877.37');
   const http = fakeHttp({
     'https://api.coingecko.com/api/v3/coins/markets': [{ id: 'hyperliquid', symbol: 'hype', current_price: 92.36, market_cap: 20545976252, circulating_supply: 222445714.07414138, total_supply: 955307079.4341414 }],
-    'https://api.llama.fi/summary/fees/hyperliquid': chart(),
     // The info API answers by request type (and, for a clearinghouse state, by address); recorded 2026-09-24 and 2026-10-02.
     [INFO]: (_url: string, body?: unknown) => {
       const { type, user, startTime } = body as { type: string; user?: string; startTime?: number };
       // price_usd (Phase 3 R2 Task 6b): spot @107's mid (the price CoinGecko gave this test), its check the perp's.
       if (type === 'allMids') return { '@107': '92.36', HYPE: '92.41', BTC: '1' };
-      // The fund's fills: two buys a day on @107 (10 and 20 HYPE at 50), plus a sell and another pair, which do not count.
-      // The API keeps about two weeks, so days before 2026-09-14 have none.
+      // The fund's fills (Phase 3 R5): two buys a day on @107 (10 and 20 HYPE at 50), plus a sell and another pair, which do
+      // not count, in [startTime, endTime] and before now. The API keeps about two weeks, so days before 2026-09-14 have none.
       if (type === 'userFillsByTime') {
-        if (startTime! < Date.parse('2026-09-14T00:00:00Z')) return [];
-        return [
-          { coin: '@107', side: 'B', px: '50', sz: '10', time: startTime! + 1000 },
-          { coin: '@107', side: 'B', px: '50', sz: '20', time: startTime! + 2000 },
-          { coin: '@107', side: 'A', px: '50', sz: '99', time: startTime! + 3000 },
-          { coin: '@1', side: 'B', px: '1', sz: '99', time: startTime! + 4000 },
-        ];
+        const { endTime } = body as { endTime: number };
+        const out: Record<string, unknown>[] = [];
+        for (let d = FILLS_FROM; d < now.getTime(); d += DAY) {
+          for (const [i, f] of ([['@107', 'B', '50', '10'], ['@107', 'B', '50', '20'], ['@107', 'A', '50', '99'], ['@1', 'B', '1', '99']] as const).entries()) {
+            const time = d + (i + 1) * 1000;
+            if (time >= startTime! && time <= endTime && time < now.getTime()) out.push({ coin: f[0], side: f[1], px: f[2], sz: f[3], time });
+          }
+        }
+        return out;
       }
       // The system interest address's ledger, as read on 2026-10-12: the treasury's 1 USDC tests, the first period's due
       // day (2026-10-03, 2 USDC on hand), the treasury's funding that afternoon, and the payment to the fund on 10-04.
@@ -91,6 +90,8 @@ function world(now: Date = NOW) {
   const eth = fakeRpc({ genesisTs: now.getTime() / 1000 - 12_000_000, latest: 1_000_000n, blockTimeSec: 12, calls: feedCalls(ETH_USDC_FEED, 1, Math.floor(now.getTime() / 1000) - 60) });
   const deps: FetchDeps = {
     http, rpcFactory: (_url, chainId) => { if (chainId !== 1) throw new Error('HYPE reads no chain'); return eth; }, env: { ORION_ETH_RPC_URL: 'http://eth.test' },
+    // HYPE's hourly prices (the inflow's and the burns' pricing), as the price writer would ensure them.
+    priceWriter: fakePriceWriter((ref) => (ref === HYPE_REF ? HOURLY : null)),
     sleep: async () => undefined, now: () => now,
   };
   return { db: testDb(), deps, http };
@@ -101,7 +102,10 @@ describe('assets/hype.yaml', () => {
     expect(config).toMatchObject({ id: 'hype', symbol: 'HYPE' });
     expect(config.chain).toBeUndefined();
     expect(config.ingest).toBeUndefined();
-    expect(holderFlowMetrics(config.income_statement)).toEqual(['flow_usd.af_buyback']);
+    // Phase 3 R5: the fund's fee inflow (trading, af_buyback) and the burned fees (burned_fees_paid), both first party.
+    expect(holderFlowMetrics(config.income_statement)).toEqual(['flow_usd.af_fee_inflow', 'flow_usd.hype_burned']);
+    // No HYPE metric reads DefiLlama any more (Phase 3 R5); only external_ids.defillama is left.
+    expect(Object.values(config.metrics).filter((def) => def.source?.type === 'defillama')).toEqual([]);
     expect('holder_flows' in config || 'reporting' in config).toBe(false); // retired (Task 11)
     // One manual metric: the staker share, 1.0 by construction, which the bootstrap researches and the user confirms.
     expect(Object.entries(config.metrics).filter(([, def]) => def.source === undefined).map(([key]) => key)).toEqual(['staker_emission_share']);
@@ -119,7 +123,10 @@ describe('assets/hype.yaml', () => {
     // Re-pinned (Phase 3 R2 Task 6b): price_usd reads price.token with its prices.yaml check; entriesFor reads refs (R11).
     // Re-pinned (Phase 3 R2 Task 6 fix wave, F/R22): no fetch-time price cross-check (its check runs hourly in the writer).
     // Re-pinned (Phase 3 R3 Task 4): circulating_supply on chain (contracts, the new source, the N5 checks); no CoinGecko field loads.
-    expect(loadAsset(ROOT, 'hype').hash).toBe('d0142eb0bb5a21c73b5f8f2bced176b1fbbccbb2baad2b29aa162ad04c5b1a5a');
+    // Re-pinned (Phase 3 R5 Task 5): revenue first party (af_hype_balance, hype_supply_gross, af_fee_buys, af_fee_inflow,
+    // hype_burned), the DefiLlama series and af_buys_direct retired, the income statement rewritten (history_start, burned
+    // fees, HLP 1 percent, the two_path check).
+    expect(loadAsset(ROOT, 'hype').hash).toBe('adfd4ee9cfb82e55d204c86eb133a6b09d5a91b54e79f727d0ab2344a7b9cb5c');
   });
 
   it('v2 block shape: an income_statement with the plan line ids', () => {
@@ -129,15 +136,24 @@ describe('assets/hype.yaml', () => {
       category: 'perp_dex',
       scope: 'protocol_share_only',
       window_days: 91,
-      revenue: ['trading', 'reserve_yield'],
+      revenue: ['trading', 'burned_fees', 'reserve_yield'],
       cost_of_revenue: ['hlp', 'builders', 'deployers', 'referrers'],
-      holders: ['af_buyback', 'reserve_yield_paid'],
+      holders: ['af_buyback', 'burned_fees_paid', 'reserve_yield_paid'],
       remainder: 'protocol',
-      of: { reserve_yield_paid: 'reserve_yield' },
+      checks: ['af_fee_two_path'],
+      of: { hlp: 'trading', af_buyback: 'trading', burned_fees_paid: 'burned_fees', reserve_yield_paid: 'reserve_yield' },
     });
+    // Phase 3 R5 (spec §5): trading is the fund's inflow / 0.99; HLP takes 1 percent of it, the fund 99.
+    const is = config.income_statement!;
+    expect(is.history_start).toBe('2026-09-29');
+    expect(is.revenue.find((r) => r.id === 'trading')).toMatchObject({ derived: { from: 'flow_usd.af_fee_inflow', share: 0.99 }, settlement: 'daily', started: '2026-09-29' });
+    expect(is.revenue.find((r) => r.id === 'burned_fees')).toMatchObject({ metric: 'flow_usd.hype_burned', settlement: 'daily', started: '2026-10-03' });
+    expect(is.cost_of_revenue!.find((l) => l.id === 'hlp')).toMatchObject({ to: 'lps', of: 'trading', share: 0.01 });
+    expect(is.holders!.find((l) => l.id === 'af_buyback')).toMatchObject({ of: 'trading', share: 0.99, bucket: 'burn', haircut: 0 });
+    expect(is.checks).toEqual([{ id: 'af_fee_two_path', type: 'two_path', a: 'flow_usd.af_fee_buys', b: 'flow_usd.af_fee_inflow', window_days: 7, tolerance_pct: 10 }]);
   });
 
-  it('plans the source map of the spec: no chain, three adapters, one API-series flow, no derived level', () => {
+  it('plans the source map of the spec: no chain, every source an adapter (no DefiLlama batch since Phase 3 R5), no derived level', () => {
     const plan = buildPlan(config);
     expect(plan.batches.map((b) => [b.sourceId, b.requests.map((r) => `${r.role}:${r.metricKey}`)])).toEqual([
       ['adapter:price.token', ['primary:price_usd']],
@@ -146,9 +162,12 @@ describe('assets/hype.yaml', () => {
       ['adapter:hype.circulating_supply', ['primary:circulating_supply']], // first party since Phase 3 R3 (no coingecko batch)
       ['adapter:hype.staked_supply', ['primary:staked_supply']],
       ['adapter:hype.emission_rate_annual', ['primary:emission_rate_annual']],
-      ['defillama:hyperliquid:dailyHoldersRevenue', ['primary:flow_usd.af_buyback']],
-      ['adapter:hype.fund_buys_daily', ['primary:flow_usd.af_buys_direct']],
-      ['defillama:hyperliquid:dailyRevenue', ['primary:flow_usd.revenue_proxy']],
+      // Phase 3 R5: the first-party revenue reads replace the DefiLlama series and af_buys_direct.
+      ['adapter:hype.spot_balance', ['primary:af_hype_balance']],
+      ['adapter:hype.gross_supply', ['primary:hype_supply_gross']],
+      ['adapter:hype.fund_fee_buys_daily', ['primary:flow_usd.af_fee_buys']],
+      ['adapter:hype.fund_fee_inflow_daily', ['primary:flow_usd.af_fee_inflow']],
+      ['adapter:hype.supply_burn_daily', ['primary:flow_usd.hype_burned']],
       ['adapter:hype.reserve_yield_payments', ['primary:flow_usd.reserve_yield']],
     ]);
     expect(plan.flowGroups).toEqual([]);
@@ -158,6 +177,12 @@ describe('assets/hype.yaml', () => {
 
   it('fetches every sourced metric from canned responses with the price cross-check in tolerance', async () => {
     const w = world();
+    // Two earlier nightly gross-supply readings (hype.gross_supply's rows): 2,000 and 1,000 HYPE above the recorded reply's
+    // total, so 1,000 HYPE burn on 09-22 and 1,000 more over the 36 h to the live read (two thirds of it on 09-23).
+    const GROSS = 998_891_801.4858174324;
+    for (const [at, over] of [['2026-09-22T00:00:00.000Z', 2000], ['2026-09-23T00:00:00.000Z', 1000]] as const) {
+      await insertObservation(w.db, { provenance: testProvenance('api'), assetId: 'hype', metricKey: 'hype_supply_gross', observedAt: at, value: GROSS + over, sourceDetail: `spotMetaAndAssetCtxs @107: total ${GROSS + over}`, fetchedAt: at });
+    }
     const r = await fetchAsset(w.db, LOADED, NOW, w.deps);
     expect(r.sources.filter((s) => s.status !== 'ok').map((s) => [s.sourceId, s.error, s.notes])).toEqual([]);
     expect(r.anomalies).toEqual([]);
@@ -174,8 +199,6 @@ describe('assets/hype.yaml', () => {
     expect(await value('emission_rate_annual')).toBeGreaterThan(9.8e6);
     expect(await value('emission_rate_annual')).toBeLessThan(10.1e6);
     expect(await listActiveObservations(w.db, 'hype', 'staker_emission_share')).toEqual([]);
-    // The writer keeps only the backfill window (backfill_days 100 on a first run, no cursor): all 100 of the 100 days.
-    expect(await listActiveObservations(w.db, 'hype', 'flow_usd.af_buyback')).toHaveLength(100);
     // No derived run rate any more (it fed only the valuation).
     expect(await listActiveObservations(w.db, 'hype', 'revenue_run_rate_usd')).toEqual([]);
     const checked = r.sources.flatMap((s) => s.crossChecks);
@@ -183,24 +206,34 @@ describe('assets/hype.yaml', () => {
     // hourly in the writer, never at fetch (Ruling R22).
     expect(checked.map((c) => [c.metricKey, c.ok])).toEqual([]);
     expect(w.http.calls.filter((c) => c.url === LLAMA_PRICE).map((c) => c.url)).toEqual([]); // Phase 3 R1
-    // Five posts: the spot meta, one clearinghouse state per subtracted address, and the validators once (the stake and emission
-    // adapters share the cached reply); plus the report-only fills, one per day of the 14.
+    // No HYPE metric reads DefiLlama (Phase 3 R5): no llama.fi call at all.
+    expect(w.http.calls.filter((c) => /llama\.fi/.test(c.url))).toEqual([]);
+    // The spot meta, one clearinghouse state per subtracted address, the validators once (the stake and emission adapters
+    // share the cached reply), allMids once (price.token's read, Task 6b; no fetch-time check since R22), and Phase 3 R3's
+    // clearinghouse state + delegator summary per genesis wallet. Phase 3 R5: the fund's balance shares the cached
+    // clearinghouse state, the gross supply the meta; the fee buys and the inflow share one fills read (the run's cache) and
+    // each read the ledger (the reserve yield's ledger read starts elsewhere).
     const posts = w.http.calls.filter((c) => c.url === INFO).map((c) => (c.body as { type: string }).type);
-    // allMids once: price.token's read (Task 6b; no fetch-time check since R22).
-    // Phase 3 R3: circulating_supply adds a clearinghouse state and a delegator summary per genesis wallet (the meta is shared).
-    expect(posts.filter((t) => t !== 'userFillsByTime').sort()).toEqual([
+    expect(posts.sort()).toEqual([
       'allMids', 'delegatorSummary', 'delegatorSummary', 'spotClearinghouseState', 'spotClearinghouseState', 'spotClearinghouseState', 'spotClearinghouseState',
-      'spotClearinghouseState', 'spotMetaAndAssetCtxs', 'userNonFundingLedgerUpdates', 'validatorSummaries',
+      'spotClearinghouseState', 'spotMetaAndAssetCtxs', 'userFillsByTime', 'userNonFundingLedgerUpdates', 'userNonFundingLedgerUpdates', 'validatorSummaries',
     ]);
     // The reserve yield's first period (2026-08-26 .. 09-24) is not over on 09-24: nothing stored, nothing due.
     expect(await listActiveObservations(w.db, 'hype', 'flow_usd.reserve_yield')).toEqual([]);
-    expect(posts.filter((t) => t === 'userFillsByTime')).toHaveLength(14);
-    // The direct series: 1,500 USD of buys a day (30 HYPE at 50) from 2026-09-14, the first day the fills reach, to the last
-    // complete day; the sell and the other pair are left out, and the days before the API's memory are not written as zero.
-    const direct = await listActiveObservations(w.db, 'hype', 'flow_usd.af_buys_direct');
-    expect(direct.map((o) => o.value)).toEqual(Array(10).fill(1500));
-    expect(direct[0].observedAt).toBe('2026-09-15T00:00:00.000Z');
-    expect(direct[0].source).toBe('api');
+    const rows = async (metric: string) => (await listActiveObservations(w.db, 'hype', metric)).map((o) => [o.observedAt, o.periodDays, o.value]);
+    // The raw-state levels, stored at read time: the fund's HYPE (the recorded reply) and the gross supply (the meta's total).
+    expect(await rows('af_hype_balance')).toEqual([[NOW.toISOString(), null, 47_632_360.54473923]]);
+    expect((await rows('hype_supply_gross')).at(-1)).toEqual([NOW.toISOString(), null, GROSS]);
+    // Fee buys: 1,500 USD a day (30 HYPE at 50; the sell and the other pair are left out) from 2026-09-15 to the last complete
+    // day. 09-14 is the day the API's memory cuts into (ruling R3) and no stored history covers it, so it is not written, nor
+    // are the days before it (never zero). No reserve payment before NOW: nothing netted. A daily row is stamped at its day's end.
+    const DAYS = ['2026-09-16', '2026-09-17', '2026-09-18', '2026-09-19', '2026-09-20', '2026-09-21', '2026-09-22', '2026-09-23', '2026-09-24'];
+    expect(await rows('flow_usd.af_fee_buys')).toEqual(DAYS.map((d) => [`${d}T00:00:00.000Z`, 1, 1500]));
+    // Inflow: the one balance reading is today's, so every day is before the first reading: fills only (= the fee buys).
+    expect(await rows('flow_usd.af_fee_inflow')).toEqual(DAYS.map((d) => [`${d}T00:00:00.000Z`, 1, 1500]));
+    expect((await listActiveObservations(w.db, 'hype', 'flow_usd.af_fee_inflow')).at(-1)!.sourceDetail).toMatch(/0 measured, 0 spread, 9 fills_only/);
+    // Burns: 1,000 HYPE on 09-22 and two thirds of the next 1,000 (36 h to the live read) on 09-23, at the hourly 50.
+    expect(await rows('flow_usd.hype_burned')).toEqual([['2026-09-23T00:00:00.000Z', 1, 50_000], ['2026-09-24T00:00:00.000Z', 1, (1000 * 24 / 36) * HOURLY]]);
   });
 });
 

@@ -5761,8 +5761,8 @@
   },
   "revenue_streams": [
    {
-    "id": "trading",
-    "metric": "flow_usd.revenue_proxy"
+    "id": "burned_fees",
+    "metric": "flow_usd.hype_burned"
    },
    {
     "id": "reserve_yield",
@@ -5771,720 +5771,1440 @@
   ],
   "observations_in_force": [
    {
-    "id": 94,
-    "metric": "flow_usd.af_buyback",
+    "id": 195,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 191,
     "observed_at": "2026-08-04T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 93,
-    "metric": "flow_usd.af_buyback",
+    "id": 295,
+    "metric": "flow_usd.hype_burned",
+    "value": 191,
+    "observed_at": "2026-08-04T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 194,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 190,
     "observed_at": "2026-08-05T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 92,
-    "metric": "flow_usd.af_buyback",
+    "id": 294,
+    "metric": "flow_usd.hype_burned",
+    "value": 190,
+    "observed_at": "2026-08-05T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 193,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 189,
     "observed_at": "2026-08-06T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 91,
-    "metric": "flow_usd.af_buyback",
+    "id": 293,
+    "metric": "flow_usd.hype_burned",
+    "value": 189,
+    "observed_at": "2026-08-06T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 192,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 188,
     "observed_at": "2026-08-07T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 90,
-    "metric": "flow_usd.af_buyback",
+    "id": 292,
+    "metric": "flow_usd.hype_burned",
+    "value": 188,
+    "observed_at": "2026-08-07T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 191,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 187,
     "observed_at": "2026-08-08T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 89,
-    "metric": "flow_usd.af_buyback",
+    "id": 291,
+    "metric": "flow_usd.hype_burned",
+    "value": 187,
+    "observed_at": "2026-08-08T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 190,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 186,
     "observed_at": "2026-08-09T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 88,
-    "metric": "flow_usd.af_buyback",
+    "id": 290,
+    "metric": "flow_usd.hype_burned",
+    "value": 186,
+    "observed_at": "2026-08-09T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 189,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 185,
     "observed_at": "2026-08-10T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 87,
-    "metric": "flow_usd.af_buyback",
+    "id": 289,
+    "metric": "flow_usd.hype_burned",
+    "value": 185,
+    "observed_at": "2026-08-10T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 188,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 184,
     "observed_at": "2026-08-11T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 86,
-    "metric": "flow_usd.af_buyback",
+    "id": 288,
+    "metric": "flow_usd.hype_burned",
+    "value": 184,
+    "observed_at": "2026-08-11T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 187,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 183,
     "observed_at": "2026-08-12T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 85,
-    "metric": "flow_usd.af_buyback",
+    "id": 287,
+    "metric": "flow_usd.hype_burned",
+    "value": 183,
+    "observed_at": "2026-08-12T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 186,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 182,
     "observed_at": "2026-08-13T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 84,
-    "metric": "flow_usd.af_buyback",
+    "id": 286,
+    "metric": "flow_usd.hype_burned",
+    "value": 182,
+    "observed_at": "2026-08-13T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 185,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 181,
     "observed_at": "2026-08-14T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 83,
-    "metric": "flow_usd.af_buyback",
+    "id": 285,
+    "metric": "flow_usd.hype_burned",
+    "value": 181,
+    "observed_at": "2026-08-14T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 184,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 180,
     "observed_at": "2026-08-15T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 82,
-    "metric": "flow_usd.af_buyback",
+    "id": 284,
+    "metric": "flow_usd.hype_burned",
+    "value": 180,
+    "observed_at": "2026-08-15T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 183,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 179,
     "observed_at": "2026-08-16T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 81,
-    "metric": "flow_usd.af_buyback",
+    "id": 283,
+    "metric": "flow_usd.hype_burned",
+    "value": 179,
+    "observed_at": "2026-08-16T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 182,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 178,
     "observed_at": "2026-08-17T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 80,
-    "metric": "flow_usd.af_buyback",
+    "id": 282,
+    "metric": "flow_usd.hype_burned",
+    "value": 178,
+    "observed_at": "2026-08-17T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 181,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 177,
     "observed_at": "2026-08-18T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 79,
-    "metric": "flow_usd.af_buyback",
+    "id": 281,
+    "metric": "flow_usd.hype_burned",
+    "value": 177,
+    "observed_at": "2026-08-18T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 180,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 176,
     "observed_at": "2026-08-19T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 78,
-    "metric": "flow_usd.af_buyback",
+    "id": 280,
+    "metric": "flow_usd.hype_burned",
+    "value": 176,
+    "observed_at": "2026-08-19T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 179,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 175,
     "observed_at": "2026-08-20T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 77,
-    "metric": "flow_usd.af_buyback",
+    "id": 279,
+    "metric": "flow_usd.hype_burned",
+    "value": 175,
+    "observed_at": "2026-08-20T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 178,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 174,
     "observed_at": "2026-08-21T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 76,
-    "metric": "flow_usd.af_buyback",
+    "id": 278,
+    "metric": "flow_usd.hype_burned",
+    "value": 174,
+    "observed_at": "2026-08-21T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 177,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 173,
     "observed_at": "2026-08-22T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 75,
-    "metric": "flow_usd.af_buyback",
+    "id": 277,
+    "metric": "flow_usd.hype_burned",
+    "value": 173,
+    "observed_at": "2026-08-22T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 176,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 172,
     "observed_at": "2026-08-23T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 74,
-    "metric": "flow_usd.af_buyback",
+    "id": 276,
+    "metric": "flow_usd.hype_burned",
+    "value": 172,
+    "observed_at": "2026-08-23T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 175,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 171,
     "observed_at": "2026-08-24T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 73,
-    "metric": "flow_usd.af_buyback",
+    "id": 275,
+    "metric": "flow_usd.hype_burned",
+    "value": 171,
+    "observed_at": "2026-08-24T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 174,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 170,
     "observed_at": "2026-08-25T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 72,
-    "metric": "flow_usd.af_buyback",
+    "id": 274,
+    "metric": "flow_usd.hype_burned",
+    "value": 170,
+    "observed_at": "2026-08-25T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 173,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 169,
     "observed_at": "2026-08-26T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 71,
-    "metric": "flow_usd.af_buyback",
+    "id": 273,
+    "metric": "flow_usd.hype_burned",
+    "value": 169,
+    "observed_at": "2026-08-26T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 172,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 168,
     "observed_at": "2026-08-27T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 70,
-    "metric": "flow_usd.af_buyback",
+    "id": 272,
+    "metric": "flow_usd.hype_burned",
+    "value": 168,
+    "observed_at": "2026-08-27T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 171,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 167,
     "observed_at": "2026-08-28T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 69,
-    "metric": "flow_usd.af_buyback",
+    "id": 271,
+    "metric": "flow_usd.hype_burned",
+    "value": 167,
+    "observed_at": "2026-08-28T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 170,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 166,
     "observed_at": "2026-08-29T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 68,
-    "metric": "flow_usd.af_buyback",
+    "id": 270,
+    "metric": "flow_usd.hype_burned",
+    "value": 166,
+    "observed_at": "2026-08-29T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 169,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 165,
     "observed_at": "2026-08-30T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 67,
-    "metric": "flow_usd.af_buyback",
+    "id": 269,
+    "metric": "flow_usd.hype_burned",
+    "value": 165,
+    "observed_at": "2026-08-30T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 168,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 164,
     "observed_at": "2026-08-31T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 66,
-    "metric": "flow_usd.af_buyback",
+    "id": 268,
+    "metric": "flow_usd.hype_burned",
+    "value": 164,
+    "observed_at": "2026-08-31T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 167,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 163,
     "observed_at": "2026-09-01T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 65,
-    "metric": "flow_usd.af_buyback",
+    "id": 267,
+    "metric": "flow_usd.hype_burned",
+    "value": 163,
+    "observed_at": "2026-09-01T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 166,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 162,
     "observed_at": "2026-09-02T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 64,
-    "metric": "flow_usd.af_buyback",
+    "id": 266,
+    "metric": "flow_usd.hype_burned",
+    "value": 162,
+    "observed_at": "2026-09-02T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 165,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 161,
     "observed_at": "2026-09-03T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 63,
-    "metric": "flow_usd.af_buyback",
+    "id": 265,
+    "metric": "flow_usd.hype_burned",
+    "value": 161,
+    "observed_at": "2026-09-03T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 164,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 160,
     "observed_at": "2026-09-04T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 62,
-    "metric": "flow_usd.af_buyback",
+    "id": 264,
+    "metric": "flow_usd.hype_burned",
+    "value": 160,
+    "observed_at": "2026-09-04T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 163,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 159,
     "observed_at": "2026-09-05T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 61,
-    "metric": "flow_usd.af_buyback",
+    "id": 263,
+    "metric": "flow_usd.hype_burned",
+    "value": 159,
+    "observed_at": "2026-09-05T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 162,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 158,
     "observed_at": "2026-09-06T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 60,
-    "metric": "flow_usd.af_buyback",
+    "id": 262,
+    "metric": "flow_usd.hype_burned",
+    "value": 158,
+    "observed_at": "2026-09-06T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 161,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 157,
     "observed_at": "2026-09-07T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 59,
-    "metric": "flow_usd.af_buyback",
+    "id": 261,
+    "metric": "flow_usd.hype_burned",
+    "value": 157,
+    "observed_at": "2026-09-07T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 160,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 156,
     "observed_at": "2026-09-08T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 58,
-    "metric": "flow_usd.af_buyback",
+    "id": 260,
+    "metric": "flow_usd.hype_burned",
+    "value": 156,
+    "observed_at": "2026-09-08T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 159,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 155,
     "observed_at": "2026-09-09T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 57,
-    "metric": "flow_usd.af_buyback",
+    "id": 259,
+    "metric": "flow_usd.hype_burned",
+    "value": 155,
+    "observed_at": "2026-09-09T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 158,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 154,
     "observed_at": "2026-09-10T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 56,
-    "metric": "flow_usd.af_buyback",
+    "id": 258,
+    "metric": "flow_usd.hype_burned",
+    "value": 154,
+    "observed_at": "2026-09-10T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 157,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 153,
     "observed_at": "2026-09-11T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 55,
-    "metric": "flow_usd.af_buyback",
+    "id": 257,
+    "metric": "flow_usd.hype_burned",
+    "value": 153,
+    "observed_at": "2026-09-11T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 156,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 152,
     "observed_at": "2026-09-12T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 54,
-    "metric": "flow_usd.af_buyback",
+    "id": 256,
+    "metric": "flow_usd.hype_burned",
+    "value": 152,
+    "observed_at": "2026-09-12T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 155,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 151,
     "observed_at": "2026-09-13T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 53,
-    "metric": "flow_usd.af_buyback",
+    "id": 255,
+    "metric": "flow_usd.hype_burned",
+    "value": 151,
+    "observed_at": "2026-09-13T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 154,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 150,
     "observed_at": "2026-09-14T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 52,
-    "metric": "flow_usd.af_buyback",
+    "id": 254,
+    "metric": "flow_usd.hype_burned",
+    "value": 150,
+    "observed_at": "2026-09-14T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 153,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 149,
     "observed_at": "2026-09-15T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 51,
-    "metric": "flow_usd.af_buyback",
+    "id": 253,
+    "metric": "flow_usd.hype_burned",
+    "value": 149,
+    "observed_at": "2026-09-15T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 152,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 148,
     "observed_at": "2026-09-16T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 50,
-    "metric": "flow_usd.af_buyback",
+    "id": 252,
+    "metric": "flow_usd.hype_burned",
+    "value": 148,
+    "observed_at": "2026-09-16T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 151,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 147,
     "observed_at": "2026-09-17T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 49,
-    "metric": "flow_usd.af_buyback",
+    "id": 251,
+    "metric": "flow_usd.hype_burned",
+    "value": 147,
+    "observed_at": "2026-09-17T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 150,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 146,
     "observed_at": "2026-09-18T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 48,
-    "metric": "flow_usd.af_buyback",
+    "id": 250,
+    "metric": "flow_usd.hype_burned",
+    "value": 146,
+    "observed_at": "2026-09-18T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 149,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 145,
     "observed_at": "2026-09-19T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 47,
-    "metric": "flow_usd.af_buyback",
+    "id": 249,
+    "metric": "flow_usd.hype_burned",
+    "value": 145,
+    "observed_at": "2026-09-19T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 148,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 144,
     "observed_at": "2026-09-20T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 46,
-    "metric": "flow_usd.af_buyback",
+    "id": 248,
+    "metric": "flow_usd.hype_burned",
+    "value": 144,
+    "observed_at": "2026-09-20T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 147,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 143,
     "observed_at": "2026-09-21T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 45,
-    "metric": "flow_usd.af_buyback",
+    "id": 247,
+    "metric": "flow_usd.hype_burned",
+    "value": 143,
+    "observed_at": "2026-09-21T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 146,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 142,
     "observed_at": "2026-09-22T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 44,
-    "metric": "flow_usd.af_buyback",
+    "id": 246,
+    "metric": "flow_usd.hype_burned",
+    "value": 142,
+    "observed_at": "2026-09-22T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 145,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 141,
     "observed_at": "2026-09-23T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 43,
-    "metric": "flow_usd.af_buyback",
+    "id": 245,
+    "metric": "flow_usd.hype_burned",
+    "value": 141,
+    "observed_at": "2026-09-23T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 144,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 140,
     "observed_at": "2026-09-24T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 42,
-    "metric": "flow_usd.af_buyback",
+    "id": 244,
+    "metric": "flow_usd.hype_burned",
+    "value": 140,
+    "observed_at": "2026-09-24T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 143,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 139,
     "observed_at": "2026-09-25T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 41,
-    "metric": "flow_usd.af_buyback",
+    "id": 243,
+    "metric": "flow_usd.hype_burned",
+    "value": 139,
+    "observed_at": "2026-09-25T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 142,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 138,
     "observed_at": "2026-09-26T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 40,
-    "metric": "flow_usd.af_buyback",
+    "id": 242,
+    "metric": "flow_usd.hype_burned",
+    "value": 138,
+    "observed_at": "2026-09-26T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 141,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 137,
     "observed_at": "2026-09-27T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 39,
-    "metric": "flow_usd.af_buyback",
+    "id": 241,
+    "metric": "flow_usd.hype_burned",
+    "value": 137,
+    "observed_at": "2026-09-27T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 140,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 136,
     "observed_at": "2026-09-28T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 38,
-    "metric": "flow_usd.af_buyback",
+    "id": 240,
+    "metric": "flow_usd.hype_burned",
+    "value": 136,
+    "observed_at": "2026-09-28T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 139,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 135,
     "observed_at": "2026-09-29T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 37,
-    "metric": "flow_usd.af_buyback",
+    "id": 239,
+    "metric": "flow_usd.hype_burned",
+    "value": 135,
+    "observed_at": "2026-09-29T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 138,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 134,
     "observed_at": "2026-09-30T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 36,
-    "metric": "flow_usd.af_buyback",
+    "id": 238,
+    "metric": "flow_usd.hype_burned",
+    "value": 134,
+    "observed_at": "2026-09-30T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 137,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 133,
     "observed_at": "2026-10-01T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 35,
-    "metric": "flow_usd.af_buyback",
+    "id": 237,
+    "metric": "flow_usd.hype_burned",
+    "value": 133,
+    "observed_at": "2026-10-01T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 136,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 132,
     "observed_at": "2026-10-02T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 34,
-    "metric": "flow_usd.af_buyback",
+    "id": 236,
+    "metric": "flow_usd.hype_burned",
+    "value": 132,
+    "observed_at": "2026-10-02T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 135,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 131,
     "observed_at": "2026-10-03T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 33,
-    "metric": "flow_usd.af_buyback",
+    "id": 235,
+    "metric": "flow_usd.hype_burned",
+    "value": 131,
+    "observed_at": "2026-10-03T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 134,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 130,
     "observed_at": "2026-10-04T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 32,
-    "metric": "flow_usd.af_buyback",
+    "id": 234,
+    "metric": "flow_usd.hype_burned",
+    "value": 130,
+    "observed_at": "2026-10-04T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 133,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 129,
     "observed_at": "2026-10-05T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 31,
-    "metric": "flow_usd.af_buyback",
+    "id": 233,
+    "metric": "flow_usd.hype_burned",
+    "value": 129,
+    "observed_at": "2026-10-05T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 132,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 128,
     "observed_at": "2026-10-06T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 30,
-    "metric": "flow_usd.af_buyback",
+    "id": 232,
+    "metric": "flow_usd.hype_burned",
+    "value": 128,
+    "observed_at": "2026-10-06T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 131,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 127,
     "observed_at": "2026-10-07T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 29,
-    "metric": "flow_usd.af_buyback",
+    "id": 231,
+    "metric": "flow_usd.hype_burned",
+    "value": 127,
+    "observed_at": "2026-10-07T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 130,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 126,
     "observed_at": "2026-10-08T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 28,
-    "metric": "flow_usd.af_buyback",
+    "id": 230,
+    "metric": "flow_usd.hype_burned",
+    "value": 126,
+    "observed_at": "2026-10-08T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 129,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 125,
     "observed_at": "2026-10-09T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 27,
-    "metric": "flow_usd.af_buyback",
+    "id": 229,
+    "metric": "flow_usd.hype_burned",
+    "value": 125,
+    "observed_at": "2026-10-09T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 128,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 124,
     "observed_at": "2026-10-10T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 26,
-    "metric": "flow_usd.af_buyback",
+    "id": 228,
+    "metric": "flow_usd.hype_burned",
+    "value": 124,
+    "observed_at": "2026-10-10T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 127,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 123,
     "observed_at": "2026-10-11T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 25,
-    "metric": "flow_usd.af_buyback",
+    "id": 227,
+    "metric": "flow_usd.hype_burned",
+    "value": 123,
+    "observed_at": "2026-10-11T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 126,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 122,
     "observed_at": "2026-10-12T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 24,
-    "metric": "flow_usd.af_buyback",
+    "id": 226,
+    "metric": "flow_usd.hype_burned",
+    "value": 122,
+    "observed_at": "2026-10-12T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 125,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 121,
     "observed_at": "2026-10-13T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 23,
-    "metric": "flow_usd.af_buyback",
+    "id": 225,
+    "metric": "flow_usd.hype_burned",
+    "value": 121,
+    "observed_at": "2026-10-13T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 124,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 120,
     "observed_at": "2026-10-14T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 22,
-    "metric": "flow_usd.af_buyback",
+    "id": 224,
+    "metric": "flow_usd.hype_burned",
+    "value": 120,
+    "observed_at": "2026-10-14T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 123,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 119,
     "observed_at": "2026-10-15T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 21,
-    "metric": "flow_usd.af_buyback",
+    "id": 223,
+    "metric": "flow_usd.hype_burned",
+    "value": 119,
+    "observed_at": "2026-10-15T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 122,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 118,
     "observed_at": "2026-10-16T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 20,
-    "metric": "flow_usd.af_buyback",
+    "id": 222,
+    "metric": "flow_usd.hype_burned",
+    "value": 118,
+    "observed_at": "2026-10-16T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 121,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 117,
     "observed_at": "2026-10-17T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 19,
-    "metric": "flow_usd.af_buyback",
+    "id": 221,
+    "metric": "flow_usd.hype_burned",
+    "value": 117,
+    "observed_at": "2026-10-17T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 120,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 116,
     "observed_at": "2026-10-18T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 18,
-    "metric": "flow_usd.af_buyback",
+    "id": 220,
+    "metric": "flow_usd.hype_burned",
+    "value": 116,
+    "observed_at": "2026-10-18T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 119,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 115,
     "observed_at": "2026-10-19T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 17,
-    "metric": "flow_usd.af_buyback",
+    "id": 219,
+    "metric": "flow_usd.hype_burned",
+    "value": 115,
+    "observed_at": "2026-10-19T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 118,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 114,
     "observed_at": "2026-10-20T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 16,
-    "metric": "flow_usd.af_buyback",
+    "id": 218,
+    "metric": "flow_usd.hype_burned",
+    "value": 114,
+    "observed_at": "2026-10-20T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 117,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 113,
     "observed_at": "2026-10-21T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 15,
-    "metric": "flow_usd.af_buyback",
+    "id": 217,
+    "metric": "flow_usd.hype_burned",
+    "value": 113,
+    "observed_at": "2026-10-21T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 116,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 112,
     "observed_at": "2026-10-22T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 14,
-    "metric": "flow_usd.af_buyback",
+    "id": 216,
+    "metric": "flow_usd.hype_burned",
+    "value": 112,
+    "observed_at": "2026-10-22T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 115,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 111,
     "observed_at": "2026-10-23T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 13,
-    "metric": "flow_usd.af_buyback",
+    "id": 215,
+    "metric": "flow_usd.hype_burned",
+    "value": 111,
+    "observed_at": "2026-10-23T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 114,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 110,
     "observed_at": "2026-10-24T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 12,
-    "metric": "flow_usd.af_buyback",
+    "id": 214,
+    "metric": "flow_usd.hype_burned",
+    "value": 110,
+    "observed_at": "2026-10-24T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 113,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 109,
     "observed_at": "2026-10-25T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 11,
-    "metric": "flow_usd.af_buyback",
+    "id": 213,
+    "metric": "flow_usd.hype_burned",
+    "value": 109,
+    "observed_at": "2026-10-25T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 112,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 108,
     "observed_at": "2026-10-26T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 10,
-    "metric": "flow_usd.af_buyback",
+    "id": 212,
+    "metric": "flow_usd.hype_burned",
+    "value": 108,
+    "observed_at": "2026-10-26T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 111,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 107,
     "observed_at": "2026-10-27T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 9,
-    "metric": "flow_usd.af_buyback",
+    "id": 211,
+    "metric": "flow_usd.hype_burned",
+    "value": 107,
+    "observed_at": "2026-10-27T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 110,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 106,
     "observed_at": "2026-10-28T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 8,
-    "metric": "flow_usd.af_buyback",
+    "id": 210,
+    "metric": "flow_usd.hype_burned",
+    "value": 106,
+    "observed_at": "2026-10-28T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 109,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 105,
     "observed_at": "2026-10-29T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 7,
-    "metric": "flow_usd.af_buyback",
+    "id": 209,
+    "metric": "flow_usd.hype_burned",
+    "value": 105,
+    "observed_at": "2026-10-29T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 108,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 104,
     "observed_at": "2026-10-30T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 6,
-    "metric": "flow_usd.af_buyback",
+    "id": 208,
+    "metric": "flow_usd.hype_burned",
+    "value": 104,
+    "observed_at": "2026-10-30T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 107,
+    "metric": "flow_usd.af_fee_inflow",
     "value": 103,
     "observed_at": "2026-10-31T00:00:00.000Z",
     "source": "onchain",
     "status": "confirmed"
    },
    {
-    "id": 5,
-    "metric": "flow_usd.af_buyback",
+    "id": 207,
+    "metric": "flow_usd.hype_burned",
+    "value": 103,
+    "observed_at": "2026-10-31T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 106,
+    "metric": "flow_usd.af_fee_inflow",
+    "value": 102,
+    "observed_at": "2026-11-01T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 206,
+    "metric": "flow_usd.hype_burned",
     "value": 102,
     "observed_at": "2026-11-01T00:00:00.000Z",
     "source": "onchain",
@@ -6492,7 +7212,7 @@
    },
    {
     "id": 1,
-    "metric": "circulating_supply",
+    "metric": "af_hype_balance",
     "value": 7,
     "observed_at": "2026-11-02T00:00:00.000Z",
     "source": "api",
@@ -6500,47 +7220,7 @@
    },
    {
     "id": 2,
-    "metric": "emission_rate_annual",
-    "value": 7,
-    "observed_at": "2026-11-02T00:00:00.000Z",
-    "source": "api",
-    "status": "confirmed"
-   },
-   {
-    "id": 4,
-    "metric": "flow_usd.af_buyback",
-    "value": 101,
-    "observed_at": "2026-11-02T00:00:00.000Z",
-    "source": "onchain",
-    "status": "confirmed"
-   },
-   {
-    "id": 403,
-    "metric": "price_usd",
-    "value": 7,
-    "observed_at": "2026-11-02T00:00:00.000Z",
-    "source": "api",
-    "status": "confirmed"
-   },
-   {
-    "id": 404,
-    "metric": "staked_supply",
-    "value": 7,
-    "observed_at": "2026-11-02T00:00:00.000Z",
-    "source": "api",
-    "status": "confirmed"
-   },
-   {
-    "id": 405,
-    "metric": "staker_emission_share",
-    "value": 7,
-    "observed_at": "2026-11-02T00:00:00.000Z",
-    "source": "api",
-    "status": "confirmed"
-   },
-   {
-    "id": 406,
-    "metric": "total_supply",
+    "metric": "circulating_supply",
     "value": 7,
     "observed_at": "2026-11-02T00:00:00.000Z",
     "source": "api",
@@ -6548,7 +7228,79 @@
    },
    {
     "id": 3,
-    "metric": "flow_usd.af_buyback",
+    "metric": "emission_rate_annual",
+    "value": 7,
+    "observed_at": "2026-11-02T00:00:00.000Z",
+    "source": "api",
+    "status": "confirmed"
+   },
+   {
+    "id": 105,
+    "metric": "flow_usd.af_fee_inflow",
+    "value": 101,
+    "observed_at": "2026-11-02T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 205,
+    "metric": "flow_usd.hype_burned",
+    "value": 101,
+    "observed_at": "2026-11-02T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 404,
+    "metric": "hype_supply_gross",
+    "value": 7,
+    "observed_at": "2026-11-02T00:00:00.000Z",
+    "source": "api",
+    "status": "confirmed"
+   },
+   {
+    "id": 405,
+    "metric": "price_usd",
+    "value": 7,
+    "observed_at": "2026-11-02T00:00:00.000Z",
+    "source": "api",
+    "status": "confirmed"
+   },
+   {
+    "id": 406,
+    "metric": "staked_supply",
+    "value": 7,
+    "observed_at": "2026-11-02T00:00:00.000Z",
+    "source": "api",
+    "status": "confirmed"
+   },
+   {
+    "id": 407,
+    "metric": "staker_emission_share",
+    "value": 7,
+    "observed_at": "2026-11-02T00:00:00.000Z",
+    "source": "api",
+    "status": "confirmed"
+   },
+   {
+    "id": 408,
+    "metric": "total_supply",
+    "value": 7,
+    "observed_at": "2026-11-02T00:00:00.000Z",
+    "source": "api",
+    "status": "confirmed"
+   },
+   {
+    "id": 104,
+    "metric": "flow_usd.af_fee_inflow",
+    "value": 100,
+    "observed_at": "2026-11-03T00:00:00.000Z",
+    "source": "onchain",
+    "status": "confirmed"
+   },
+   {
+    "id": 204,
+    "metric": "flow_usd.hype_burned",
     "value": 100,
     "observed_at": "2026-11-03T00:00:00.000Z",
     "source": "onchain",
@@ -6569,9 +7321,34 @@
   "document": null,
   "adapter_params": [
    {
+    "metric": "af_hype_balance",
+    "adapter": "hype.spot_balance",
+    "params_doc": "user?: contract name (default assistance_fund), coin?: the spot coin (default HYPE), url?: the info API (default the asset's external_ids.hyperliquid_info, else https://api.hyperliquid.xyz/info). The address's spotClearinghouseState balance total for the coin; 0 when the coin is absent."
+   },
+   {
     "metric": "circulating_supply",
     "adapter": "hype.circulating_supply",
     "params_doc": "subtract: contract names (the wallets to take out), url?: the info API (default the asset's external_ids.hyperliquid_info, else https://api.hyperliquid.xyz/info). Hyperliquid's circulatingSupply of the HYPE/USDC pair less each wallet's spot total (spotClearinghouseState) and stake (delegatorSummary: delegated + undelegated + totalPendingWithdrawal); refused when not positive."
+   },
+   {
+    "metric": "flow_usd.af_fee_buys",
+    "adapter": "hype.fund_fee_buys_daily",
+    "params_doc": "pair: the spot pair the fund buys on (e.g. \"@107\"), fund?: contract name (default assistance_fund), interest?: contract name of the reserve-yield payer (default system_interest), days?: closed UTC days read (default 7; a backfill run reads its own), history_metric?: the stored daily USD series for days before the earliest fill the API serves, url?: the info API. The fund's side-B fills per day (px x sz) less the USDC sends interest -> fund in the fund's userNonFundingLedgerUpdates, netted first in, first out from the UTC day after each send."
+   },
+   {
+    "metric": "flow_usd.af_fee_inflow",
+    "adapter": "hype.fund_fee_inflow_daily",
+    "params_doc": "balance_metric: the stored level of the fund's HYPE balance (hype.spot_balance, e.g. af_hype_balance), pair: the spot pair the fund buys on (e.g. \"@107\"), fund?: contract name (default assistance_fund), interest?: contract name of the reserve-yield payer (default system_interest), days?: closed UTC days written (default 7; a backfill run writes its own), history_metric?: the stored daily USD series for days before the earliest fill the API serves, url?: the info API. hype.fund_fee_buys_daily's fee buys plus the HYPE that reached the fund without a fill: the balance readings rolled back to 00:00Z by the fills since, less the fills between them, at the day's mean hourly price of hyperliquid:spot/<pair>."
+   },
+   {
+    "metric": "flow_usd.hype_burned",
+    "adapter": "hype.supply_burn_daily",
+    "params_doc": "supply_metric: the stored level of HYPE's gross totalSupply (hype.gross_supply, e.g. hype_supply_gross), history_metric?: the stored total_supply level (hype.total_supply) whose detail records the total, for times before the first supply_metric reading, days?: closed UTC days written (default 7; a backfill run writes its own), token?: the Hyperliquid token id (default the asset's external_ids.hyperliquid_token), url?: the info API. The fall in the gross totalSupply between readings, spread over the time between them (a rise is a negative day and warns), in HYPE, at the day's mean hourly price of hyperliquid:spot/<pair>."
+   },
+   {
+    "metric": "hype_supply_gross",
+    "adapter": "hype.gross_supply",
+    "params_doc": "token?: the Hyperliquid token id (default the asset's external_ids.hyperliquid_token), url?: the info API (default the asset's external_ids.hyperliquid_info, else https://api.hyperliquid.xyz/info). The totalSupply of the token's USDC pair context in spotMetaAndAssetCtxs."
    },
    {
     "metric": "price_usd",

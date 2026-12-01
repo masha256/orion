@@ -360,7 +360,9 @@ describe('metric watch', () => {
     expect(asset('vvv')).toBe('65e5cae9632927abea3c051b5f32d1d587a973acd23f96888bd68a49d80ab381');
     // Re-pinned (Phase 3 R2 Task 6 fix wave, F/R22): no fetch-time price cross-check (its check runs hourly in the writer).
     // Re-pinned (Phase 3 R3 Task 4): circulating_supply on chain (contracts, the new source, the N5 checks); no CoinGecko field loads.
-    expect(asset('hype')).toBe('d0142eb0bb5a21c73b5f8f2bced176b1fbbccbb2baad2b29aa162ad04c5b1a5a');
+    // Re-pinned (Phase 3 R5 Task 5, RET-253): revenue first party (balance, gross supply, fee buys, fee inflow, burns), the
+    // DefiLlama series and af_buys_direct retired, the income statement rewritten.
+    expect(asset('hype')).toBe('adfd4ee9cfb82e55d204c86eb133a6b09d5a91b54e79f727d0ab2344a7b9cb5c');
     // Re-pinned (Phase 3 R2 Task 6b): AERO names no ref (R11: entriesFor reads price.* params and scanned tokens; its price adapters are its own, R21).
     // Re-pinned (Phase 3 R2 Task 6 fix wave, E): entriesFor includes the asset's own token's prices.yaml entry (AERO's again).
     // Re-pinned (Phase 3 R2 Task 10 fix wave, A/R36): AERO's prices.yaml entry valid_from 2026-09-23 -> 2026-10-22.

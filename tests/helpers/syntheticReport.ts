@@ -15,14 +15,15 @@ export const SYNTHETIC_DAY = '2026-11-02';
  * series' scale depends on its place, so this frozen list keeps every synthetic input, and the golden reports built on
  * them (tests/report/v2Golden.test.ts), unchanged. yCRV keeps its st-yCRV fee, which no line reads since Task 11.
  * AERO's list moved on purpose in Phase 3 R4 (RET-203): flow_usd.fees retired for the on-chain pool-scan metrics, in
- * reportFlowMetrics order.
+ * reportFlowMetrics order. HYPE's moved on purpose in Phase 3 R5 (RET-253): the DefiLlama series retired for the fund's
+ * fee inflow and the burns, in reportFlowMetrics order (the reserve yield keeps its place and its series).
  */
 const SYNTHETIC_FLOWS: Record<string, string[]> = {
   aero: ['flow_usd.voter_fees', 'flow_usd.lp_fees', 'flow_usd.vote_incentives', 'flow_usd.protocol_subsidy'],
   cake: ['flow_usd.burn', 'flow_usd.treasury', 'flow_usd.fees', 'flow_tokens.burn'],
   crv: ['flow_usd.fees', 'flow_usd.curve_treasury', 'flow_usd.protocol_revenue'],
   cvxcrv: ['flow_usd.fees', 'flow_usd.crv', 'flow_usd.cvx', 'flow_usd.convex_rev_cvxcrv', 'flow_usd.convex_rev_cvx', 'flow_usd.convex_rev_treasury', 'flow_usd.convex_gross_crv'],
-  hype: ['flow_usd.af_buyback', 'flow_usd.revenue_proxy', 'flow_usd.reserve_yield'],
+  hype: ['flow_usd.af_fee_inflow', 'flow_usd.hype_burned', 'flow_usd.reserve_yield'],
   link: ['flow_usd.reserve'],
   lit: ['flow_usd.buyback', 'flow_usd.fees_core', 'flow_usd.fees_rh', 'flow_tokens.buyback'],
   pump: ['flow_usd.buyback', 'flow_usd.llama_revenue', 'flow_tokens.buyback'],
@@ -55,6 +56,8 @@ function wiggle(metric: string, i: number): number {
 export function syntheticInput(asset: AssetConfig, day = SYNTHETIC_DAY): ReportInput {
   const started = new Map<string, string>();
   for (const l of asset.income_statement?.revenue ?? []) if (l.metric && l.started) started.set(l.metric, l.started);
+  // Phase 3 R5: a derived revenue line's `started` dates its source flow (HYPE's trading; no other asset has a derived line).
+  for (const l of asset.income_statement?.revenue ?? []) if (l.derived && l.started) started.set(l.derived.from, l.started);
   // Phase 3 R4: a below-line line's `started` too (AERO's incentives; no other asset dates a below-line line).
   for (const l of asset.income_statement?.below_line ?? []) if (l.metric && l.started) started.set(l.metric, l.started);
   const periodic = new Set((asset.income_statement?.revenue ?? []).filter((l) => l.settlement === 'periodic').map((l) => l.metric!));

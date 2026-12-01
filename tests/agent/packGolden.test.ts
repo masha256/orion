@@ -38,6 +38,11 @@ import { ALL_ASSETS } from '../helpers/syntheticReport.js';
  *
  * Phase 3 R4 Task 8 (RET-203) rewrote aero's pack only: its revenue moved on chain (flow_usd.fees retired for the five
  * pool.* metrics, the statement's new lines, the pool adapters' adapter_params). The 12 other packs are byte-identical.
+ *
+ * Phase 3 R5 Task 5 (RET-253) rewrote hype's pack only: its revenue moved first party (flow_usd.af_buyback,
+ * revenue_proxy and af_buys_direct retired for af_hype_balance, hype_supply_gross, af_fee_buys, af_fee_inflow and
+ * hype_burned; the statement's new lines; the new adapters' adapter_params). The 12 other packs are byte-identical
+ * (flatdiff, empty allowlist).
  */
 const GOLDEN = fileURLToPath(new URL('./golden/packs-13.json', import.meta.url));
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -99,7 +104,9 @@ const V1_HOLDER_FLOWS: Record<string, string[]> = {
     cake: ['flow_usd.burn'],
     crv: ['flow_usd.fees'],
     cvxcrv: ['flow_usd.fees', 'flow_usd.crv', 'flow_usd.cvx'],
-    hype: ['flow_usd.af_buyback'],
+    // Phase 3 R5 (RET-253): HYPE's holder flow moved on purpose, the DefiLlama series retired for the fund's fee inflow
+    // (af_buyback, of trading) and the burned fees (burned_fees_paid).
+    hype: ['flow_usd.af_fee_inflow', 'flow_usd.hype_burned'],
     link: ['flow_usd.reserve'],
     lit: ['flow_usd.buyback'],
     pump: ['flow_usd.buyback'],

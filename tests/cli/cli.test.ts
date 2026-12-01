@@ -81,13 +81,14 @@ describe('orion cli', () => {
   });
 
   it('cli: asset validate prints the listing bar (D6) for an asset with income_statement, without failing on it', async () => {
-    for (const a of ['hype', 'crv']) copyFileSync(join(import.meta.dirname, '..', '..', 'assets', `${a}.yaml`), join(home, 'assets', `${a}.yaml`));
+    for (const a of ['hype', 'crv', 'pump']) copyFileSync(join(import.meta.dirname, '..', '..', 'assets', `${a}.yaml`), join(home, 'assets', `${a}.yaml`));
     copyFileSync(join(import.meta.dirname, '..', '..', 'prices.yaml'), join(home, 'prices.yaml')); // Ruling R32(a)
-    expect(await orion('asset', 'validate', 'hype')).toBe('hype: ok\n  listing bar (D6): fails: revenue.trading (third_party), holders.af_buyback (third_party)');
+    // Phase 3 R5 (RET-253): HYPE's revenue is first party, so it passes; PUMP still fails (revenue.protocol, DefiLlama).
+    expect(await orion('asset', 'validate', 'hype')).toBe('hype: ok\n  listing bar (D6): ok');
     expect(await orion('asset', 'validate', 'crv')).toBe('crv: ok\n  listing bar (D6): ok');
-    expect(JSON.parse(await orion('asset', 'validate', 'hype', '--json'))).toEqual([
-      { id: 'hype', errors: [], listingBar: { ok: false, failing: [{ line: 'revenue.trading', sourceType: 'third_party' }, { line: 'holders.af_buyback', sourceType: 'third_party' }] } },
-    ]);
+    // A failing bar is printed and never fails the validate (PUMP: its revenue still reads DefiLlama).
+    expect(await orion('asset', 'validate', 'pump')).toBe('pump: ok\n  listing bar (D6): fails: revenue.protocol (third_party)');
+    expect(JSON.parse(await orion('asset', 'validate', 'hype', '--json'))).toEqual([{ id: 'hype', errors: [], listingBar: { ok: true, failing: [] } }]);
   });
 
   it('cli: report yield --json is the v2 report; --legacy is gone (Task 11b, D9)', async () => {

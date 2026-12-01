@@ -6,15 +6,14 @@ import { parse as parseYaml } from 'yaml';
 
 /**
  * Phase 3 R1 (spec §5): the 12 assets other than AERO read no DefiLlama/CoinGecko figure that feeds no revenue, holder
- * flow or price. What stays is the out-of-scope list of the Global Constraints: HYPE af_buyback / revenue_proxy (R5),
- * PUMP llama_revenue and solana.supply_burn_daily's history (R6), CRV llama.box (R7), and every price / circulating
- * primary (R2/R3). identifiers (external_ids) stay until R8.
+ * flow or price. What stays is the out-of-scope list of the Global Constraints: PUMP llama_revenue and solana.supply_burn_daily's history (R6), CRV llama.box (R7), and every price / circulating
+ * primary (R2/R3). identifiers (external_ids) stay until R8. HYPE's af_buyback / revenue_proxy left in R5 (RET-253).
  */
 const ASSETS_DIR = fileURLToPath(new URL('../../assets/', import.meta.url));
 const R1_ASSETS = ['cake', 'crv', 'cvxcrv', 'hype', 'link', 'lit', 'pump', 'sdcrv', 'sky', 'uni', 'vvv', 'ycrv'];
 
 /** `<asset>:<metric>` whose primary source may still be a `defillama` read (out of scope for R1). */
-const DEFILLAMA_ALLOWED = new Set(['hype:flow_usd.af_buyback', 'hype:flow_usd.revenue_proxy', 'pump:flow_usd.llama_revenue']);
+const DEFILLAMA_ALLOWED = new Set(['pump:flow_usd.llama_revenue']);
 
 interface Found { asset: string; metric: string; where: string; source: Record<string, unknown> }
 

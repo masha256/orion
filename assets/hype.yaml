@@ -78,40 +78,61 @@ metrics:
     critical: true
     source: { type: adapter, name: hype.emission_rate_annual }
 
-  # DefiLlama's holders revenue for the hyperliquid parent (perps, spot orderbook, HLP): 99 percent of protocol trading fees,
-  # excluding builder fees and deployer shares, converted to HYPE by the fund, plus HIP-1 auction burns. Revenue and holders
-  # revenue are the same series for HYPE. Backfilled nine days beyond the 91-day window so the first fetch fills the window
-  # even when DefiLlama has not posted the newest day yet.
-  flow_usd.af_buyback:
+  # Revenue, first party (Phase 3 R5, spec docs/superpowers/specs/2026-11-30-orion-phase3-r5-hype-revenue-design.md):
+  # trading revenue is the Assistance Fund's HYPE inflow / 0.99, burned fees are the fall in HYPE's gross supply. All
+  # read from Hyperliquid's info API and priced at the day's mean of Orion's own hourly HYPE price
+  # (hyperliquid:spot/@107). Days are UTC; the last 7 closed days are re-read every night.
+
+  # The fund's HYPE balance (spotClearinghouseState), stored nightly at read time: the inflow's balance readings (§4.2).
+  af_hype_balance:
+    type: level
+    unit: tokens
+    staleness_days: 2
+    monitor_only: true
+    source: { type: adapter, name: hype.spot_balance, params: { user: assistance_fund, coin: HYPE } }
+
+  # HYPE's gross totalSupply (the @107 pair context in spotMetaAndAssetCtxs, nothing subtracted), stored nightly: the
+  # burns' supply readings (§4.3).
+  hype_supply_gross:
+    type: level
+    unit: tokens
+    staleness_days: 2
+    monitor_only: true
+    source: { type: adapter, name: hype.gross_supply }
+
+  # The fund's fee buys (§4.1): its side-B @107 fills per UTC day (userFillsByTime) less the USDC reserve-yield payments
+  # (system_interest -> fund, userNonFundingLedgerUpdates) netted first in, first out from the day after each. Report-only:
+  # the fills path of the two_path check. The info API keeps only the 10,000 newest fills (~26 days); older days come
+  # from history_metric, the stored fills series the one-time backfill reads before it is purged (ruling R12).
+  flow_usd.af_fee_buys:
+    type: flow
+    unit: usd
+    cadence: daily
+    staleness_days: 4
+    monitor_only: true
+    source: { type: adapter, name: hype.fund_fee_buys_daily, params: { fund: assistance_fund, interest: system_interest, pair: "@107", days: 7, history_metric: flow_usd.af_buys_direct } }
+
+  # The fund's fee inflow (§4.2): the fee buys plus the HYPE that reached the fund without a fill (the af_hype_balance
+  # readings rolled back to 00:00Z by the fills since, less the day's fill size) at the day's mean hourly price. A missed
+  # nightly is spread over its days by fill USD (flagged); a day with fills only (no balance pair) is labelled so. The
+  # trading revenue line reads it (/ 0.99), and holder flow (af_buyback, 99 percent of trading) with it.
+  flow_usd.af_fee_inflow:
     type: flow
     unit: usd
     cadence: daily
     staleness_days: 4
     critical: true
-    source: { type: defillama, slug: hyperliquid, data_type: dailyHoldersRevenue, backfill_days: 100 }
+    source: { type: adapter, name: hype.fund_fee_inflow_daily, params: { fund: assistance_fund, interest: system_interest, pair: "@107", days: 7, history_metric: flow_usd.af_buys_direct, balance_metric: af_hype_balance } }
 
-# burn, chosen by the user on 2026-09-24: the fund's HYPE is burned per the docs and behaves so as long as nobody can spend it;
-# the engine shrinks the supply forecast by the fund's purchases. programmatic: the split is protocol code, changed only by
-# network upgrade or validator vote.
-
-  # Report-only (monitor_only, never a driver). The fund's buys read from Hyperliquid itself (its own fills on the HYPE
-  # spot pair), next to the DefiLlama series the valuation reads. The info API keeps about two weeks of fills, so this
-  # series starts the day it goes live and grows forward.
-  flow_usd.af_buys_direct:
+  # Burned fees (§4.3): the fall in the gross supply between hype_supply_gross readings (00:45Z to 00:45Z, labelled),
+  # spread evenly over a missed nightly, in HYPE at the day's mean hourly price. Before the first gross reading it reads
+  # the totals that total_supply's rows record. A supply rise is written as a negative day and warns; never clamped.
+  flow_usd.hype_burned:
     type: flow
     unit: usd
     cadence: daily
     staleness_days: 4
-    monitor_only: true
-    source: { type: adapter, name: hype.fund_buys_daily, params: { fund: assistance_fund, pair: "@107", days: 14 } }
-  # Protocol revenue (all fees Hyperliquid keeps), a labelled DefiLlama proxy until a direct read is built.
-  flow_usd.revenue_proxy:
-    type: flow
-    unit: usd
-    cadence: daily
-    staleness_days: 4
-    monitor_only: true
-    source: { type: defillama, slug: hyperliquid, data_type: dailyRevenue, backfill_days: 365 }
+    source: { type: adapter, name: hype.supply_burn_daily, params: { supply_metric: hype_supply_gross, history_metric: total_supply, days: 7 } }
 
   # The USDC reserve yield (AQAv2), from 2026-08-26 (Mike, 2026-10-12, option A): Hyperliquid no longer publishes the daily
   # AQA rate or balance (alignedQuoteTokenInfo was removed), so the truth is each 30-day payment from the system interest
@@ -130,31 +151,35 @@ metrics:
       name: hype.reserve_yield_payments
       params: { interest: system_interest, fund: assistance_fund, treasury: [ aqa_treasury ], token: USDC, started: "2026-08-26", interval_days: 30, lag_days: 8 }
 
-# Carried from the holder_flows and reporting blocks Task 11 retired (the capture rules and haircuts now sit on
-# the holders and below_line lines):
-# Report-only holder yield and growth (orion report yield). The fund buys and holds, but stays a burn here as in the
-# valuation (Mike, 2026-10-10: keep the two layers in sync), so no haircut.
-# Revenue (Mike, 2026-10-12) = trading fees (DefiLlama dailyRevenue, a labelled proxy) + the USDC reserve yield (paid
-# every 30 days). The reserve yield is new (2026-08-26): growth is shown with and without it. It funds the Fund's
-# buybacks, so the report also counts it as holder flow (burn bucket); the valuation keeps af_buyback only.
-# Income statement (Mike, 2026-10-11): paid to holders = the Assistance Fund's buybacks (and the reserve yield, which
-# funds them); protocol income = revenue less both.
+# Holders: burn, chosen by the user on 2026-09-24: the fund's HYPE is burned per the docs and behaves so as long as nobody
+# can spend it; the engine shrinks the supply forecast by the fund's purchases. programmatic: the split is protocol code,
+# changed only by network upgrade or validator vote. The fund buys and holds, but stays a burn here as in the valuation
+# (Mike, 2026-10-10: keep the two layers in sync), so no haircut.
 #
-# Income statement v2 (spec 2026-10-28 §6/§8, Phase 2 Task 2): the report's only block since Task 11 retired
-# holder_flows and reporting. Revenue = what users pay; each section says where it goes.
+# Income statement v2 (spec 2026-10-28 §6/§8): revenue = what users pay; each section says where it goes. Phase 3 R5
+# (spec docs/superpowers/specs/2026-11-30-orion-phase3-r5-hype-revenue-design.md §5): trading fees = the fund's HYPE
+# inflow / 0.99 (99 percent to the fund, 1 percent to HLP), burned fees their own line (burned at payment), the USDC
+# reserve yield (paid every 30 days, from 2026-08-26) unchanged. The fills path checks the inflow (two_path, 7 days,
+# 10 percent). First-party history starts 2026-09-29 (the stored fills); growth is not meaningful until its prior
+# window starts on or after it.
 income_statement:
   category: perp_dex
   scope: protocol_share_only
   window_days: 91
+  history_start: "2026-09-29"
   revenue:
-    - { id: trading, label: "trading fees (DefiLlama dailyRevenue)", metric: flow_usd.revenue_proxy, settlement: daily }
+    - { id: trading, label: "trading fees (Assistance Fund HYPE inflow / 0.99)", derived: { from: flow_usd.af_fee_inflow, share: 0.99 }, settlement: daily, started: "2026-09-29" }
+    - { id: burned_fees, label: "burned fees (priority fees, HIP-1 auctions)", metric: flow_usd.hype_burned, settlement: daily, started: "2026-10-03" }
     - { id: reserve_yield, label: "reserve yield on user deposits", metric: flow_usd.reserve_yield, settlement: periodic, started: "2026-08-26" }
   cost_of_revenue:
-    - { id: hlp, to: lps, not_measured: "HLP vault share of trading fees: not read from the Hyperliquid API yet (Phase 3)" }
+    - { id: hlp, to: lps, of: trading, share: 0.01, note: "1 percent of trading fees to the HLP vault (Hyperliquid docs, Trading > Fees: 'fees are entirely directed to the community (HLP, the assistance fund, and deployers)'; the 99/1 split is the protocol's since 2025-08-30, as Phase 2 decision 7 took it)" }
     - { id: builders, to: builders, not_measured: "builder fees: not read yet (Phase 3)" }
     - { id: deployers, to: deployers, not_measured: "HIP-3 deployer shares: not read yet (Phase 3)" }
     - { id: referrers, to: referrers, not_measured: "referral rebates: not read yet (Phase 3)" }
   holders:
-    - { id: af_buyback, metric: flow_usd.af_buyback, bucket: burn, haircut: 0, recipient_base: all, capture_rule: programmatic, note: "burned by validator vote (Dec 2025); tokens sit in a keyless system address, not destroyed on chain" }
+    - { id: af_buyback, of: trading, share: 0.99, bucket: burn, haircut: 0, recipient_base: all, capture_rule: programmatic, note: "burned by validator vote (Dec 2025); tokens sit in a keyless system address, not destroyed on chain" }
+    - { id: burned_fees_paid, of: burned_fees, bucket: burn, haircut: 0, recipient_base: all, capture_rule: programmatic, note: "burned at payment" }
     - { id: reserve_yield_paid, of: reserve_yield, bucket: burn, haircut: 0, recipient_base: all, capture_rule: programmatic, note: "paid into the Assistance Fund" }
   remainder: protocol
+  checks:
+    - { id: af_fee_two_path, type: two_path, a: flow_usd.af_fee_buys, b: flow_usd.af_fee_inflow, window_days: 7, tolerance_pct: 10 }

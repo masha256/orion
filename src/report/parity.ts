@@ -115,6 +115,10 @@ export const PARITY_PATHS: Record<string, PathPair[]> = {
     ['below line to holders = v1 outside revenue', `${IS}.belowLine.toHolders`, 'income.outsideRevenue[id=cvx_rewards].annualized'],
     ...VOLUME,
   ],
+  // Phase 3 R5 (RET-253): HYPE's revenue is read first party (trading = the Assistance Fund's HYPE inflow / 0.99, burned
+  // fees their own line, HLP 1 percent a cost), so its v2 figures differ from any v1 release's on purpose (the R5 proof is
+  // flatdiff with a HYPE allowlist). The pairs name the new line ids where v1 has a counterpart: burned_fees and
+  // burned_fees_paid have none (v1 had no burn line), as AERO's lp_rev.
   hype: [
     ...commonPairs('burn'), ...revStream('trading'), ...revStream('reserve_yield'), holderIncome('af_buyback', 'af_buyback'), holderIncome('reserve_yield_paid', 'reserve_yield'),
     ['revenue growth ex new streams', `${IS}.revenue.growthExNew.annualized`, 'revenue.growthExNew.annualized'],

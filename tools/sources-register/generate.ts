@@ -96,7 +96,6 @@ export const ADAPTER_ENDPOINTS: Record<string, (params: AdapterParams, asset: As
   'hype.circulating_supply': (p, a) => [http(str(p, 'url', a.external_ids.hyperliquid_info ?? HYPERLIQUID_INFO))],
   'hype.staked_supply': (p, a) => [http(str(p, 'url', a.external_ids.hyperliquid_info ?? HYPERLIQUID_INFO))],
   'hype.emission_rate_annual': (p, a) => [http(str(p, 'url', a.external_ids.hyperliquid_info ?? HYPERLIQUID_INFO))],
-  'hype.fund_buys_daily': (p, a) => [http(str(p, 'url', a.external_ids.hyperliquid_info ?? HYPERLIQUID_INFO))],
   'hype.reserve_yield_payments': (p, a) => [http(str(p, 'url', a.external_ids.hyperliquid_info ?? HYPERLIQUID_INFO))],
   'hype.spot_balance': (p, a) => [http(str(p, 'url', a.external_ids.hyperliquid_info ?? HYPERLIQUID_INFO))],
   'hype.gross_supply': (p, a) => [http(str(p, 'url', a.external_ids.hyperliquid_info ?? HYPERLIQUID_INFO))],

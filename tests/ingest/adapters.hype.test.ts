@@ -447,8 +447,8 @@ describe('hype.fund_fee_buys_daily', () => {
     expect(a.needsRpc).toBe(false);
     expect(a.usdNative?.({ pair: '@107' })).toBe(true);
     expect(ADAPTER_SOURCE_TYPES['hype.fund_fee_buys_daily']).toBe('first_party_api');
-    // R2: the interim adapter stays registered until Task 5.
-    expect(adapterNames()).toContain('hype.fund_buys_daily');
+    // R2: the interim adapter is retired with af_buys_direct (Task 5); its fills reader (fundFills) stays.
+    expect(adapterNames()).not.toContain('hype.fund_buys_daily');
   });
 
   it('nets a payment FIFO from the day after it', async () => {

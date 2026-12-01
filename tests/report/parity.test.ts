@@ -8,10 +8,13 @@ import { ALL_ASSETS, repoAsset, syntheticInput } from '../helpers/syntheticRepor
 const PARITY_ASSETS = ['aero', 'cake', 'crv', 'cvxcrv', 'hype', 'link', 'pump', 'sky', 'uni', 'vvv'];
 /**
  * Phase 3 R4 (RET-203): AERO's revenue moved on chain (two revenue lines, an LP cost line, incentives below the line), so
- * its v2 figures no longer equal v1's by design. Its map stays (the new line ids, see PARITY_PATHS.aero) and is checked
- * for shape below; the rel-1e-12 equality covers the other nine.
+ * its v2 figures no longer equal v1's by design. Phase 3 R5 (RET-253): HYPE's revenue moved first party (the fund's
+ * inflow / 0.99, a burned-fees line, HLP 1 percent a cost), likewise. Their maps stay (the new line ids, see
+ * PARITY_PATHS) and are checked for shape below; the rel-1e-12 equality covers the other eight.
  */
-const R4_CHANGED = ['aero'];
+const R4_CHANGED = ['aero', 'hype'];
+/** Lines with no v1 counterpart, so no pair: AERO's LP revenue (R4), HYPE's burned fees and their payout (R5). */
+const NO_V1_LINE: Record<string, string[]> = { aero: ['lp_rev'], hype: ['burned_fees', 'burned_fees_paid'] };
 const PARITY_EQUAL = PARITY_ASSETS.filter((a) => !R4_CHANGED.includes(a));
 const REL = 1e-12;
 const rel = (a: number | null, b: number | null) => (a === null && b === null ? 0 : a === null || b === null ? Infinity : a === b ? 0 : Math.abs(a - b) / Math.max(Math.abs(a), Math.abs(b)));
@@ -76,12 +79,13 @@ describe('parity map (ruling R7)', () => {
       }
       for (const k of ['cash', 'buyback', 'shareholder', 'dilution', 'netShareholder', 'multiple', 'pegTrailing']) expect(v2Paths).toContain(`incomeStatement.yields.${k}`);
       for (const h of asset.income_statement!.holders ?? []) {
+        if (NO_V1_LINE[id]?.includes(h.id)) continue;
         expect(v2Paths, `${id} holders ${h.id}`).toContain(`incomeStatement.holders.lines[id=${h.id}].annualized`);
         // AERO (R4): v1's holder flow was the retired series, and lp_rev has no v1 line (PARITY_PATHS.aero).
         if (!R4_CHANGED.includes(id)) expect(v2Paths, `${id} holder flow ${h.id}`).toContain(`incomeStatement.holderFlow.lines[id=${h.id}].gross`);
       }
       for (const r of asset.income_statement!.revenue) {
-        if (R4_CHANGED.includes(id) && r.id === 'lp_rev') continue;
+        if (NO_V1_LINE[id]?.includes(r.id)) continue;
         expect(v2Paths, `${id} revenue ${r.id}`).toContain(`incomeStatement.revenue.lines[id=${r.id}].annualized`);
       }
     }
@@ -104,7 +108,7 @@ describe('parity map (ruling R7)', () => {
       }
       const v1 = V1_GOLDEN[id];
       if (v1.revenue?.basis === 'streams' || v1.revenue?.basis === 'disclosed') {
-        for (const r of asset.income_statement!.revenue) expect(v2Paths, `${id} ${r.id} growth`).toContain(`incomeStatement.revenue.lines[id=${r.id}].growth.annualized`);
+        for (const r of asset.income_statement!.revenue.filter((x) => !NO_V1_LINE[id]?.includes(x.id))) expect(v2Paths, `${id} ${r.id} growth`).toContain(`incomeStatement.revenue.lines[id=${r.id}].growth.annualized`);
       }
       // Phase 3 R1: CAKE's and UNI's volume is not_measured (DefiLlama's gross fees removed), so v2 has no figure to pair.
       if (v1.volume && Array.isArray(asset.income_statement!.volume)) {
@@ -145,6 +149,33 @@ describe('parity map (ruling R7)', () => {
     expect(line('protocol_subsidy').annualized!).toBeGreaterThan(0);
     expect(v2.belowLine.toHolders).toBe(line('vote_incentives').annualized);
     expect(v2.holderFlow.lines.map((l) => l.id)).toEqual(['voter_fees', 'vote_incentives']);
+  });
+
+  it('HYPE (Phase 3 R5): the map names the new line ids, every pair reads its paths, and the figures R5 leaves alone still match', () => {
+    const { v1, v2 } = reports('hype');
+    const pairs = PARITY.hype(v2, v1);
+    expect(pairs.length).toBe(PARITY_PATHS.hype.length);
+    expect(PARITY_PATHS.hype.map((p) => p[1])).toEqual(expect.arrayContaining([
+      'incomeStatement.revenue.lines[id=trading].annualized', 'incomeStatement.revenue.lines[id=reserve_yield].annualized',
+      'incomeStatement.holders.lines[id=af_buyback].annualized', 'incomeStatement.holders.lines[id=reserve_yield_paid].annualized',
+    ]));
+    // burned_fees and burned_fees_paid have no v1 line: no pair names them.
+    expect(PARITY_PATHS.hype.some((p) => p[1].includes('burned_fees'))).toBe(false);
+    const byLabel = new Map(pairs.map(([l, a, b]) => [l, [a, b]] as const));
+    for (const l of ['revenue', 'holders', 'protocol', 'holder flow total', 'revenue line trading', 'holders line af_buyback', 'revenue line reserve_yield']) {
+      expect(byLabel.get(l)![0], `hype ${l}`).toEqual(expect.any(Number));
+      expect(byLabel.get(l)![1], `hype ${l}`).toEqual(expect.any(Number));
+    }
+    // The price and the reserve yield read the same series as before (its synthetic series kept its place).
+    for (const l of ['price', 'revenue line reserve_yield', 'holders line reserve_yield_paid']) {
+      const [a, b] = byLabel.get(l)!;
+      expect(rel(a, b), `hype ${l}`).toBeLessThanOrEqual(REL);
+    }
+    // Trading is the inflow / 0.99; HLP takes 1 percent of it, the fund (af_buyback) 99.
+    const rev = (id: string) => v2.revenue.lines.find((l) => l.id === id)!.annualized!;
+    expect(v2.holders.lines.find((l) => l.id === 'af_buyback')!.annualized).toBeCloseTo(rev('trading') * 0.99, 6);
+    expect(v2.costOfRevenue.lines.find((l) => l.id === 'hlp')!.annualized).toBeCloseTo(rev('trading') * 0.01, 6);
+    expect(v2.holders.lines.find((l) => l.id === 'burned_fees_paid')!.annualized).toBeCloseTo(rev('burned_fees'), 6);
   });
 
   it('VVV revenue growth is a number on both sides (I1: the null = null pair is gone)', () => {

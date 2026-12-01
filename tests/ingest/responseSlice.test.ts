@@ -94,19 +94,22 @@ describe('API sources expose the raw response slice of each value', () => {
     return sourceCtx({ nowIso, http: fakeHttp({ 'https://api.hyperliquid.xyz/info': route }), contract: (n) => contracts[n]! });
   };
 
-  it("hype.fund_buys_daily: a day is the fund's buy fills on the pair that day", async () => {
+  it("hype.fund_fee_buys_daily: a day is the fund's buy fills on the pair that day (its basis and reserve netted beside them)", async () => {
     const today = Date.parse('2026-09-19T00:00:00Z');
     const f = (ms: number, coin: string, side: string, px: string, sz: string) => ({ time: ms, coin, side, px, sz, hash: `0x${ms}` });
-    const fills = [f(today - DAY + 1000, '@107', 'B', '40', '2'), f(today - DAY + 2000, '@107', 'A', '40', '1'), f(today - DAY + 3000, '@1', 'B', '1', '1'), f(today - 2 * DAY + 5, '@107', 'B', '10', '1')];
+    // The last fill is on the read's first day (the window less 3 days), so no day is cap-cut (ruling R3).
+    const fills = [f(today - DAY + 1000, '@107', 'B', '40', '2'), f(today - DAY + 2000, '@107', 'A', '40', '1'), f(today - DAY + 3000, '@1', 'B', '1', '1'), f(today - 2 * DAY + 5, '@107', 'B', '10', '1'), f(today - 6 * DAY + 5, '@107', 'B', '1', '1')];
     const ctx = hypeCtx('2026-09-19T12:00:00.000Z', (_url, body) => {
-      const b = body as { startTime: number; endTime: number };
-      return fills.filter((x) => x.time >= b.startTime && x.time <= b.endTime);
+      const b = body as { type: string; startTime: number; endTime: number };
+      // Oldest first, as the API lists them.
+      return b.type === 'userFillsByTime' ? fills.filter((x) => x.time >= b.startTime && x.time <= b.endTime).sort((x, y) => x.time - y.time) : [];
     });
-    const v = await getAdapter('hype.fund_buys_daily').run(ctx, { pair: '@107', days: 3 });
+    const v = await getAdapter('hype.fund_fee_buys_daily').run(ctx, { pair: '@107', days: 3 });
     if (v.kind !== 'daily_series') throw new Error(v.kind);
     expect(v.points.map((p) => [p.day, p.value, p.slice])).toEqual([
-      ['2026-09-17', 10, [fills[3]]],
-      ['2026-09-18', 80, [fills[0]]],
+      ['2026-09-16', 0, { basis: 'fills', fills: [], reserve_netted: 0 }],
+      ['2026-09-17', 10, { basis: 'fills', fills: [fills[3]], reserve_netted: 0 }],
+      ['2026-09-18', 80, { basis: 'fills', fills: [fills[0]], reserve_netted: 0 }],
     ]);
   });
 

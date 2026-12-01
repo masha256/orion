@@ -39,7 +39,6 @@ export const ADAPTER_SOURCE_TYPES: Readonly<Record<string, SourceType>> = {
   'hype.circulating_supply': 'first_party_api',
   'hype.staked_supply': 'first_party_api',
   'hype.emission_rate_annual': 'first_party_api',
-  'hype.fund_buys_daily': 'first_party_api',
   'hype.reserve_yield_payments': 'first_party_api',
   'hype.spot_balance': 'first_party_api',
   'hype.gross_supply': 'first_party_api',

@@ -213,6 +213,17 @@ ${METRICS_END}`,
 describe('backfillTokens: USD-native first-party rows (ruling R18)', () => {
   const ROOT = fileURLToPath(new URL('../..', import.meta.url));
   const load = (id: string) => parseAssetYaml(readFileSync(`${ROOT}/assets/${id}.yaml`, 'utf8'));
+  /**
+   * HYPE with a DefiLlama series beside its first-party ones (Phase 3 R5 retired af_buyback from the YAML): the test keeps
+   * proving that a DefiLlama-sourced dollar series is never filled.
+   */
+  const hypeWithLlama = () =>
+    parseAssetYaml(
+      readFileSync(`${ROOT}/assets/hype.yaml`, 'utf8').replace(
+        '  flow_usd.reserve_yield:\n',
+        '  flow_usd.af_buyback: { type: flow, unit: usd, cadence: daily, staleness_days: 4, monitor_only: true, source: { type: defillama, slug: hyperliquid, data_type: dailyHoldersRevenue } }\n  flow_usd.reserve_yield:\n',
+      ),
+    );
   const row = async (db: Db, assetId: string, metricKey: string, day: string, value: number, over: { source?: 'api' | 'manual'; detail?: string; periodDays?: number } = {}) =>
     await insertObservation(db, {
       assetId, metricKey, observedAt: new Date(ms(`${day}T00:00:00Z`) + (over.periodDays ?? 1) * 86_400_000).toISOString(), periodDays: over.periodDays ?? 1, value,
@@ -221,21 +232,24 @@ describe('backfillTokens: USD-native first-party rows (ruling R18)', () => {
     });
 
   it('fills token_ref usd, amount = value, no hourly buckets, on the dollar series written before 0005; no RPC or HTTP call; idempotent', async () => {
-    const h = harness(testDb(), { loaded: load('hype') });
+    const loaded = hypeWithLlama();
+    expect(loaded.config.metrics['flow_usd.af_buyback']?.source).toMatchObject({ type: 'defillama' });
+    const h = harness(testDb(), { loaded });
     const db = h.db;
-    const buys = [await row(db, 'hype', 'flow_usd.af_buys_direct', '2026-09-16', 1234.5), await row(db, 'hype', 'flow_usd.af_buys_direct', '2026-09-17', 0)];
+    // The fund's fee buys (hype.fund_fee_buys_daily, dollars priced by the fills; Phase 3 R5 replaced af_buys_direct).
+    const buys = [await row(db, 'hype', 'flow_usd.af_fee_buys', '2026-09-16', 1234.5), await row(db, 'hype', 'flow_usd.af_fee_buys', '2026-09-17', 0)];
     const paid = await row(db, 'hype', 'flow_usd.reserve_yield', '2026-08-26', 52000.25, { periodDays: 30, detail: 'hyperliquid userNonFundingLedgerUpdates a -> b USDC; covers 2026-08-26 to 2026-09-24' });
     // Not first-party dollars: a DefiLlama series (af_buyback), a DefiLlama history row on a dollar metric, a hand-entered row.
     const llama = await row(db, 'hype', 'flow_usd.af_buyback', '2026-09-16', 99, { detail: 'https://api.llama.fi/summary/fees/hyperliquid?dataType=dailyHoldersRevenue' });
-    const llamaHist = await row(db, 'hype', 'flow_usd.af_buys_direct', '2026-09-15', 98, { detail: 'https://api.llama.fi/summary/fees/hyperliquid?dataType=dailyHoldersRevenue' });
-    const manual = await row(db, 'hype', 'flow_usd.af_buys_direct', '2026-09-14', 97, { source: 'manual', detail: 'typed in' });
+    const llamaHist = await row(db, 'hype', 'flow_usd.af_fee_buys', '2026-09-15', 98, { detail: 'https://api.llama.fi/summary/fees/hyperliquid?dataType=dailyHoldersRevenue' });
+    const manual = await row(db, 'hype', 'flow_usd.af_fee_buys', '2026-09-14', 97, { source: 'manual', detail: 'typed in' });
     const before = await snapshot(db);
     const r = await backfillTokens(db, h.loaded, h.deps, {});
     expect(r.refused).toEqual([]);
     expect(r.filled).toBe(3);
     expect(r.skipped).toEqual([
-      { day: '2026-09-14', metricKey: 'flow_usd.af_buys_direct', reason: `the active row #${manual.id} is manual, not the first-party series` },
-      { day: '2026-09-15', metricKey: 'flow_usd.af_buys_direct', reason: `the active row #${llamaHist.id} was read from DefiLlama, not the first-party series` },
+      { day: '2026-09-14', metricKey: 'flow_usd.af_fee_buys', reason: `the active row #${manual.id} is manual, not the first-party series` },
+      { day: '2026-09-15', metricKey: 'flow_usd.af_fee_buys', reason: `the active row #${llamaHist.id} was read from DefiLlama, not the first-party series` },
     ]);
     expect(await getTokensByIds(db, [...buys.map((b) => b.id), paid.id, llama.id, llamaHist.id, manual.id])).toEqual([
       { id: buys[0]!.id, tokenRef: 'usd', amount: 1234.5, hourlyAmounts: null },
