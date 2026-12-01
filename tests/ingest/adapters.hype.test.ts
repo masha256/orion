@@ -923,9 +923,10 @@ describe('hype.supply_burn_daily', () => {
     const price = (h: number) => (h < at(2) ? 30 : h < at(2, 12 * HOUR) ? 40 : 60);
     const w = world({ live: 928, stored, price });
     const v = await run(w);
+    // Ruling R10: each day names the readings around it; a nightly pair is 'measured' (d1 straddles two nightly pairs).
     expect(v.points).toEqual([
-      { day: dayOf(1), value: 24 * 30, amount: 24 },
-      { day: dayOf(2), value: 24 * 50, amount: 24 },
+      { day: dayOf(1), value: 24 * 30, amount: 24, slice: { basis: 'measured', from: iso(at(0, M45)), to: iso(at(2, M45)) } },
+      { day: dayOf(2), value: 24 * 50, amount: 24, slice: { basis: 'measured', from: iso(at(1, M45)), to: iso(at(3, M45)) } },
     ]);
     expect(v.token).toEqual({ tokenRef: REF, symbol: 'HYPE', decimals: null, coingeckoId: null });
     expect(v.warnings ?? []).toEqual([]);
@@ -941,9 +942,9 @@ describe('hype.supply_burn_daily', () => {
     const stored = [gross(at(0), 1000), gross(at(1), 976), gross(at(2), 988)];
     const v = await run(world({ live: 964, stored, nowIso: iso(at(3)) }));
     expect(v.points).toEqual([
-      { day: dayOf(0), value: 24 * 50, amount: 24 },
-      { day: dayOf(1), value: -12 * 50, amount: -12 },
-      { day: dayOf(2), value: 24 * 50, amount: 24 },
+      { day: dayOf(0), value: 24 * 50, amount: 24, slice: { basis: 'measured', from: iso(at(0)), to: iso(at(1)) } },
+      { day: dayOf(1), value: -12 * 50, amount: -12, slice: { basis: 'measured', from: iso(at(1)), to: iso(at(2)) } },
+      { day: dayOf(2), value: 24 * 50, amount: 24, slice: { basis: 'measured', from: iso(at(2)), to: iso(at(3)) } },
     ]);
     expect(v.warnings).toEqual([{ dedupeKey: `hype:supply_rise:${dayOf(1)}`, detail: { day: dayOf(1), burned_hype: -12 } }]);
   });
@@ -981,6 +982,14 @@ describe('hype.supply_burn_daily', () => {
     for (const p of v.points) expect(p.amount).toBeCloseTo(10, 9);
     expect(v.points.reduce((s, p) => s + p.amount!, 0)).toBeCloseTo(280, 6);
     expect(v.detail).toContain(`${dayOf(0)} -> ${dayOf(28)} spread evenly over 28 days`);
+    // Ruling R10: one gap warning, keyed by the earlier reading's day; every day it feeds is 'spread' (d0 straddles a
+    // nightly pair and the gap: spread).
+    expect(v.warnings).toEqual([
+      { dedupeKey: `hype:supply_gap:${dayOf(0)}`, detail: { from: iso(at(0, M45)), to: iso(at(28, M45)), hours: 28 * 24, spread_hype: 280 } },
+    ]);
+    for (const p of v.points) expect(p.slice).toMatchObject({ basis: 'spread', to: iso(at(28, M45)) });
+    expect(v.points[0].slice).toEqual({ basis: 'spread', from: iso(at(-1, M45)), to: iso(at(28, M45)) });
+    expect(v.points[1].slice).toEqual({ basis: 'spread', from: iso(at(0, M45)), to: iso(at(28, M45)) });
   });
 
   it('an unpriced day is not written and is named in the detail; the window is the run backfill days when set', async () => {

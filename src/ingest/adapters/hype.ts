@@ -894,6 +894,8 @@ const fundFeeInflowDaily: AdapterDef = {
   },
 };
 
+/** Two supply readings further apart than this are a gap (ruling R10): a nightly pair is ~24 h, a late or early run a few more. */
+const GAP_MS = 36 * 3_600_000;
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 /**
@@ -984,13 +986,28 @@ const supplyBurnDaily: AdapterDef = {
       points.push({ day, value: tokens * p, amount: tokens });
     }
 
-    // A pair of readings more than a day apart that touches the window: its fall is spread evenly over the gap (§4.4).
-    const gaps: string[] = [];
+    // Ruling R10 (spec §4.4): each written day names the readings around it. A pair more than 36 h apart is a gap: its
+    // fall is spread evenly over it, its days are 'spread' (a day straddling two pairs is 'spread' if either is), and it
+    // warns once, `hype:supply_gap:<day of the earlier reading>`.
+    const pairs: { a: SupplyReading; b: SupplyReading; gap: boolean }[] = [];
     for (let i = 1; i < readings.length; i++) {
-      const a = readings[i - 1];
-      const b = readings[i];
-      const span = Math.floor(b.ms / DAY_MS) - Math.floor(a.ms / DAY_MS);
-      if (span > 1 && b.ms > windowStart && a.ms < todayStart) gaps.push(`${utcDayOf(a.ms)} -> ${utcDayOf(b.ms)} spread evenly over ${span} days`);
+      if (readings[i].ms > readings[i - 1].ms) pairs.push({ a: readings[i - 1], b: readings[i], gap: readings[i].ms - readings[i - 1].ms > GAP_MS });
+    }
+    const flagged = new Set<(typeof pairs)[number]>();
+    for (const point of points) {
+      const start = Date.parse(`${point.day}T00:00:00Z`);
+      const around = pairs.filter((q) => Math.max(q.a.ms, start) < Math.min(q.b.ms, start + DAY_MS));
+      const spread = around.some((q) => q.gap);
+      for (const q of around) if (q.gap) flagged.add(q);
+      point.slice = { basis: spread ? 'spread' : 'measured', from: new Date(around[0].a.ms).toISOString(), to: new Date(around[around.length - 1].b.ms).toISOString() };
+    }
+    const gaps: string[] = [];
+    for (const q of pairs) {
+      if (!flagged.has(q)) continue;
+      const from = new Date(q.a.ms).toISOString();
+      const to = new Date(q.b.ms).toISOString();
+      warnings.push({ dedupeKey: `hype:supply_gap:${utcDayOf(q.a.ms)}`, detail: { from, to, hours: (q.b.ms - q.a.ms) / 3_600_000, spread_hype: q.a.supply - q.b.supply } });
+      gaps.push(`${utcDayOf(q.a.ms)} -> ${utcDayOf(q.b.ms)} spread evenly over ${Math.floor(q.b.ms / DAY_MS) - Math.floor(q.a.ms / DAY_MS)} days`);
     }
     const detail = [
       `hyperliquid spotMetaAndAssetCtxs ${live.pair} totalSupply: ${points.length} days from ${stored.length} readings of ${supplyMetric} and the live ${live.total}, the fall spread over the time between readings (a rise is a negative day), priced at the day mean of ${ref}`,
