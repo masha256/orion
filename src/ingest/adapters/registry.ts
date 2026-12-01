@@ -41,6 +41,11 @@ export interface AdapterDef {
    * row). Absent: the API-flow default (REVISION_DAYS). Ruling R9: the HYPE flows re-read 7 days (spec §4.1).
    */
   revisionDays?(params: Record<string, unknown>): number;
+  /**
+   * True when the flow's daily values may be negative and are written as measured (ruling R16: HYPE's supply burn, where
+   * a supply rise is a negative day, and the fund's fee inflow). Absent: a negative flow value is refused.
+   */
+  signed?(params: Record<string, unknown>): boolean;
 }
 
 /** An `adapter` source as the config holds it. */

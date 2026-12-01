@@ -603,8 +603,9 @@ const fundFeeBuysDaily: AdapterDef = {
   needsRpc: false,
   // USDC spent, priced by the fills themselves (history rows are dollars too): always dollars.
   usdNative: () => true,
-  // Ruling R9: the last 7 written days (the window) are re-read every night (spec §4.1).
-  revisionDays: (p) => number(p, 'days', 7),
+  // Ruling R9 + final review M2: every night re-reads the last 7 closed days, exactly the window. writeApiFlow's range
+  // is the cursor's day + 1 less revisionDays (the night's new day plus revisionDays written days), so days - 1.
+  revisionDays: (p) => number(p, 'days', 7) - 1,
   paramsDoc:
     'pair: the spot pair the fund buys on (e.g. "@107"), fund?: contract name (default assistance_fund), interest?: contract name of the reserve-yield payer (default system_interest), days?: closed UTC days read (default 7; a backfill run reads its own), history_metric?: the stored daily USD series for days before the earliest fill the API serves, url?: the info API. The fund\'s side-B fills per day (px x sz) less the USDC sends interest -> fund in the fund\'s userNonFundingLedgerUpdates, netted first in, first out from the UTC day after each send.',
   validateParams(p) {
@@ -692,8 +693,11 @@ const fundFeeInflowDaily: AdapterDef = {
   needsRpc: false,
   // Fee buys in dollars plus HYPE priced at the day's mean: dollars.
   usdNative: () => true,
-  // Ruling R9: the last 7 written days (the window) are re-read every night (spec §4.1).
-  revisionDays: (p) => number(p, 'days', 7),
+  // Ruling R9 + final review M2: every night re-reads the last 7 closed days, exactly the window. writeApiFlow's range
+  // is the cursor's day + 1 less revisionDays (the night's new day plus revisionDays written days), so days - 1.
+  revisionDays: (p) => number(p, 'days', 7) - 1,
+  // Ruling R16: written as measured, never clamped; a negative day is stored (and warns).
+  signed: () => true,
   paramsDoc:
     'balance_metric: the stored level of the fund\'s HYPE balance (hype.spot_balance, e.g. af_hype_balance), pair: the spot pair the fund buys on (e.g. "@107"), fund?: contract name (default assistance_fund), interest?: contract name of the reserve-yield payer (default system_interest), days?: closed UTC days written (default 7; a backfill run writes its own), history_metric?: the stored daily USD series for days before the earliest fill the API serves, url?: the info API. hype.fund_fee_buys_daily\'s fee buys plus the HYPE that reached the fund without a fill: the balance readings rolled back to 00:00Z by the fills since, less the fills between them, at the day\'s mean hourly price of hyperliquid:spot/<pair>.',
   validateParams(p) {
@@ -728,10 +732,14 @@ const fundFeeInflowDaily: AdapterDef = {
     const buys = await feeBuysByDay(ctx, params, windowStart, todayStart);
     const live = await balanceAt(ctx, params, fundName, fund, BALANCE_COIN);
 
-    // Readings: the stored levels of this fund's balance plus the live one; per UTC day the earliest.
-    const stored = (await ctx.observations(balanceMetric)).filter(
-      (o) => o.periodDays === null && (o.sourceDetail ?? '').toLowerCase().includes(fund.toLowerCase()) && Date.parse(o.observedAt) <= nowMs,
-    );
+    // Readings: the stored levels of this fund's HYPE balance plus the live one; per UTC day the earliest. A stored row is
+    // hype.spot_balance's read of this address and this coin (detail `hyperliquid spotClearinghouseState <address> <coin>`):
+    // a row for another address or another coin is not a reading of the balance the live read takes.
+    const isFundHype = (detail: string | null): boolean => {
+      const [src, kind, address, coin, ...rest] = (detail ?? '').split(' ');
+      return src === 'hyperliquid' && kind === 'spotClearinghouseState' && address?.toLowerCase() === fund.toLowerCase() && coin === BALANCE_COIN && rest.length === 0;
+    };
+    const stored = (await ctx.observations(balanceMetric)).filter((o) => o.periodDays === null && isFundHype(o.sourceDetail) && Date.parse(o.observedAt) <= nowMs);
     const earliest = new Map<string, { ms: number; balance: number }>();
     for (const r of [...stored.map((o) => ({ ms: Date.parse(o.observedAt), balance: o.value })), { ms: nowMs, balance: live }]) {
       const day = utcDayOf(r.ms);
@@ -849,6 +857,10 @@ const fundFeeInflowDaily: AdapterDef = {
   },
 };
 
+/** Ruling R17: a burn day over 10x the median of at least 3 other written days, or over 1,000,000 HYPE, warns. */
+const BURN_SPIKE_MEDIAN_X = 10;
+const BURN_SPIKE_MIN_OTHERS = 3;
+const BURN_SPIKE_ABS_HYPE = 1_000_000;
 /** Two supply readings further apart than this are a gap (ruling R10): a nightly pair is ~24 h, a late or early run a few more. */
 const GAP_MS = 36 * 3_600_000;
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -871,8 +883,11 @@ const supplyBurnDaily: AdapterDef = {
   name: 'hype.supply_burn_daily',
   needsRpc: false,
   computedFrom: ['hype.gross_supply'],
-  // Ruling R9: the last 7 written days (the window) are re-read every night (spec §4.1).
-  revisionDays: (p) => number(p, 'days', 7),
+  // Ruling R9 + final review M2: every night re-reads the last 7 closed days, exactly the window. writeApiFlow's range
+  // is the cursor's day + 1 less revisionDays (the night's new day plus revisionDays written days), so days - 1.
+  revisionDays: (p) => number(p, 'days', 7) - 1,
+  // Ruling R16: written as measured, never clamped; a negative day is stored (and warns).
+  signed: () => true,
   paramsDoc:
     "supply_metric: the stored level of HYPE's gross totalSupply (hype.gross_supply, e.g. hype_supply_gross), history_metric?: the stored total_supply level (hype.total_supply) whose detail records the total, for times before the first supply_metric reading, days?: closed UTC days written (default 7; a backfill run writes its own), token?: the Hyperliquid token id (default the asset's external_ids.hyperliquid_token), url?: the info API. The fall in the gross totalSupply between readings, spread over the time between them (a rise is a negative day and warns), in HYPE, at the day's mean hourly price of hyperliquid:spot/<pair>.",
   validateParams(p) {
@@ -939,6 +954,19 @@ const supplyBurnDaily: AdapterDef = {
         continue;
       }
       points.push({ day, value: tokens * p, amount: tokens });
+    }
+
+    // Ruling R17: a fall far beyond the run's other days (the fund's own HYPE burned or moved off the books would show
+    // here and double count with af_buyback) warns; the value is written as measured. Triggers: over 10x the median of the
+    // other written days (at least 3 of them, median above 0), or over 1,000,000 HYPE.
+    for (const point of points) {
+      const others = points.filter((q) => q !== point).map((q) => q.amount!).sort((a, b) => a - b);
+      const median = others.length === 0 ? null : others.length % 2 === 1 ? others[(others.length - 1) / 2] : (others[others.length / 2 - 1] + others[others.length / 2]) / 2;
+      const ratio = others.length >= BURN_SPIKE_MIN_OTHERS && median !== null && median > 0 && point.amount! > BURN_SPIKE_MEDIAN_X * median;
+      const absolute = point.amount! > BURN_SPIKE_ABS_HYPE;
+      if (ratio || absolute) {
+        warnings.push({ dedupeKey: `hype:burn_spike:${point.day}`, detail: { day: point.day, burned_hype: point.amount!, median_other_days_hype: median, other_days: others.length, trigger: ratio && absolute ? 'median_and_absolute' : ratio ? 'median' : 'absolute' } });
+      }
     }
 
     // Ruling R10 (spec §4.4): each written day names the readings around it. A pair more than 36 h apart is a gap: its

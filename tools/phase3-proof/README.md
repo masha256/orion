@@ -216,6 +216,21 @@ monthly), so a per-day gap swings around payment days; read the windows. It read
 af_fee_inflow's completeness: the ~14% DefiLlama gap (M7) and the +5.2% direct inflow are for the proof to explain,
 not to tune to.
 
+After the release (final review M3, M4):
+
+- **An outage longer than 7 days leaves holes.** Each nightly writes and re-reads only the last 7 closed days of
+  `af_fee_buys`, `af_fee_inflow` and `hype_burned`, so days missed by an outage of more than 7 days stay missing (the
+  report shows them as gaps) until someone runs `job run-now backfill hype --metrics
+  flow_usd.af_fee_buys,flow_usd.af_fee_inflow,flow_usd.hype_burned --backfill-days <N>` (N = days from the first
+  missing day to yesterday). The fee paths can only be rebuilt inside the fills API's memory (the newest 10,000 fills,
+  ~20 days at today's pace) once `flow_usd.af_buys_direct` is purged: a hole older than that stays a hole. Run it as
+  soon as the outage ends.
+- **The burns backfill raises one `hype:supply_gap:<day>` advisory per historical missed nightly.** Every pair of
+  `total_supply` / `hype_supply_gross` readings more than 36 h apart is spread evenly over its days and flagged (ruling
+  R10), so the backfill over 2026-10-03 -> yesterday opens one advisory `cross_check_mismatch` per old missed night.
+  They are expected: list them (`anomalies hype`), check each one's dates against the nights the nightly did not run,
+  and acknowledge them after the release. A gap on a night that did run is not expected: bring it to the thread.
+
 ## Run (controller)
 
 ```bash

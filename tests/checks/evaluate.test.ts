@@ -248,6 +248,62 @@ describe('checks', () => {
     expect((await byId(cvx)).get('crv_paid')).toMatchObject({ status: 'ok', lhs: 9100, rhs: 98 * 91 });
   });
 
+  // Phase 3 R5 spec §7.2 (RET-21 final review I2): HYPE's real af_fee_two_path, the fills path (af_fee_buys) against the
+  // fund's inflow (af_fee_inflow) over 7 days at 10%.
+  describe('HYPE af_fee_two_path (7 days, 10%)', () => {
+    const hype = () => asset('hype');
+    const week = async (buys: number, inflow: number, days = 7) => {
+      for (let i = 0; i < days; i++) {
+        await flow('hype', 'flow_usd.af_fee_buys', addDays(D, -i), buys, 'api');
+        await flow('hype', 'flow_usd.af_fee_inflow', addDays(D, -i), inflow, 'api');
+      }
+    };
+
+    it('is the configured check', () => {
+      expect(resolveChecks(hype()).find((c) => c.id === 'af_fee_two_path')).toEqual({
+        id: 'af_fee_two_path', tolerancePct: 10, auto: false, type: 'two_path', windowDays: 7,
+        a: [{ metric: 'flow_usd.af_fee_buys', factor: 1 }], b: [{ metric: 'flow_usd.af_fee_inflow', factor: 1 }],
+      });
+    });
+
+    it('inside the tolerance: ok, no finding', async () => {
+      await week(100, 108); // 7.4%
+      const r = (await byId(hype())).get('af_fee_two_path')!;
+      expect(r).toMatchObject({ type: 'two_path', status: 'ok', lhs: 700, rhs: 756 });
+      expect(r.gapPct).toBeCloseTo((56 / 756) * 100, 9);
+      expect(r.detail).toMatchObject({ tolerance_pct: 10, window_days: 7, lhs: ['flow_usd.af_fee_buys'], rhs: ['flow_usd.af_fee_inflow'] });
+      expect(await recordChecks(db, 'hype', [...(await byId(hype())).values()], NOW.toISOString())).toEqual([]);
+    });
+
+    it('outside the tolerance (inflow above the buys): a breach, raised as a finding', async () => {
+      await week(100, 115); // 13.0%
+      const r = (await byId(hype())).get('af_fee_two_path')!;
+      expect(r).toMatchObject({ status: 'breach', lhs: 700, rhs: 805 });
+      const raised = await recordChecks(db, 'hype', [r], NOW.toISOString());
+      expect(raised).toHaveLength(1);
+      expect(raised[0]).toMatchObject({ kind: 'check_breach', dedupeKey: 'af_fee_two_path', severity: 'advisory', status: 'open' });
+    });
+
+    it('the inflow below the buys by more than 10%: a breach', async () => {
+      await week(100, 88); // 12%
+      const r = (await byId(hype())).get('af_fee_two_path')!;
+      expect(r).toMatchObject({ status: 'breach', lhs: 700, rhs: 616 });
+      expect(r.gapPct).toBeCloseTo(12, 9);
+    });
+
+    it('a negative inflow day (signed, ruling R16) counts as measured', async () => {
+      await week(100, 100, 6);
+      await flow('hype', 'flow_usd.af_fee_buys', addDays(D, -6), 100, 'api');
+      await flow('hype', 'flow_usd.af_fee_inflow', addDays(D, -6), -20, 'api');
+      expect((await byId(hype())).get('af_fee_two_path')).toMatchObject({ status: 'breach', lhs: 700, rhs: 580 });
+    });
+
+    it('a missing day in the 7: incomplete, never judged', async () => {
+      await week(100, 100, 6);
+      expect((await byId(hype())).get('af_fee_two_path')!.status).toBe('incomplete');
+    });
+  });
+
   it('a breach opens one check_breach anomaly and a second breach bumps occurrences', async () => {
     const lit = asset('lit');
     await level('lit', 'rh_revenue_share_app', `${addDays(D, 1)}T00:45:00.000Z`, 0.4);

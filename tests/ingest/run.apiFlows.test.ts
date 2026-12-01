@@ -1,14 +1,15 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { parseAssetYaml } from '../../src/config/load.js';
 import type { Db } from '../../src/db/connection.js';
 import { listAnomalies } from '../../src/db/anomalies.js';
 import { getCursor } from '../../src/db/fetchCursors.js';
 import { insertObservation, listActiveObservations, listObservations } from '../../src/db/observations.js';
 import { DEFILLAMA_REVISION_DAYS, REVISION_DAYS } from '../../src/ingest/apiFlow.js';
-import { registerAdapter } from '../../src/ingest/adapters/registry.js';
+import { getAdapter, registerAdapter } from '../../src/ingest/adapters/registry.js';
 import { fetchAsset, type FetchResult } from '../../src/ingest/run.js';
+import { addDays } from '../../src/ingest/time.js';
 import type { AdapterWarning, DailyPoint, SourceContext } from '../../src/ingest/types.js';
 import { ADAPTER_SOURCE_TYPES, type SourceType } from '../../src/report/sourceTypes.js';
 import { harness, type Harness } from '../helpers/fetchHarness.js';
@@ -413,5 +414,86 @@ describe('fetchAsset: an adapter series sets its own revision days (ruling R9)',
     // A change inside the last 3 written days is still taken.
     const recent = await fetch(adapterWorld(WITHOUT, { ...BASE, '2026-09-16': 7000 }, h.db));
     expect(recent.written.map((w) => [w.observedAt.slice(0, 10), w.value])).toEqual([['2026-09-17', 7000]]);
+  });
+});
+
+/**
+ * Ruling R16 (RET-21): a flow is written as measured, so a negative day (a supply rise, HYPE reaching the fund less than
+ * the fills) is stored, but only for a metric whose source adapter declares `signed`; every other flow still refuses it.
+ * The real HYPE adapters' registered definitions are used, their reads stubbed.
+ */
+describe('fetchAsset: a signed adapter series stores a negative day (ruling R16)', () => {
+  const PARAMS: Record<string, string> = {
+    'hype.supply_burn_daily': '{ supply_metric: total_supply, days: 7 }',
+    'hype.fund_fee_inflow_daily': '{ pair: "@107", balance_metric: total_supply, days: 7 }',
+    'hype.fund_fee_buys_daily': '{ pair: "@107", days: 7 }',
+  };
+  const POINTS: DailyPoint[] = [{ day: '2026-09-16', value: 10 }, { day: '2026-09-17', value: -5 }, { day: '2026-09-18', value: 20 }];
+  const worldFor = (name: string): Harness => {
+    const yaml = FIXTURE.replace('source: { type: defillama, slug: hyperliquid, data_type: dailyHoldersRevenue }', `source: { type: adapter, name: ${name}, params: ${PARAMS[name]} }`);
+    if (!yaml.includes(name)) throw new Error('the fixture no longer has the line this test edits');
+    vi.spyOn(getAdapter(name), 'run').mockResolvedValue({ kind: 'daily_series', points: POINTS, detail: `stub ${name}` });
+    return harness(testDb(), { loaded: parseAssetYaml(yaml) });
+  };
+  afterAll(() => vi.restoreAllMocks());
+
+  it.each(['hype.supply_burn_daily', 'hype.fund_fee_inflow_daily'])('%s: the negative day is stored with the others', async (name) => {
+    expect(getAdapter(name).signed?.({})).toBe(true);
+    const h = worldFor(name);
+    const r = await fetch(h);
+    expect(r.sources.find((s) => s.sourceId === `adapter:${name}`)).toMatchObject({ status: 'ok', error: null });
+    expect(await byDay(h)).toEqual({ '2026-09-17': 10, '2026-09-18': -5, '2026-09-19': 20 });
+  });
+
+  it('a non-signed adapter (hype.fund_fee_buys_daily) still refuses it: nothing is written', async () => {
+    expect(getAdapter('hype.fund_fee_buys_daily').signed).toBeUndefined();
+    const h = worldFor('hype.fund_fee_buys_daily');
+    const r = await fetch(h);
+    expect(r.sources.find((s) => s.sourceId === 'adapter:hype.fund_fee_buys_daily')).toMatchObject({ status: 'failed' });
+    expect(r.sources.find((s) => s.sourceId === 'adapter:hype.fund_fee_buys_daily')!.error).toMatch(/2026-09-17: -5 is negative/);
+    expect(await byDay(h)).toEqual({});
+  });
+
+  it('only the two HYPE flows are signed', async () => {
+    const { adapterNames } = await import('../../src/ingest/adapters/registry.js');
+    expect(adapterNames().filter((n) => getAdapter(n).signed !== undefined).sort()).toEqual(['hype.fund_fee_inflow_daily', 'hype.supply_burn_daily']);
+  });
+});
+
+/**
+ * Final review M2 (RET-21): a HYPE flow's adapter writes its `days` (7) closed days, and every routine night re-reads
+ * exactly those: the revision range is the window, so no night notes a day "not in the series". The real registered
+ * adapters' revisionDays are used, their reads stubbed to what each returns: the 7 closed days before the run.
+ */
+describe("fetchAsset: the HYPE flows' revision range is their 7-day window (M2)", () => {
+  const PARAMS: Record<string, string> = {
+    'hype.supply_burn_daily': '{ supply_metric: total_supply, days: 7 }',
+    'hype.fund_fee_inflow_daily': '{ pair: "@107", balance_metric: total_supply, days: 7 }',
+    'hype.fund_fee_buys_daily': '{ pair: "@107", days: 7 }',
+  };
+  afterAll(() => vi.restoreAllMocks());
+
+  it.each(Object.keys(PARAMS))('%s: routine nights re-read the last 7 closed days and note no skipped day', async (name) => {
+    const yaml = FIXTURE.replace('source: { type: defillama, slug: hyperliquid, data_type: dailyHoldersRevenue }', `source: { type: adapter, name: ${name}, params: ${PARAMS[name]} }`);
+    const loaded = parseAssetYaml(yaml);
+    // The adapter's window: the `days` closed UTC days before the run's day.
+    vi.spyOn(getAdapter(name), 'run').mockImplementation(async (ctx) => {
+      const today = ctx.nowIso.slice(0, 10);
+      const n = ctx.backfillDays ?? 7;
+      return { kind: 'daily_series', points: Array.from({ length: n }, (_, i) => ({ day: addDays(today, -n + i), value: 100 + i })), detail: `stub ${name}` };
+    });
+    const db = testDb();
+    const nights = ['2026-09-19T00:45:00.000Z', '2026-09-20T00:45:00.000Z', '2026-09-21T00:45:00.000Z'];
+    const notes: string[] = [];
+    for (const at of nights) {
+      const h = harness(db, { loaded, now: new Date(at) });
+      const r = await fetchAsset(h.db, h.loaded, h.deps.now(), h.deps, at === nights[0] ? { backfillDays: 7 } : {});
+      expect(r.sources.find((s) => s.sourceId === `adapter:${name}`)).toMatchObject({ status: 'ok' });
+      if (at !== nights[0]) notes.push(...r.sources.find((s) => s.sourceId === `adapter:${name}`)!.notes);
+    }
+    expect(notes.join('\n')).not.toMatch(/not in the series, skipped/);
+    // The last night's range is its 7 closed days: 09-14 .. 09-20, each re-read (a changed value there supersedes).
+    expect(getAdapter(name).revisionDays!({ days: 7 })).toBe(6);
+    expect((await getCursor(db, 'hype', `adapter:${name}>${METRIC}`))!.lastDay).toBe('2026-09-20');
   });
 });

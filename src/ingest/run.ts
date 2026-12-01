@@ -109,7 +109,7 @@ export interface FetchResult {
  * Another: a monitor-only balance in tokens may read 0 (PUMP's burn wallets hold nothing between burns); it is display
  * data, so a zero is a true reading, not a source failure.
  */
-export function validateReading(def: MetricDef, value: number): string | null {
+export function validateReading(def: MetricDef, value: number, opts: { signed?: boolean } = {}): string | null {
   if (!Number.isFinite(value)) return `${value} is not a finite number`;
   if (def.type === 'level') {
     if (def.unit === 'ratio') return value >= 0 && value <= 1 ? null : `ratio ${value} is outside [0, 1]`;
@@ -117,6 +117,8 @@ export function validateReading(def: MetricDef, value: number): string | null {
     if (value === 0 && def.monitor_only === true && def.unit === 'tokens') return null;
     return value > 0 ? null : `${value} is not positive`;
   }
+  // A signed flow (ruling R16: HYPE's supply burn and fee inflow, written as measured, never clamped) may be negative.
+  if (opts.signed === true) return null;
   return value >= 0 ? null : `${value} is negative`;
 }
 
@@ -347,6 +349,8 @@ export async function fetchAsset(db: Db, loaded: LoadedAsset, now: Date, deps: F
       }
       if (result.value.kind === 'daily_series' && (r.source.type === 'defillama' || r.source.type === 'adapter') && asset.metrics[r.metricKey].type === 'flow') {
         const def = asset.metrics[r.metricKey];
+        // Ruling R16: only an adapter that declares its series signed may write a negative day.
+        const signed = r.source.type === 'adapter' && getAdapter(r.source.name).signed?.(r.source.params) === true;
         // An adapter's warnings (drift, a chain-day priced 95-99%): one advisory anomaly per key per run, whether or not
         // the days are written (the existing kind: adding one needs a migration).
         const warned = new Set<string>();
@@ -360,7 +364,7 @@ export async function fetchAsset(db: Db, loaded: LoadedAsset, now: Date, deps: F
             db, asset, configHash: loaded.hash, metricKey: r.metricKey, scanKey: `${batch.sourceId}>${r.metricKey}`, points: result.value.points, detail: result.value.detail, now,
             backfillDays: opts.backfillDays ?? (r.source.type === 'defillama' ? r.source.backfill_days : historyDays) ?? DEFAULT_API_FLOW_BACKFILL_DAYS, rescan: opts.backfillDays !== undefined,
             revisionDays: r.source.type === 'defillama' ? (r.source.revision_days ?? DEFILLAMA_REVISION_DAYS) : getAdapter(r.source.name).revisionDays?.(r.source.params),
-            adopt: opts.adopt ?? false, dryRun, outcome, validate: (value) => validateReading(def, value),
+            adopt: opts.adopt ?? false, dryRun, outcome, validate: (value) => validateReading(def, value, { signed }),
             ...(result.value.token ? { token: result.value.token } : {}),
           });
           written.push(...flow.written);

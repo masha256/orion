@@ -587,7 +587,8 @@ levels "now", inside that asOf, and moves price, market cap and every yield.
    bring it to the thread, never drop the pin. Read every printed diff path anyway: any `perTokenFdv` revenue /
    grossProfit / holderFlow.total move is a stop (ruling R22: FDV does not move in R1).
 4. **Stage only: the smoke backfill** (ruling R25: the backfill handler's first real run; keyless Hyperliquid). It
-   comes after step 3, so its re-read rows cannot move HYPE's comparison:
+   comes after step 3, so its re-read rows cannot move HYPE's comparison. (Historical, R1: `flow_usd.af_buys_direct`
+   was retired and purged in Phase 3 R5; the line below is not runnable on a release from R5 on.)
    ```
    ssh orion-stage job run-now backfill hype --metrics flow_usd.af_buys_direct --backfill-days 3
    ssh orion-stage jobs --since <iso of the switch>       # repeat until the backfill job is `done`

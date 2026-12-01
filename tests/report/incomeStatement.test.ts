@@ -704,3 +704,26 @@ describe('fix round 1: shape (M1 volume, M6)', () => {
     ]);
   });
 });
+
+/** Ruling R16 (RET-21): a signed flow's negative day (HYPE: a supply rise) is summed as measured, never clamped. */
+describe('a negative day in a signed flow (ruling R16)', () => {
+  it("HYPE: a negative hype_burned day reduces burned fees' window sum by exactly its difference, without failing", () => {
+    const input = syntheticInput(repoAsset('hype'));
+    const base = incomeStatementV2(input);
+    const series = new Map(input.daily.get('flow_usd.hype_burned')!);
+    const day = addDays(input.day, -2);
+    const was = series.get(day)!;
+    expect(was).toBeGreaterThan(0);
+    series.set(day, -5000);
+    const daily = new Map(input.daily).set('flow_usd.hype_burned', series);
+    const v2 = incomeStatementV2({ ...input, daily });
+    const line = (r: IsV2) => r.revenue.lines.find((l) => l.id === 'burned_fees')!;
+    // The line is new (started 2026-10-03): its window is the days measured since, annualized over them.
+    const n = line(base).daysMeasured!;
+    expect(line(v2)).toMatchObject({ method: 'measured', daysMeasured: n });
+    expect(line(v2).windowSum).toBeCloseTo(line(base).windowSum! - was - 5000, 6);
+    expect(line(v2).annualized).toBeCloseTo(line(base).annualized! - ((was + 5000) * 365) / n, 6);
+    expect(v2.revenue.annualized).toBeCloseTo(base.revenue.annualized! - ((was + 5000) * 365) / n, 6);
+    expect(windowSum(daily, ['flow_usd.hype_burned'], input.day, 7)).toBeCloseTo(windowSum(input.daily, ['flow_usd.hype_burned'], input.day, 7)! - was - 5000, 6);
+  });
+});

@@ -689,6 +689,23 @@ describe('hype.fund_fee_inflow_daily', () => {
     expect(ADAPTER_SOURCE_TYPES['hype.fund_fee_inflow_daily']).toBe('first_party_api');
   });
 
+  it("a stored row for another coin or another address is not a reading of the fund's HYPE (M1)", async () => {
+    const fills = [early(1, 1), fill(at(0, 10 * 60_000), 50, 4), fill(at(0, 30 * 60_000), 50, 6), fill(at(0, 5 * HOUR), 50, 20), fill(at(1, 20 * 60_000), 50, 5)];
+    const other = (ms: number, detail: string): Observation => ({ ...reading(ms, 5, ms + 1), sourceDetail: detail });
+    // Earlier on d0 than the HYPE reading: were they read as the balance, d0's start would be theirs.
+    const noise = [
+      other(at(0, 60_000), `hyperliquid spotClearinghouseState ${FUND} USDC`),
+      other(at(0, 2 * 60_000), `hyperliquid spotClearinghouseState ${DEAD} HYPE`),
+      other(at(0, 3 * 60_000), `hyperliquid spotClearinghouseState ${FUND} HYPE2`),
+    ];
+    const w = world({ fills, readings: [...noise, reading(at(0, M45), 1000)], live: 1100, nowIso: iso(at(1, M45)), days: 1 });
+    const v = await run(w);
+    expect(sl(v.points[0])).toMatchObject({ basis: 'measured', b00_start: 990, b00_end: 1095, fill_sz: 30 });
+    // The address matches whatever its case.
+    const upper = world({ fills, readings: [{ ...reading(at(0, M45), 1000), sourceDetail: `hyperliquid spotClearinghouseState ${FUND.toUpperCase().replace('0X', '0x')} HYPE` }], live: 1100, nowIso: iso(at(1, M45)), days: 1 });
+    expect(sl((await run(upper)).points[0])).toMatchObject({ basis: 'measured', b00_start: 990 });
+  });
+
   it('rolls a 00:45Z reading back by the fills since midnight', async () => {
     // d0 00:45 reads 1000 after 4 + 6 HYPE bought since 00:00Z: 990 at 00:00Z. The live read at d1 00:45 (1100) after 5.
     const fills = [early(1, 1), fill(at(0, 10 * 60_000), 50, 4), fill(at(0, 30 * 60_000), 50, 6), fill(at(0, 5 * HOUR), 50, 20), fill(at(1, 20 * 60_000), 50, 5)];
@@ -914,10 +931,11 @@ describe('hype.supply_burn_daily', () => {
     expect(ADAPTER_SOURCE_TYPES['hype.supply_burn_daily']).toBe('first_party_api');
   });
 
-  it('the three HYPE flows re-read 7 written days (their days), the spec revision (ruling R9)', () => {
+  it('the three HYPE flows re-read their 7-day window every night (ruling R9, final review M2)', () => {
     for (const name of ['hype.fund_fee_buys_daily', 'hype.fund_fee_inflow_daily', 'hype.supply_burn_daily']) {
-      expect(getAdapter(name).revisionDays?.({})).toBe(7);
-      expect(getAdapter(name).revisionDays?.({ days: 10 })).toBe(10);
+      // The range is the new day plus revisionDays written days: 6 + 1 = the 7-day window (final review M2).
+      expect(getAdapter(name).revisionDays?.({})).toBe(6);
+      expect(getAdapter(name).revisionDays?.({ days: 10 })).toBe(9);
     }
     // Every other adapter keeps the default (no revisionDays): byte-identical for the other assets.
     expect(adapterNames().filter((n) => getAdapter(n).revisionDays !== undefined)).toEqual(['hype.fund_fee_buys_daily', 'hype.fund_fee_inflow_daily', 'hype.supply_burn_daily']);
@@ -1018,6 +1036,41 @@ describe('hype.supply_burn_daily', () => {
     await expect(run(w, { days: 3 })).rejects.toThrow(/supply_metric/);
     await expect(getAdapter('hype.supply_burn_daily').run({ ...w.ctx, observations: undefined }, w.params)).rejects.toThrow(/stored observations/);
     await expect(getAdapter('hype.supply_burn_daily').run({ ...w.ctx, chainHourPrices: undefined }, w.params)).rejects.toThrow(/chain prices/);
+  });
+
+  describe('burn spike (ruling R17)', () => {
+    /** Nightly readings at 00:00Z of d0..d5 and the live read at d6 00:00Z, with each day's fall given. */
+    const nightly = (falls: number[], start = 10_000_000) => {
+      const supplies = falls.reduce<number[]>((acc, f) => [...acc, acc[acc.length - 1] - f], [start]);
+      return world({ live: supplies[supplies.length - 1], stored: supplies.slice(0, -1).map((s, i) => gross(at(i), s)), nowIso: iso(at(falls.length)), days: falls.length });
+    };
+    const spikes = (v: { warnings?: { dedupeKey: string }[] }) => (v.warnings ?? []).filter((w) => w.dedupeKey.startsWith('hype:burn_spike:'));
+
+    it('a normal series raises none', async () => {
+      const v = await run(nightly([24, 30, 18, 40, 22, 200]));
+      expect(v.points).toHaveLength(6);
+      expect(spikes(v)).toEqual([]);
+    });
+
+    it('a day over 10x the median of the other days warns; its value is unchanged', async () => {
+      const v = await run(nightly([24, 30, 18, 241, 22, 26]));
+      // The others: 18, 22, 24, 26, 30 -> median 24; 241 > 240.
+      expect(spikes(v)).toEqual([{ dedupeKey: `hype:burn_spike:${dayOf(3)}`, detail: { day: dayOf(3), burned_hype: 241, median_other_days_hype: 24, other_days: 5, trigger: 'median' } }]);
+      expect(v.points[3]).toMatchObject({ amount: 241, value: 241 * 50 });
+      // Exactly 10x is not a spike.
+      expect(spikes(await run(nightly([24, 30, 18, 240, 22, 26])))).toEqual([]);
+    });
+
+    it('the median trigger needs at least 3 other days', async () => {
+      expect(spikes(await run(nightly([24, 30, 500])))).toEqual([]);
+      expect(spikes(await run(nightly([24, 30, 20, 500]))).map((w) => w.dedupeKey)).toEqual([`hype:burn_spike:${dayOf(3)}`]);
+    });
+
+    it('a day over 1,000,000 HYPE warns on its own', async () => {
+      const v = await run(nightly([1_000_001, 900_000]));
+      expect(spikes(v)).toEqual([{ dedupeKey: `hype:burn_spike:${dayOf(0)}`, detail: { day: dayOf(0), burned_hype: 1_000_001, median_other_days_hype: 900_000, other_days: 1, trigger: 'absolute' } }]);
+      expect(spikes(await run(nightly([1_000_000, 900_000])))).toEqual([]);
+    });
   });
 
   it('validates its params', () => {

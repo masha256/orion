@@ -36,6 +36,10 @@ describe('validateReading', () => {
     expect(validateReading(def('level', 'ratio'), 1.2)).toMatch(/outside/);
     expect(validateReading(def('schedule', 'x'), 0)).toBeNull();
     expect(validateReading(def('flow', 'x'), -1)).toMatch(/negative/);
+    // Ruling R16: a signed series (the adapter declares it) may be negative; a level is never relaxed by it.
+    expect(validateReading(def('flow', 'x'), -1, { signed: true })).toBeNull();
+    expect(validateReading(def('flow', 'x'), NaN, { signed: true })).toMatch(/finite/);
+    expect(validateReading(def('level', 'usd'), -1, { signed: true })).toMatch(/not positive/);
   });
 
   it('lets a constant source state a structural zero in tokens, and nothing else', () => {
