@@ -1,0 +1,47 @@
+{
+ "_comment": "synthetic `orion report yield hype` JSON (only the fields r5_acceptance.py reads); test data",
+ "asset": "hype",
+ "day": "2026-10-12",
+ "windowDays": 91,
+ "incomeStatement": {
+  "schema": 2,
+  "day": "2026-10-12",
+  "windowDays": 91,
+  "window": {
+   "windowDays": 91,
+   "daysMeasured": 14,
+   "since": "2026-09-29"
+  },
+  "revenue": {
+   "lines": [
+    {
+     "id": "trading",
+     "settlement": "daily",
+     "windowSum": 15556060.606060602,
+     "annualized": 62395188.14518813,
+     "daysMeasured": 14,
+     "provisionalDays": 0,
+     "started": "2026-09-29"
+    },
+    {
+     "id": "burned_fees",
+     "settlement": "daily",
+     "windowSum": 1000000.0,
+     "annualized": 4010989.010989011,
+     "daysMeasured": 10,
+     "provisionalDays": 0,
+     "started": "2026-10-03"
+    },
+    {
+     "id": "reserve_yield",
+     "settlement": "periodic",
+     "windowSum": 2000000.0,
+     "annualized": 8021978.021978022,
+     "daysMeasured": 20,
+     "provisionalDays": 0,
+     "started": "2026-08-26"
+    }
+   ]
+  }
+ }
+}

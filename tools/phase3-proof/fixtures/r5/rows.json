@@ -1,0 +1,309 @@
+{
+ "rows": [
+  {
+   "metric_key": "flow_usd.af_fee_buys",
+   "day": "2026-09-29",
+   "value": 1000000.0,
+   "coverage": {
+    "basis": "history"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_buys",
+   "day": "2026-09-30",
+   "value": 1010000.0,
+   "coverage": {
+    "basis": "history"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_buys",
+   "day": "2026-10-01",
+   "value": 1020000.0,
+   "coverage": {
+    "basis": "history"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_buys",
+   "day": "2026-10-02",
+   "value": 1030000.0,
+   "coverage": {
+    "basis": "history"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_buys",
+   "day": "2026-10-03",
+   "value": 1040000.0,
+   "coverage": {
+    "basis": "history"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_buys",
+   "day": "2026-10-04",
+   "value": 1050000.0,
+   "coverage": {
+    "basis": "fills"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_buys",
+   "day": "2026-10-05",
+   "value": 1060000.0,
+   "coverage": {
+    "basis": "fills"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_buys",
+   "day": "2026-10-06",
+   "value": 1070000.0,
+   "coverage": {
+    "basis": "fills"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_buys",
+   "day": "2026-10-07",
+   "value": 1080000.0,
+   "coverage": {
+    "basis": "fills"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_buys",
+   "day": "2026-10-08",
+   "value": 1090000.0,
+   "coverage": {
+    "basis": "fills"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_buys",
+   "day": "2026-10-09",
+   "value": 1100000.0,
+   "coverage": {
+    "basis": "fills"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_buys",
+   "day": "2026-10-10",
+   "value": 1110000.0,
+   "coverage": {
+    "basis": "fills"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_buys",
+   "day": "2026-10-11",
+   "value": 1120000.0,
+   "coverage": {
+    "basis": "fills"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_buys",
+   "day": "2026-10-12",
+   "value": 1130000.0,
+   "coverage": {
+    "basis": "fills"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_inflow",
+   "day": "2026-09-29",
+   "value": 1000000.0,
+   "coverage": {
+    "basis": "fills_only"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_inflow",
+   "day": "2026-09-30",
+   "value": 1010000.0,
+   "coverage": {
+    "basis": "fills_only"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_inflow",
+   "day": "2026-10-01",
+   "value": 1020000.0,
+   "coverage": {
+    "basis": "fills_only"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_inflow",
+   "day": "2026-10-02",
+   "value": 1030000.0,
+   "coverage": {
+    "basis": "fills_only"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_inflow",
+   "day": "2026-10-03",
+   "value": 1040000.0,
+   "coverage": {
+    "basis": "fills_only"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_inflow",
+   "day": "2026-10-04",
+   "value": 1102500.0,
+   "coverage": {
+    "basis": "measured"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_inflow",
+   "day": "2026-10-05",
+   "value": 1113000.0,
+   "coverage": {
+    "basis": "measured"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_inflow",
+   "day": "2026-10-06",
+   "value": 1123500.0,
+   "coverage": {
+    "basis": "measured"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_inflow",
+   "day": "2026-10-07",
+   "value": 1134000.0,
+   "coverage": {
+    "basis": "measured"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_inflow",
+   "day": "2026-10-08",
+   "value": 1144500.0,
+   "coverage": {
+    "basis": "measured"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_inflow",
+   "day": "2026-10-09",
+   "value": 1155000.0,
+   "coverage": {
+    "basis": "measured"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_inflow",
+   "day": "2026-10-10",
+   "value": 1165500.0,
+   "coverage": {
+    "basis": "measured"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_inflow",
+   "day": "2026-10-11",
+   "value": 1176000.0,
+   "coverage": {
+    "basis": "measured"
+   }
+  },
+  {
+   "metric_key": "flow_usd.af_fee_inflow",
+   "day": "2026-10-12",
+   "value": 1186500.0,
+   "coverage": {
+    "basis": "measured"
+   }
+  },
+  {
+   "metric_key": "flow_usd.hype_burned",
+   "day": "2026-10-03",
+   "value": 100000.0,
+   "coverage": {
+    "basis": "measured"
+   }
+  },
+  {
+   "metric_key": "flow_usd.hype_burned",
+   "day": "2026-10-04",
+   "value": 100000.0,
+   "coverage": {
+    "basis": "measured"
+   }
+  },
+  {
+   "metric_key": "flow_usd.hype_burned",
+   "day": "2026-10-05",
+   "value": 100000.0,
+   "coverage": {
+    "basis": "measured"
+   }
+  },
+  {
+   "metric_key": "flow_usd.hype_burned",
+   "day": "2026-10-06",
+   "value": 100000.0,
+   "coverage": {
+    "basis": "measured"
+   }
+  },
+  {
+   "metric_key": "flow_usd.hype_burned",
+   "day": "2026-10-07",
+   "value": 100000.0,
+   "coverage": {
+    "basis": "measured"
+   }
+  },
+  {
+   "metric_key": "flow_usd.hype_burned",
+   "day": "2026-10-08",
+   "value": 100000.0,
+   "coverage": {
+    "basis": "measured"
+   }
+  },
+  {
+   "metric_key": "flow_usd.hype_burned",
+   "day": "2026-10-09",
+   "value": 100000.0,
+   "coverage": {
+    "basis": "measured"
+   }
+  },
+  {
+   "metric_key": "flow_usd.hype_burned",
+   "day": "2026-10-10",
+   "value": 100000.0,
+   "coverage": {
+    "basis": "measured"
+   }
+  },
+  {
+   "metric_key": "flow_usd.hype_burned",
+   "day": "2026-10-11",
+   "value": 100000.0,
+   "coverage": {
+    "basis": "measured"
+   }
+  },
+  {
+   "metric_key": "flow_usd.hype_burned",
+   "day": "2026-10-12",
+   "value": 100000.0,
+   "coverage": {
+    "basis": "measured"
+   }
+  }
+ ],
+ "rowCount": 38
+}

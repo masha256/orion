@@ -20,6 +20,10 @@ fetches, the runs, the purge and backfill rehearsals) are the controller's; this
 | `r4-allowlist.json` | The R4 gate (Task 10, signed by Mike 2026-11-28): AERO only, the 268 exact paths the prod-copy proof showed differing (old orion-2026.11.21.1 vs new 112b441, D 2026-11-26 and D-91); revenue x[1.00, 1.16], holders x[0.94, 1.04] and cash yield x[0.94, 1.06] ratio-pinned to the signed table, scope/window/`onchain_usd` value-pinned, the rest unbounded. The ratio pins hold at the gate's D only (at D-91 AERO's pre-merger revenue is 0). The 12 other assets have no entry. |
 | `r4-gen-scan.py --scoping <dir> [--indent 10]` | Generates `assets/aero.yaml`'s pool-scan block from the R4 scoping files (`--indent 10` reproduces it byte for byte). |
 | `test_r4.py`, `fixtures/r4/` | All of the above: the acceptance rules, the window and chunk rules, the backfill script in `--fake` mode (happy path, every STOP), the filled allowlist (exact paths, bounds, other assets fail closed), and the generator (`R4_SCOPING_DIR=<scoping dir>` enables the byte-for-byte check). `python3 -m unittest tools/phase3-proof/test_r4.py` |
+| `r5-backfill.sh <stage\|prod> [--expect-purge <n>] [--fake <dir>]`, `r5_check.py` | Phase 3 R5's history step on an env already on the R5 release, history read BEFORE it is purged: refuses the backfill gate and the RPC quiet windows (r4_check.py's rule); one `job run-now backfill hype --metrics flow_usd.af_fee_buys,flow_usd.af_fee_inflow,flow_usd.hype_burned --backfill-days <days 2026-09-29 -> yesterday>`, waited for; the sql-ro check of exactly one active one-day row per day 2026-09-29 -> yesterday (af_fee_buys, af_fee_inflow) and 2026-10-03 -> yesterday (hype_burned), with each metric's per-day basis counts; then the purge of `flow_usd.af_buyback`, `flow_usd.revenue_proxy`, `flow_usd.af_buys_direct` (sql-ro counts and open anomalies, dry run, `--yes` only on a typed `yes`, the dry-run and `--yes` counts printed side by side with the export file, none left after). Sources r3-lib.sh (the ssh call with `-n`, `sql-ro` quoting, `--fake`). |
+| `r5_acceptance.py <report json> <dl-devref json> <rows json> [--window FROM..TO] [--json]` | DEV-ONLY, offline (saved files only): per day 2026-09-29 -> D and per window (the report window, 7-day blocks back from D, each `--window`), `trading` (af_fee_inflow / 0.99) + `burned_fees` (hype_burned) + reserve accrual (the report's reserve_yield windowSum / daysMeasured per day) vs DefiLlama holders revenue, and fee buys vs inflow (the direct share). Reports the DefiLlama gap, never fails on it; exit 1 only when af_fee_inflow misses a day of 2026-09-29..D. `--print-sql` prints the sql-ro export the rows file is. |
+| `r5-allowlist.json` | The R5 gate, SKELETON: HYPE only, every entry a `todo` placeholder (inert); Task 7 (controller) fills exact paths and values from the prod-copy proof. The 12 other assets have no entry. |
+| `test_r5.py`, `fixtures/r5/` | All of the above: the acceptance tables and its one failure (a missing inflow day), the backfill script in `--fake` mode (happy path in order backfill -> verify -> purge, every STOP, nothing purged after one), and the skeleton allowlist. `python3 -m unittest tools/phase3-proof/test_r5.py`; `fixtures/r5/generate.py` rewrites the acceptance fixtures. |
 
 ## Paths
 
@@ -188,6 +192,29 @@ spec's ±3% DefiLlama comparison (dev reference only, never in `src/`): save Ori
 measured), `end` for Orion's stored DefiLlama rows or the prod purge export (stamped D+1 covers D). The
 live golden `tests/live/aeroPoolScan.live.test.ts` (`ORION_LIVE_RPC=1`, RPC URLs from the environment) re-reads
 2026-11-26 against `tests/fixtures/poolscan/live-2026-11-26.json` (0.5% or $1 per chain and figure).
+
+## R5 (HYPE revenue first-party): history and acceptance
+
+`r5-backfill.sh` runs after the deploy, in an order that matters: the fee-buys and inflow adapters take the days the
+fills API no longer serves (it keeps the newest 10,000 fills, ~26 days) from the stored `flow_usd.af_buys_direct` rows
+(ruling R12), so the backfill job and its sql-ro check come first and that metric is purged last. On the old release
+the job is refused (`invalid_backfill_params`: the new metrics are not configured) and so is the purge
+(`purge_configured_metric`). `--backfill-days` is the count of days 2026-09-29 -> yesterday (UTC) at run time (64 on
+2026-12-02); orion-remote takes the metrics comma-separated (`--metrics a,b,c`, it refuses a repeated flag) and hands
+Orion one `--metric` each. hype_burned's first day is 2026-10-03; a row before it, a missing day, a second active row
+or a row that is not one day long STOPs before any purge. A rerun after the purge queues nothing and only verifies
+(the history is gone, so a new backfill could not rebuild those days); a rerun with every day stored skips the job.
+The prompt reads stdin and ssh uses `-n`, so `echo yes | r5-backfill.sh <env>` works once the dry-run lines were
+read. `--expect-purge <n>` pins the total the controller re-read from prod (scoping 2026-12-01: 310 + 421 + 64+).
+
+`r5_acceptance.py` is the spec's section 7.3 DEV-REF table (dev reference only, never in `src/`): save the report
+(`ssh ... report yield hype`, which prints JSON), a DefiLlama `summary/fees/hyperliquid?dataType=dailyHoldersRevenue`
+download (each row stamped 00:00 UTC of the day it covers) and the rows export (`sql-ro` with its `--print-sql` query:
+`{"rows": [{metric_key, day, value, coverage}]}`, or the bare list; `day` is the covered UTC day, `coverage` the row's
+coverage JSON, whose `basis` the table shows). The reserve accrual is the report's mean daily rate (payments are
+monthly), so a per-day gap swings around payment days; read the windows. It reads nothing else and judges only
+af_fee_inflow's completeness: the ~14% DefiLlama gap (M7) and the +5.2% direct inflow are for the proof to explain,
+not to tune to.
 
 ## Run (controller)
 

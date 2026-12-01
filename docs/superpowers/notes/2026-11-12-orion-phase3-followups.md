@@ -231,3 +231,24 @@ Status at the R4 build (`ret-20-aero-pool-scan`, Task 9 RET-204; release block: 
 - **Live golden: OPEN until the controller's run** (`ORION_LIVE_RPC=1 npx vitest run tests/live/aeroPoolScan.live.test.ts`,
   Task 9 Step 1); the R4 allowlist (`tools/phase3-proof/r4-allowlist.json`, todo placeholders) and the DEV-ONLY acceptance
   run (`r4_acceptance.py`) are Task 10's.
+
+## R5 (HYPE revenue first-party, RET-21): closed and carried
+
+Status at the R5 build (`ret-21-hype-revenue`, Task 6 RET-254; history step `tools/phase3-proof/r5-backfill.sh`).
+- **HYPE revenue first-party: CLOSED.** `assets/hype.yaml` reads only Hyperliquid's info API: trading =
+  `flow_usd.af_fee_inflow` / 0.99 (the Assistance Fund's HYPE balance change + its fee buys, critical), burned fees =
+  `flow_usd.hype_burned` (gross totalSupply fall), reserve yield unchanged; `flow_usd.af_fee_buys` is the two_path
+  check's other side (7 days, 10%). DefiLlama's `flow_usd.af_buyback` and `flow_usd.revenue_proxy` and the interim
+  `flow_usd.af_buys_direct` leave the YAML; `r5-backfill.sh` backfills 2026-09-29 -> yesterday first (af_buys_direct is
+  the history for days the fills API no longer serves, ruling R12) and purges all three after (export per env in
+  `~/r5-<env>/exports.txt`). The R2 note "R4-R7: the DefiLlama revenue series": HYPE's part closed; CRV (R7) carried.
+- **The ~14% DefiLlama gap (spec M7): CARRIED to the T7 proof.** Balance + burns + Orion's reserve accrual came out
+  ~14% above DefiLlama's holders revenue at scoping (DefiLlama also folds in AQAv2 reserve yield at a 90% share and
+  priority-fee burns). `r5_acceptance.py` reports it per day and window and never fails on it; T7 explains it.
+- **The +5.2% direct inflow attribution: CARRIED to the T7 proof.** HYPE reaches the fund without a fill (balance path
+  +5.2% over fills, M6); until the proof attributes it (the fund's `userNonFundingLedgerUpdates` HYPE entries by type
+  and counterparty) it counts as trading revenue. If it turns out non-fee, the design changes there, not by tuning.
+- **HLP 1%: protocol rule by Phase 2 decision 7, not in Hyperliquid's docs.** The `hlp` note cites Hyperliquid's docs
+  (Trading > Fees: fees go to HLP, the assistance fund and deployers) for where fees go; the docs state no 1%. The 99/1
+  split is the protocol's since 2025-08-30 as Phase 2 decision 7 took it (ruling R13); flagged to Mike.
+- **Purge export files, per env: CARRIED to R8** (as R4): R5 adds one per env.
