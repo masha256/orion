@@ -23,6 +23,11 @@ export interface DailyPoint {
   slice?: Json;
   /** The day's amount in the series' `token` when it differs from `value` (Solana's supply drop priced in USD). */
   amount?: number;
+  /**
+   * How the day was measured, stored as the row's `coverage` (ruling R11; e.g. HYPE's `{ basis: 'spread', from, to }`).
+   * Absent: the row's coverage is null.
+   */
+  coverage?: Json;
 }
 
 /** `month` is 'YYYY-MM'. */

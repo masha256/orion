@@ -520,6 +520,8 @@ describe('hype.fund_fee_buys_daily', () => {
       ['2026-11-08', 60, 'history', 0],
       ['2026-11-09', 5, 'fills', 0],
     ]);
+    // Ruling R11: each day's basis is also the row's coverage.
+    expect(v.points.map((p) => p.coverage)).toEqual([{ basis: 'history' }, { basis: 'history' }, { basis: 'fills' }]);
     expect(slice(v.points[0]).fills).toEqual([]);
     expect(slice(v.points[1]).fills).toEqual([]);
     // Without a history row d0 and d1 are absent, never 0 and never partial.
@@ -728,6 +730,8 @@ describe('hype.fund_fee_inflow_daily', () => {
     expect(v.points.map((p) => p.value)).toEqual([5000, 6250, 3750]);
     // Every spread day names the pair it came from.
     for (const p of v.points) expect(sl(p)).toMatchObject({ b00_start: 900, b00_end: 1200 });
+    // Ruling R11: the row's coverage marks the basis and the gap's bounds (the readings' days).
+    for (const p of v.points) expect(p.coverage).toEqual({ basis: 'spread', from: dayOf(0), to: dayOf(3) });
     expect(v.warnings).toHaveLength(1);
     expect(v.warnings![0].dedupeKey).toBe(`hype:balance_gap:${dayOf(0)}`);
     expect(v.warnings![0].detail).toMatchObject({ from: dayOf(0), to: dayOf(3) });
@@ -754,6 +758,8 @@ describe('hype.fund_fee_inflow_daily', () => {
       [dayOf(4), 'measured', 2500 + 250],
     ]);
     expect(sl(v.points[0])).toEqual({ basis: 'fills_only', b00_start: null, b00_end: null, fill_sz: 10, direct_hype: null, price: null, fee_buys: 500 });
+    // Ruling R11: the row's coverage carries the basis.
+    expect(v.points.map((p) => p.coverage)).toEqual([{ basis: 'fills_only' }, { basis: 'fills_only' }, { basis: 'fills_only' }, { basis: 'measured' }, { basis: 'measured' }]);
     // The release night: no stored reading yet, only the live read today: every closed day is fills_only (never 0, never skipped).
     const first = await run(world({ fills, readings: [], live: 1100, nowIso: iso(at(5, M45)), days: 5 }));
     expect(first.points.map((p) => [sl(p).basis, p.value])).toEqual([['fills_only', 500], ['fills_only', 1000], ['fills_only', 1500], ['fills_only', 2000], ['fills_only', 2500]]);
@@ -925,11 +931,13 @@ describe('hype.supply_burn_daily', () => {
     const v = await run(w);
     // Ruling R10: each day names the readings around it; a nightly pair is 'measured' (d1 straddles two nightly pairs).
     expect(v.points).toEqual([
-      { day: dayOf(1), value: 24 * 30, amount: 24, slice: { basis: 'measured', from: iso(at(0, M45)), to: iso(at(2, M45)) } },
-      { day: dayOf(2), value: 24 * 50, amount: 24, slice: { basis: 'measured', from: iso(at(1, M45)), to: iso(at(3, M45)) } },
+      { day: dayOf(1), value: 24 * 30, amount: 24, slice: { basis: 'measured', from: iso(at(0, M45)), to: iso(at(2, M45)) }, coverage: { basis: 'measured', from: iso(at(0, M45)), to: iso(at(2, M45)) } },
+      { day: dayOf(2), value: 24 * 50, amount: 24, slice: { basis: 'measured', from: iso(at(1, M45)), to: iso(at(3, M45)) }, coverage: { basis: 'measured', from: iso(at(1, M45)), to: iso(at(3, M45)) } },
     ]);
     expect(v.token).toEqual({ tokenRef: REF, symbol: 'HYPE', decimals: null, coingeckoId: null });
     expect(v.warnings ?? []).toEqual([]);
+    // Ruling R11: the row's coverage is the slice.
+    for (const p of v.points) expect(p.coverage).toEqual(p.slice);
     expect(w.priced).toEqual([[REF, at(0), at(3)]]);
     expect(w.http.calls).toEqual([CALL({ type: 'spotMetaAndAssetCtxs' })]);
     // d0 starts before the first gross reading, so total_supply is read (it has no row here).
@@ -942,9 +950,9 @@ describe('hype.supply_burn_daily', () => {
     const stored = [gross(at(0), 1000), gross(at(1), 976), gross(at(2), 988)];
     const v = await run(world({ live: 964, stored, nowIso: iso(at(3)) }));
     expect(v.points).toEqual([
-      { day: dayOf(0), value: 24 * 50, amount: 24, slice: { basis: 'measured', from: iso(at(0)), to: iso(at(1)) } },
-      { day: dayOf(1), value: -12 * 50, amount: -12, slice: { basis: 'measured', from: iso(at(1)), to: iso(at(2)) } },
-      { day: dayOf(2), value: 24 * 50, amount: 24, slice: { basis: 'measured', from: iso(at(2)), to: iso(at(3)) } },
+      { day: dayOf(0), value: 24 * 50, amount: 24, slice: { basis: 'measured', from: iso(at(0)), to: iso(at(1)) }, coverage: { basis: 'measured', from: iso(at(0)), to: iso(at(1)) } },
+      { day: dayOf(1), value: -12 * 50, amount: -12, slice: { basis: 'measured', from: iso(at(1)), to: iso(at(2)) }, coverage: { basis: 'measured', from: iso(at(1)), to: iso(at(2)) } },
+      { day: dayOf(2), value: 24 * 50, amount: 24, slice: { basis: 'measured', from: iso(at(2)), to: iso(at(3)) }, coverage: { basis: 'measured', from: iso(at(2)), to: iso(at(3)) } },
     ]);
     expect(v.warnings).toEqual([{ dedupeKey: `hype:supply_rise:${dayOf(1)}`, detail: { day: dayOf(1), burned_hype: -12 } }]);
   });
@@ -990,6 +998,7 @@ describe('hype.supply_burn_daily', () => {
     for (const p of v.points) expect(p.slice).toMatchObject({ basis: 'spread', to: iso(at(28, M45)) });
     expect(v.points[0].slice).toEqual({ basis: 'spread', from: iso(at(-1, M45)), to: iso(at(28, M45)) });
     expect(v.points[1].slice).toEqual({ basis: 'spread', from: iso(at(0, M45)), to: iso(at(28, M45)) });
+    expect(v.points[1].coverage).toEqual({ basis: 'spread', from: iso(at(0, M45)), to: iso(at(28, M45)) });
   });
 
   it('an unpriced day is not written and is named in the detail; the window is the run backfill days when set', async () => {

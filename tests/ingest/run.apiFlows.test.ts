@@ -391,6 +391,18 @@ describe('fetchAsset: an adapter series sets its own revision days (ruling R9)',
     expect((await byDay(h))['2026-09-12']).toBe(BASE['2026-09-11']);
   });
 
+  it("a point's coverage is stored in the row's coverage column; a point without it stores null (ruling R11)", async () => {
+    const h = adapterWorld(WITHOUT, { '2026-09-17': 1, '2026-09-18': 2 });
+    state.points = [{ day: '2026-09-17', value: 1, coverage: { basis: 'spread', from: '2026-09-16', to: '2026-09-19' } }, { day: '2026-09-18', value: 2 }];
+    const r = await fetch(h);
+    expect(r.written.map((w) => w.observedAt.slice(0, 10))).toEqual(['2026-09-18', '2026-09-19']);
+    const rows = await h.db.all<{ day: string; coverage: unknown }>(`SELECT to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD') AS day, coverage FROM observations WHERE metric_key = '${METRIC}' ORDER BY observed_at`);
+    expect(rows).toEqual([
+      { day: '2026-09-18', coverage: { basis: 'spread', from: '2026-09-16', to: '2026-09-19' } },
+      { day: '2026-09-19', coverage: null },
+    ]);
+  });
+
   it(`an adapter without it keeps the ${REVISION_DAYS}-day behaviour`, async () => {
     expect(REVISION_DAYS).toBe(3);
     const h = adapterWorld(WITHOUT, BASE);

@@ -675,6 +675,8 @@ const fundFeeBuysDaily: AdapterDef = {
     const points: DailyPoint[] = [...r.days.values()].map((d) => ({
       day: d.day,
       value: d.netUsd,
+      // Ruling R11: the day's basis is the row's coverage.
+      coverage: { basis: d.basis },
       slice: {
         basis: d.basis,
         fills: d.fills.map((f) => f.raw),
@@ -822,7 +824,7 @@ const fundFeeInflowDaily: AdapterDef = {
     });
 
     // Each day's direct HYPE, from the pair of readings around it.
-    type Direct = { basis: 'measured' | 'spread'; b00Start: number; b00End: number; direct: number };
+    type Direct = { basis: 'measured' | 'spread'; b00Start: number; b00End: number; direct: number; from: string; to: string };
     const direct = new Map<string, Direct>();
     const brokenPairs: string[] = [];
     const warnings: AdapterWarning[] = [];
@@ -837,14 +839,14 @@ const fundFeeInflowDaily: AdapterDef = {
       }
       const total = b.b00 - a.b00 - span.reduce((s, ms) => s + sizeOn(ms).sz, 0);
       if (span.length === 1) {
-        direct.set(a.day, { basis: 'measured', b00Start: a.b00, b00End: b.b00, direct: total });
+        direct.set(a.day, { basis: 'measured', b00Start: a.b00, b00End: b.b00, direct: total, from: a.day, to: b.day });
         continue;
       }
       const usd = span.map((ms) => sizeOn(ms).usd);
       const usdSum = usd.reduce((s, x) => s + x, 0);
       span.forEach((ms, k) => {
         const share = usdSum > 0 ? (total * usd[k]) / usdSum : total / span.length;
-        direct.set(utcDayOf(ms), { basis: 'spread', b00Start: a.b00!, b00End: b.b00!, direct: share });
+        direct.set(utcDayOf(ms), { basis: 'spread', b00Start: a.b00!, b00End: b.b00!, direct: share, from: a.day, to: b.day });
       });
       warnings.push({ dedupeKey: `hype:balance_gap:${a.day}`, detail: { from: a.day, to: b.day, days: span.length, b00_start: a.b00, b00_end: b.b00, direct_hype: total } });
     }
@@ -867,7 +869,7 @@ const fundFeeInflowDaily: AdapterDef = {
       const d = ms >= firstReadingDay ? direct.get(day) : undefined;
       if (d === undefined) {
         count.fills_only++;
-        points.push({ day, value: fee.netUsd, slice: { basis: 'fills_only', b00_start: null, b00_end: null, fill_sz: fee.sz, direct_hype: null, price: null, fee_buys: fee.netUsd } });
+        points.push({ day, value: fee.netUsd, coverage: { basis: 'fills_only' }, slice: { basis: 'fills_only', b00_start: null, b00_end: null, fill_sz: fee.sz, direct_hype: null, price: null, fee_buys: fee.netUsd } });
         continue;
       }
       if (d.direct < 0) warnings.push({ dedupeKey: `hype:direct_negative:${day}`, detail: { day, direct_hype: d.direct, b00_start: d.b00Start, b00_end: d.b00End, fill_sz: fee.sz, basis: d.basis } });
@@ -880,6 +882,8 @@ const fundFeeInflowDaily: AdapterDef = {
       points.push({
         day,
         value: fee.netUsd + d.direct * p,
+        // Ruling R11: the row's coverage; a spread day carries the gap's bounds (the readings' days).
+        coverage: d.basis === 'spread' ? { basis: 'spread', from: d.from, to: d.to } : { basis: 'measured' },
         slice: { basis: d.basis, b00_start: d.b00Start, b00_end: d.b00End, fill_sz: fee.sz, direct_hype: d.direct, price: p, fee_buys: fee.netUsd },
       });
     }
@@ -1000,6 +1004,8 @@ const supplyBurnDaily: AdapterDef = {
       const spread = around.some((q) => q.gap);
       for (const q of around) if (q.gap) flagged.add(q);
       point.slice = { basis: spread ? 'spread' : 'measured', from: new Date(around[0].a.ms).toISOString(), to: new Date(around[around.length - 1].b.ms).toISOString() };
+      // Ruling R11: the same marks are the row's coverage.
+      point.coverage = point.slice;
     }
     const gaps: string[] = [];
     for (const q of pairs) {
