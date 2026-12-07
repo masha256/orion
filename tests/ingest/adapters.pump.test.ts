@@ -26,7 +26,7 @@ import {
   TERMINAL_EXPECTED, TERMINAL_METRIC, TERMINAL_SWEEPS, terminalChain, terminalParams, terminalRun, TREASURY,
 } from '../helpers/pumpChain.js';
 import {
-  accountsRead, B, b58decode, BUYBACK_WALLET, Chain, CLAIMER, CLAIMS, clone, curveChain, curveRun, GLOBAL_CONFIG, globalConfigData, HEAD, METRIC, PARAMS, pumpBase,
+  accountsRead, B, b58decode, BUYBACK_WALLET, Chain, CLAIMER, CLAIMS, clone, curveChain, curveRun, GLOBAL_CONFIG, globalConfigData, HEAD, METRIC, PARAMS, PAYER, pumpBase,
   RECIPIENTS, ROOT, SCANS, snapData, snapTotal, SOL, SOL_REF, swapChain, swapParams, swapRun, SWAP_METRICS, SWEEP_TX, SWEEPER, sweepEventLog, tx, txOf, vaultData,
   VAULT_NAMES, VAULTS, type ClaimRow, type CurveWorld, type RunOpts, type SwapMint,
 } from '../helpers/pumpChain.js';
@@ -1093,7 +1093,7 @@ describe('pump.app_fees_daily', () => {
     expect(p.value).toBe(12_593.923405);
     expect(p.amount).toBeUndefined();
     expect(v.token).toEqual(USD_TOKEN);
-    expect(v.warnings).toBeUndefined();
+    expect(v.warnings?.map((w) => w.dedupeKey)).toEqual(['pump:app_fee_excluded_inflow:2026-12-05']);
     expect(r.storedAsked).toEqual([APP_FEE_METRIC]);
     expect(r.priceAsked).toEqual([]);
     // Every tx of the day read once; the scan account read once (its mint), before any signature page.
@@ -1119,6 +1119,47 @@ describe('pump.app_fees_daily', () => {
     });
     expect(APP_FEE_EXPECTED.sample_payouts).toBe(5);
     expect(p.value).toBe(12_593.923405);
+  });
+
+  it('warns once per day on excluded inflows, with their count, raw USDC and signers; the value still excludes them', async () => {
+    const v = (await appFeeSettled(appFeeChain(appFeeSampleRows())).result) as Series;
+    const signers = [...new Set(APP_FEE_EXPECTED.sample_excluded_inflows.flatMap((e) => e.signers))].sort();
+    expect(v.warnings).toEqual([{
+      dedupeKey: 'pump:app_fee_excluded_inflow:2026-12-05',
+      detail: { day: '2026-12-05', excluded_inflow_txs: 2, excluded_inflow_raw: 5_000_000_001_000, signers, note: expect.stringMatching(/not signed by the fee wallet/) },
+    }]);
+    expect(v.points[0]!.value).toBe(12_593.923405);
+    // A day without one: no warning.
+    const quiet = (await appFeeSettled(appFeeChain(APP_SWEEPS.slice(0, 2).map((body) => ({ body })))).result) as Series;
+    expect(quiet.warnings).toBeUndefined();
+  });
+
+  it('"signed by the fee wallet" means its signer set, not its account keys', async () => {
+    const SWEEP0_RAW = 366_070_300;
+    // The 1000-raw inflow with KfHbT5 appended as a read-only unsigned key: still an excluded inflow.
+    const dust = clone(APP_FEE_SAMPLE.find((t) => sigOf(t) === APP_FEE_EXPECTED.sample_excluded_inflows.find((e) => e.usdc_raw === 1000)!.sig)!);
+    const m = dust.transaction.message as { accountKeys: string[]; header: { numReadonlyUnsignedAccounts: number; numRequiredSignatures: number } };
+    expect(m.accountKeys).not.toContain(APP_FEE_WALLET);
+    m.accountKeys.push(APP_FEE_WALLET);
+    m.header.numReadonlyUnsignedAccounts++;
+    dust.meta!.preBalances!.push(0);
+    dust.meta!.postBalances!.push(0);
+    expect(accountKeysOf(dust)).toContain(APP_FEE_WALLET);
+    const v = (await appFeeSettled(appFeeChain([{ body: dust }, { body: APP_SWEEPS[0]! }])).result) as Series;
+    expect(v.points[0]!.slice).toMatchObject({ fee_raw: SWEEP0_RAW, sweeps: 1, excluded_inflow_txs: 1, excluded_inflow_raw: 1000 });
+    // A sweep whose fee payer is another wallet: KfHbT5 is the second signer, and it is still a sweep.
+    const paid = clone(APP_SWEEPS[0]!);
+    const pm = paid.transaction.message as { accountKeys: string[]; header: { numRequiredSignatures: number }; instructions: { accounts: number[]; programIdIndex: number }[] };
+    pm.accountKeys.unshift(PAYER);
+    pm.header.numRequiredSignatures = 2;
+    for (const ix of pm.instructions) { ix.programIdIndex++; ix.accounts = ix.accounts.map((a) => a + 1); }
+    paid.transaction.signatures.push('PayerSig');
+    paid.meta!.preBalances!.unshift(SOL);
+    paid.meta!.postBalances!.unshift(SOL - 5000);
+    for (const b of [...paid.meta!.preTokenBalances!, ...paid.meta!.postTokenBalances!]) b.accountIndex = (b.accountIndex as number) + 1;
+    expect(accountKeysOf(paid).indexOf(APP_FEE_WALLET)).toBe(1);
+    const w = (await appFeeSettled(appFeeChain([{ body: paid }])).result) as Series;
+    expect(w.points[0]!.slice).toMatchObject({ fee_raw: SWEEP0_RAW, sweeps: 1, excluded_inflow_txs: 0 });
   });
 
   it('a fee-wallet-signed tx that lowers the scan account is a payout, never a negative sweep; no change is other', async () => {

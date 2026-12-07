@@ -943,7 +943,8 @@ function appFeeTx(tx: SolanaFullTx, scan: string, feeWallet: string): AppFeeTx {
  * `scan_account` (4iWr1P…) about 400 times a day. Day d = Σ over 4iWr1P's successful txs in [B(d), B(d+1)) signed by the
  * fee wallet of 4iWr1P's USDC increase (post − pre token balance). 4iWr1P's other txs are read too (~4.2k a day: each must
  * be fetched to classify it) but are not fees: an inflow the fee wallet did not sign (e.g. the 5,000,000 USDC treasury
- * top-up of 12-05) is excluded, counted, summed and listed (`excluded_inflows`, the first 20) in the slice; a decrease (the
+ * top-up of 12-05) is excluded, counted, summed and listed (`excluded_inflows`, the first 20) in the slice and warned once a
+ * day (`pump:app_fee_excluded_inflow:<d>`: a second or rotated sweeper would show there); a decrease (the
  * ~3.8k payouts a day) is counted (`payouts`), never valued. 4iWr1P's mint is checked (one account read: an SPL token
  * account of USDC) before any scan, and so is every token balance of it a tx holds; a mismatch fails the read. Days that
  * start before `valid_from` (4iWr1P's first tx, 2026-10-19 20:17Z) are not written; a day with no sweep by the fee wallet
@@ -976,6 +977,7 @@ async function appFeesDaily(ctx: SourceContext, params: Record<string, unknown>)
 
   const boundary = boundaries(reader);
   const points: DailyPoint[] = [];
+  const warnings: AdapterWarning[] = [];
   const read: string[] = [];
   for (const day of plan.todo) {
     const b0 = await boundary(day);
@@ -1005,6 +1007,14 @@ async function appFeesDaily(ctx: SourceContext, params: Record<string, unknown>)
           `${inflows.length} excluded inflows, ${other} other); sweeps run ~400 a day: the sweep path moved or the read broke, never 0`,
       );
     }
+    // A sweeper pump added or rotated to would land here: warned, so a partial rotation does not lower the value unseen.
+    if (inflows.length > 0) {
+      const signers = [...new Set(inflows.slice(0, LISTED_INFLOWS).flatMap((i) => i.signers))].sort();
+      warnings.push({
+        dedupeKey: `pump:app_fee_excluded_inflow:${day}`,
+        detail: { day, excluded_inflow_txs: inflows.length, excluded_inflow_raw: rawJson(inflowRaw, `${day} excluded inflows`), signers, note: `USDC inflows into ${scan} not signed by the fee wallet ${feeWallet}: not fees, excluded (signers of the listed ones)` },
+      });
+    }
     points.push({
       day, value: Number(feeRaw) / 10 ** USDC_DECIMALS,
       slice: {
@@ -1026,6 +1036,7 @@ async function appFeesDaily(ctx: SourceContext, params: Record<string, unknown>)
       `pump app fees (USDC, ${points.length} day${points.length === 1 ? '' : 's'}: ${points.map((p) => (p.slice as { sweeps: number }).sweeps).reduce((a, b) => a + b, 0)} sweeps by ${feeWallet} into ${scan}): ` +
       `days ${list(points.map((p) => p.day))}; already stored: ${list(plan.stored)}${left}${early}; ${list(read)}; ` +
       `${scan} is a USDC token account (read at slot ${slot}); inflows not signed by ${feeWallet} and all outflows are not fees; ${reader.stats.requests} RPC requests`,
+    ...(warnings.length > 0 ? { warnings } : {}),
   };
 }
 
