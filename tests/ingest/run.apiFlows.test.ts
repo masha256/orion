@@ -454,9 +454,9 @@ describe('fetchAsset: a signed adapter series stores a negative day (ruling R16)
     expect(await byDay(h)).toEqual({});
   });
 
-  it('only the two HYPE flows are signed', async () => {
+  it('only the two HYPE flows and PUMP\'s Terminal fees (cashback above the day\'s fees, RET-268) are signed', async () => {
     const { adapterNames } = await import('../../src/ingest/adapters/registry.js');
-    expect(adapterNames().filter((n) => getAdapter(n).signed !== undefined).sort()).toEqual(['hype.fund_fee_inflow_daily', 'hype.supply_burn_daily']);
+    expect(adapterNames().filter((n) => getAdapter(n).signed !== undefined).sort()).toEqual(['hype.fund_fee_inflow_daily', 'hype.supply_burn_daily', 'pump.terminal_fees_daily']);
   });
 });
 

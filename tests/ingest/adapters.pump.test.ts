@@ -19,6 +19,10 @@ import { ADAPTER_ORIGINS } from '../../src/provenance/origin.js';
 import { ADAPTER_SOURCE_TYPES } from '../../src/report/sourceTypes.js';
 import type { FakeHttp } from '../helpers/fakeHttp.js';
 import {
+  AGENT, agentTrade, CASHBACK, FEE_WALLET, MAYHEM_METRIC, mayhemChain, mayhemParams, mayhemRun, mayhemSweep, RESERVED, RESERVED_NAMES, sweepRow, TERMINAL_BUYBACK,
+  TERMINAL_EXPECTED, TERMINAL_METRIC, TERMINAL_SWEEPS, terminalChain, terminalParams, terminalRun, TREASURY,
+} from '../helpers/pumpChain.js';
+import {
   accountsRead, B, b58decode, BUYBACK_WALLET, Chain, CLAIMER, CLAIMS, clone, curveChain, curveRun, GLOBAL_CONFIG, globalConfigData, HEAD, METRIC, PARAMS, pumpBase,
   RECIPIENTS, ROOT, SCAN, snapData, snapTotal, SOL, SOL_REF, swapChain, swapParams, swapRun, SWAP_METRICS, SWEEP_TX, SWEEPER, sweepEventLog, tx, txOf, vaultData,
   VAULT_NAMES, VAULTS, type ClaimRow, type CurveWorld, type RunOpts, type SwapMint,
@@ -671,5 +675,239 @@ describe('pump.pumpswap_fees_daily', () => {
     for (const k of ['global_config', 'claimer', 'scan_account']) expect(v({ ...sol, [k]: 'Bad Name' })).toContain(`${k} must be a contract name`);
     for (const bad of [undefined, '2026-11-25', '2026-11-25T21:10:00', '2026-13-25T21:10:00Z', 5]) expect(v({ ...sol, valid_from: bad })).toContain('valid_from must be an ISO instant like 2026-11-25T21:10:00Z');
     expect(v({ ...sol, extra: 1 })).toContain('unknown param "extra"');
+  });
+});
+
+// ---- pump.mayhem_fees_daily ------------------------------------------------------------------------------------------
+
+// The real SweepFees txs (tests/fixtures/pump/tx/mayhem_sweep_at_*): signed by the agent Gygj9, they drain the 8 reserved
+// recipients and their 8 WSOL ATAs. The reserved accounts lose exactly the agent's inflow plus the tx fee the agent pays.
+const MAYHEM = {
+  '2026-12-03': { at: '2026-12-04', reserved: 723_692_717_337, agent: 723_692_702_762, fee: 14_575, wsol: 22_591_319_915, sig: '5mWpRNm1mtXM8MMBh7cA8Hbt2Z8LHshKfVe1SB5edWiNSQs38dRUUhaikDC4E49P7BUN5243n8v7basSopStH5no' },
+  '2026-12-04': { at: '2026-12-05', reserved: 895_673_322_250, agent: 895_673_306_269, fee: 15_981, wsol: 15_256_403_794, sig: '2HgVxYRHPqD9rd1UqVbnT1w6Zx5RKSeJUjbpTkDHrgusbYjddoXe4Ek2XCyshpwZZrAnfX2XrSHzUVdaDRFT6AaT' },
+  '2026-12-05': { at: '2026-12-06', reserved: 758_679_885_741, agent: 758_679_873_403, fee: 12_338, wsol: 19_366_381_413, sig: '4XLd6af2vkuryGAfPqiL5vCtCP1YE75YTZEQVoWwkV1uRGxicSAkAmaeji8tpvex2W5MkaBJqUrSBsRYq9MU9938' },
+} as const;
+const mayhemSettled = (chain: ReturnType<typeof mayhemChain>, o: RunOpts = {}) => {
+  const r = mayhemRun(chain, o);
+  return { ...r, result: settle(r.result) };
+};
+/** Day 12-05 alone (its sweep at 12-06 00:00Z): the clock on 12-06, 12-03 and 12-04 stored. */
+const DAY5 = { now: '2026-12-06T03:00:00.000Z', stored: ['2026-12-03', '2026-12-04'] };
+const dayStartSec = (d: string) => Date.parse(`${d}T00:00:00Z`) / 1000;
+
+describe('pump.mayhem_fees_daily', () => {
+  it('is registered on the log_scan rung (rows onchain by the rung), and reads no EVM chain', () => {
+    expect(adapterNames()).toContain('pump.mayhem_fees_daily');
+    expect(ADAPTER_SOURCE_TYPES['pump.mayhem_fees_daily']).toBe('log_scan');
+    expect(ADAPTER_ORIGINS['pump.mayhem_fees_daily']).toBeUndefined();
+    expect(getAdapter('pump.mayhem_fees_daily').needsRpc).toBe(false);
+    expect(chainOfSource(pumpBase, { type: 'adapter', name: 'pump.mayhem_fees_daily', params: mayhemParams() })).toBe('solana:mainnet');
+  });
+
+  it('the fixtures: Global\'s reserved list is the 8 drained accounts; each drained WSOL ATA loses its WSOL as lamports', () => {
+    expect(RESERVED).toEqual(decodeGlobal(snapData('pump_global')).reservedFeeRecipients);
+    for (const { at, reserved, agent, fee, wsol } of Object.values(MAYHEM)) {
+      const t = mayhemSweep(at);
+      expect(t.blockTime).toBe(dayStartSec(at));
+      expect(t.meta!.logMessages).toContain('Program log: Instruction: SweepFees');
+      const keys = t.transaction.message.accountKeys.map((k) => (typeof k === 'string' ? k : k.pubkey));
+      expect(keys[0]).toBe(AGENT);
+      const bal = lamportBalances(t);
+      const lost = (a: string) => bal.get(a)!.pre - bal.get(a)!.post;
+      const atas = (t.meta!.postTokenBalances ?? []).filter((b) => RESERVED.includes(b.owner!) && b.mint === SOL_MINT).map((b) => keys[b.accountIndex]!);
+      expect(atas).toHaveLength(8);
+      expect(atas.reduce((s, a) => s + lost(a), 0n)).toBe(BigInt(wsol));
+      expect([...RESERVED, ...atas].reduce((s, a) => s + lost(a), 0n)).toBe(BigInt(reserved));
+      const gained = bal.get(AGENT)!.post - bal.get(AGENT)!.pre;
+      expect(gained).toBe(BigInt(agent));
+      expect(BigInt(reserved) - gained).toBe(BigInt(fee));
+      expect((t.meta as unknown as { fee: number }).fee).toBe(fee);
+    }
+  });
+
+  it('mayhem 12-03 = 723.692717337 SOL from tx 5mWpRNm1 (the reserved accounts\' decrease; the agent nets 723.692702762 after its fee)', async () => {
+    const chain = mayhemChain([sweepRow('2026-12-04'), agentTrade('trade_after', B('2026-12-04') + 3), agentTrade('trade_before', B('2026-12-04') - 3)]);
+    const r = mayhemSettled(chain, { now: '2026-12-04T03:00:00.000Z', stored: ['2026-12-01', '2026-12-02'] });
+    const v = (await r.result) as Series;
+    expect(v.points.map((p) => p.day)).toEqual(['2026-12-03']);
+    const p = v.points[0]!;
+    expect(p.amount).toBe(723.692717337);
+    expect(p.value).toBeCloseTo(723.692717337 * 56.2869, 6);
+    expect(p.slice).toEqual({
+      basis: 'sweep_fees', signature: MAYHEM['2026-12-03'].sig, slot: B('2026-12-04') + 1, block_time: '2026-12-04T00:00:00Z',
+      reserved_decrease_lamports: 723_692_717_337, wsol_lamports: 22_591_319_915, wsol_accounts: 8, agent_inflow_lamports: 723_692_702_762, tx_fee_lamports: 14_575,
+      scanned_txs: 2, window_slots: [B('2026-12-04'), expect.any(Number)],
+    });
+    expect(v.token).toEqual({ tokenRef: SOL_REF, symbol: 'SOL', decimals: 9, coingeckoId: null });
+    expect(r.storedAsked).toEqual([MAYHEM_METRIC]);
+    // Day 12-03 is priced on its own hours; its sweep sits at 12-04 00:00Z.
+    expect(r.priceAsked).toEqual([{ ref: SOL_REF, fromMs: Date.parse('2026-12-03T00:00:00Z'), toMs: Date.parse('2026-12-04T00:00:00Z') }]);
+    expect(v.detail).toMatch(/agent nets 723692702762/);
+    expect(v.detail).not.toContain('SECRETKEY');
+    const asked = r.http.calls.filter((c) => (c.body as { method: string }).method === 'getTransaction').map((c) => (c.body as { params: [string] }).params[0]);
+    expect(asked).not.toContain('trade_before');
+  });
+
+  it('three fixture days in one backfill, each to the lamport', async () => {
+    const chain = mayhemChain([sweepRow('2026-12-04'), sweepRow('2026-12-05'), sweepRow('2026-12-06')]);
+    const v = (await mayhemSettled(chain, { now: '2026-12-06T03:00:00.000Z', backfillDays: 3 }).result) as Series;
+    expect(v.points.map((p) => p.day)).toEqual(['2026-12-03', '2026-12-04', '2026-12-05']);
+    expect(v.points.map((p) => p.amount)).toEqual([723.692717337, 895.67332225, 758.679885741]);
+    expect(v.points.map((p) => (p.slice as { agent_inflow_lamports: number }).agent_inflow_lamports)).toEqual([723_692_702_762, 895_673_306_269, 758_679_873_403]);
+  });
+
+  it('no sweep at 00:00Z fails, never 0', async () => {
+    const chain = mayhemChain([agentTrade('trade_at', B('2026-12-06') + 1)]);
+    await expect(mayhemSettled(chain, DAY5).result).rejects.toThrow(new RegExp(`pump: no Mayhem SweepFees by ${AGENT} for 2026-12-05 \\(none of its 1 successful txs from 2026-12-06T00:00:00Z \\+60 s`));
+  });
+
+  it('a sweep at 00:00:07Z fails', async () => {
+    const chain = mayhemChain([sweepRow('2026-12-06', { slot: B('2026-12-06') + 18, blockTime: dayStartSec('2026-12-06') + 7 })]);
+    await expect(mayhemSettled(chain, DAY5).result).rejects.toThrow(
+      new RegExp(`pump: the Mayhem SweepFees for 2026-12-05 \\(${MAYHEM['2026-12-05'].sig}\\) is at 2026-12-06T00:00:07Z, not 2026-12-06T00:00:00Z`),
+    );
+  });
+
+  it('more than one sweep in the window fails naming the day', async () => {
+    const chain = mayhemChain([sweepRow('2026-12-06'), sweepRow('2026-12-06', { slot: B('2026-12-06') + 40, sig: 'second_sweep' })]);
+    await expect(mayhemSettled(chain, DAY5).result).rejects.toThrow(/pump: 2 Mayhem SweepFees txs for 2026-12-05 .*second_sweep/);
+  });
+
+  it('a sweep the agent did not sign fails', async () => {
+    const t = clone(mayhemSweep('2026-12-06'));
+    t.transaction.message.accountKeys[0] = 'Pre8AREmFPtoJFT8mQSXQLh56cwJmM7CFDRuoGBZiUP';
+    const chain = mayhemChain([{ body: t, slot: B('2026-12-06') + 1 }]);
+    await expect(mayhemSettled(chain, DAY5).result).rejects.toThrow(new RegExp(`pump: the Mayhem SweepFees for 2026-12-05 \\(${MAYHEM['2026-12-05'].sig}\\) is not signed by the agent ${AGENT}`));
+  });
+
+  it('a WSOL ATA whose lamports and WSOL fall by different amounts fails naming it', async () => {
+    const t = clone(mayhemSweep('2026-12-06'));
+    const b = t.meta!.postTokenBalances!.find((x) => x.owner === RESERVED[0] && x.mint === SOL_MINT)!;
+    b.uiTokenAmount.amount = String(BigInt(b.uiTokenAmount.amount) + 1n);
+    const ata = (t.transaction.message.accountKeys[b.accountIndex] as string);
+    await expect(mayhemSettled(mayhemChain([{ body: t, slot: B('2026-12-06') + 1 }]), DAY5).result).rejects.toThrow(new RegExp(`WSOL account ${ata} of mayhem_reserved_1 lost \\d+ lamports but \\d+ WSOL`));
+  });
+
+  it('a reserved list that differs from Global fails by name, before any day is read', async () => {
+    const other = 'Pre8AREmFPtoJFT8mQSXQLh56cwJmM7CFDRuoGBZiUP';
+    const r = mayhemSettled(mayhemChain([sweepRow('2026-12-06')]), { ...DAY5, contracts: { mayhem_reserved_4: other } });
+    await expect(r.result).rejects.toThrow(new RegExp(`pump: Global reserved_fee_recipients differ from config \\(rotation\\?\\): mayhem_reserved_4: config ${other}, Global ${RESERVED[3]}`));
+    expect(methodsOf(r.http)).toEqual(['getMultipleAccounts']);
+    await expect(mayhemSettled(mayhemChain([sweepRow('2026-12-06')], { global: null }), DAY5).result).rejects.toThrow(/pump: pump_global \w+: no account/);
+  });
+
+  it('refuses a pump.fun host before any request', async () => {
+    const r = mayhemSettled(mayhemChain([sweepRow('2026-12-06')]), { ...DAY5, env: { ORION_SOL_RPC_URL: 'https://rpc.pump.fun/x' } });
+    await expect(r.result).rejects.toThrow(/pump\.fun/);
+    expect(r.http.calls).toHaveLength(0);
+  });
+
+  it('validates its params (max_scan_days before any plan)', async () => {
+    const v = getAdapter('pump.mayhem_fees_daily').validateParams!;
+    const prices = loadPrices(ROOT);
+    expect(v(mayhemParams(), { prices })).toEqual([]);
+    expect(v({ ...mayhemParams(), reserved: RESERVED_NAMES.slice(0, 7) })).toContain('reserved must be a list of 8 contract names');
+    expect(v({ ...mayhemParams(), reserved: [...RESERVED_NAMES.slice(0, 7), RESERVED_NAMES[0]] })).toContain('reserved must not name a contract twice');
+    for (const k of ['global', 'agent']) expect(v({ ...mayhemParams(), [k]: 'Bad Name' })).toContain(`${k} must be a contract name`);
+    const { price_ref: _omit, ...noRef } = mayhemParams();
+    expect(v(noRef)).toContain(`price_ref must be ${SOL_REF} (the SOL ref: the series is in SOL)`);
+    expect(v({ ...mayhemParams(), extra: 1 })).toContain('unknown param "extra"');
+    const r = mayhemSettled(mayhemChain([sweepRow('2026-12-06')]), { ...DAY5, params: { ...mayhemParams(), max_scan_days: 0 } });
+    await expect(r.result).rejects.toThrow(/max_scan_days: an integer 1\.\.400, not 0/);
+    expect(r.http.calls).toHaveLength(0);
+  });
+});
+
+// ---- pump.terminal_fees_daily ----------------------------------------------------------------------------------------
+
+/** Day 12-05 alone: the clock on 12-06, 12-03 and 12-04 stored. The fixtures hold B(12-05) and B(12-06) (real slots). */
+const terminalSettled = (chain: ReturnType<typeof terminalChain>, o: RunOpts = {}) => {
+  const r = terminalRun(chain, { ...DAY5, ...o });
+  return { ...r, result: settle(r.result) };
+};
+
+describe('pump.terminal_fees_daily', () => {
+  it('is registered on the contract_state rung, its rows onchain, signed (a negative day is written), and reads no EVM chain', () => {
+    const a = getAdapter('pump.terminal_fees_daily');
+    expect(adapterNames()).toContain('pump.terminal_fees_daily');
+    expect(ADAPTER_SOURCE_TYPES['pump.terminal_fees_daily']).toBe('contract_state');
+    expect(ADAPTER_ORIGINS['pump.terminal_fees_daily']).toBe('onchain');
+    expect(a.needsRpc).toBe(false);
+    expect(a.signed!(terminalParams())).toBe(true);
+    expect(chainOfSource(pumpBase, { type: 'adapter', name: 'pump.terminal_fees_daily', params: terminalParams() })).toBe('solana:mainnet');
+  });
+
+  it('terminal 12-05 = 443.687447851 SOL to the lamport (fixtures: ΔJ5XGH + ΔDoAsx + the 10 sweeps, each counted once)', async () => {
+    const r = terminalSettled(terminalChain({ sweeps: TERMINAL_SWEEPS }));
+    const v = (await r.result) as Series;
+    expect(v.points.map((p) => p.day)).toEqual(['2026-12-05']);
+    const p = v.points[0]!;
+    expect(p.amount).toBe(TERMINAL_EXPECTED.terminal_sol_2026_12_05);
+    expect(p.amount).toBe(443.687447851);
+    expect(p.value).toBeCloseTo(443.687447851 * 56.2869, 6);
+    const e = TERMINAL_EXPECTED.balances;
+    expect(p.slice).toEqual({
+      basis: 'balances_and_sweeps', total_lamports: 443_687_447_851,
+      fee_wallet_change_lamports: e['J5XGH@2026-12-06']! - e['J5XGH@2026-12-05']!, cashback_change_lamports: e['DoAsx@2026-12-06']! - e['DoAsx@2026-12-05']!,
+      sweep_lamports: TERMINAL_EXPECTED.sweeps_lamports, sweeps: 10, other_txs: 0, boundary_slots: [B('2026-12-05'), B('2026-12-06')],
+    });
+    expect(p.slice).toMatchObject({ fee_wallet_change_lamports: 19_299_772_510, cashback_change_lamports: 42_645_612_624, sweep_lamports: 381_742_062_717 });
+    expect(v.token).toEqual({ tokenRef: SOL_REF, symbol: 'SOL', decimals: 9, coingeckoId: null });
+    expect(v.warnings).toBeUndefined();
+    expect(r.storedAsked).toEqual([TERMINAL_METRIC]);
+    // Each sweep is on both the treasury's and the buyback's history: fetched once (10), plus the 4 boundary balances.
+    const asked = r.http.calls.filter((c) => (c.body as { method: string }).method === 'getTransaction').map((c) => (c.body as { params: [string] }).params[0]);
+    expect(asked).toHaveLength(14);
+    expect(new Set(asked).size).toBe(14);
+  });
+
+  it('a day with no sweep is balances only (Review Focus 4)', async () => {
+    const v = (await terminalSettled(terminalChain()).result) as Series;
+    expect(v.points[0]!.amount).toBe(61.945385134); // 19.299772510 + 42.645612624
+    expect(v.points[0]!.slice).toMatchObject({ sweep_lamports: 0, sweeps: 0, total_lamports: 61_945_385_134 });
+  });
+
+  it('a negative day is written and warns', async () => {
+    // Cashback payouts larger than the day's fees: J5XGH +5 SOL, DoAsx −20 SOL, no sweep → −15 SOL.
+    const chain = terminalChain({ real: false, balances: { '2026-12-05': [600 * SOL, 1000 * SOL], '2026-12-06': [605 * SOL, 980 * SOL] } });
+    const v = (await terminalSettled(chain).result) as Series;
+    expect(v.points[0]!.amount).toBe(-15);
+    expect(v.points[0]!.value).toBeCloseTo(-15 * 56.2869, 9);
+    expect(v.warnings).toEqual([{ dedupeKey: 'pump:terminal_negative:2026-12-05', detail: expect.objectContaining({ day: '2026-12-05', total_lamports: -15 * SOL }) }]);
+  });
+
+  it('a treasury or buyback inflow the fee wallet did not sign is not a sweep; a failed sweep is not read', async () => {
+    const slot = B('2026-12-05') + 500;
+    const foreign = txOf('foreign', slot, ['F7p3dFrjRTbtRp8FRF6qHLomXbKRBzpvBLjtQcfcgmNe', TERMINAL_BUYBACK], [10 * SOL, SOL], [8 * SOL, 3 * SOL]);
+    const failed = txOf('failed_sweep', slot + 1, [FEE_WALLET, TREASURY, TERMINAL_BUYBACK], [10 * SOL, SOL, SOL], [10 * SOL, SOL, SOL], [], { InstructionError: [0, { Custom: 1 }] });
+    const r = terminalSettled(terminalChain({ sweeps: [...TERMINAL_SWEEPS, foreign, failed] }));
+    const v = (await r.result) as Series;
+    expect(v.points[0]!.amount).toBe(443.687447851);
+    expect(v.points[0]!.slice).toMatchObject({ sweeps: 10, other_txs: 1 });
+    const asked = r.http.calls.filter((c) => (c.body as { method: string }).method === 'getTransaction').map((c) => (c.body as { params: [string] }).params[0]);
+    expect(asked).not.toContain('failed_sweep');
+  });
+
+  it('a fee-wallet tx that pays the treasury more than the fee wallet lost fails naming it', async () => {
+    const slot = B('2026-12-05') + 500;
+    const odd = txOf('odd', slot, [FEE_WALLET, TREASURY, CASHBACK], [10 * SOL, SOL, 10 * SOL], [10 * SOL - 5000, 2 * SOL, 9 * SOL]);
+    await expect(terminalSettled(terminalChain({ sweeps: [odd] })).result).rejects.toThrow(/pump: terminal tx odd moved 1000000000 lamports to the treasury and buyback, but the fee wallet \w+ lost 5000/);
+  });
+
+  it('refuses a pump.fun host before any request', async () => {
+    const r = terminalSettled(terminalChain(), { env: { ORION_SOL_RPC_URL: 'https://rpc.pump.fun/x' } });
+    await expect(r.result).rejects.toThrow(/pump\.fun/);
+    expect(r.http.calls).toHaveLength(0);
+  });
+
+  it('validates its params', () => {
+    const v = getAdapter('pump.terminal_fees_daily').validateParams!;
+    const prices = loadPrices(ROOT);
+    expect(v(terminalParams(), { prices })).toEqual([]);
+    for (const k of ['fee_wallet', 'cashback', 'treasury', 'buyback']) expect(v({ ...terminalParams(), [k]: 'Bad Name' })).toContain(`${k} must be a contract name`);
+    expect(v({ ...terminalParams(), buyback: 'terminal_treasury' })).toContain('fee_wallet, cashback, treasury and buyback must be four different contracts');
+    const { price_ref: _omit, ...noRef } = terminalParams();
+    expect(v(noRef)).toContain(`price_ref must be ${SOL_REF} (the SOL ref: the series is in SOL)`);
+    expect(v({ ...terminalParams(), max_scan_days: 401 })).toContain('max_scan_days: an integer 1..400, not 401');
   });
 });

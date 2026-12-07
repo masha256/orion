@@ -50,6 +50,8 @@ export const ADAPTER_ORIGINS: Readonly<Record<string, 'onchain' | 'api'>> = {
   'price.token_check': 'onchain',
   // PUMP's curve fees (Phase 3 R6): read from Solana accounts and txs, `onchain` like the log-scan pump lines beside it.
   'pump.curve_fees_daily': 'onchain',
+  // PUMP's Terminal fees (Phase 3 R6): Solana wallet balances and txs, `onchain` as the curve's.
+  'pump.terminal_fees_daily': 'onchain',
   'solana.token_supply': 'onchain',
   'solana.owner_balance': 'onchain',
   'solana.supply_less_owners': 'onchain',

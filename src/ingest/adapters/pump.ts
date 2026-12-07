@@ -1,7 +1,7 @@
 import { solanaTokenRef, USD_TOKEN, type TokenInfo } from '../../db/prices.js';
 import { closedDays, dayStartMs } from '../solana/boundary.js';
 import { decodeAmmGlobalConfig, decodeBuybackVault, decodeGlobal, lamportBalances, parseClaimEvents, SOL_MINT, sweepBuybackAmounts, USDC_MINT } from '../solana/pumpDecode.js';
-import { solanaReader, type Boundary, type SolanaAccountData, type SolanaReader } from '../solana/reader.js';
+import { accountKeysOf, solanaReader, type Boundary, type SolanaAccountData, type SolanaFullTx, type SolanaReader } from '../solana/reader.js';
 import { addDays } from '../time.js';
 import { DEFAULT_SOL_RPC_ENV, solanaRpcUrl } from '../transport/solana.js';
 import type { AdapterWarning, DailyPoint, SourceContext, SourceValue } from '../types.js';
@@ -475,6 +475,299 @@ async function pumpswapFeesDaily(ctx: SourceContext, params: Record<string, unkn
   };
 }
 
+// ---- shared by the mayhem and terminal lines -------------------------------------------------------------------------
+
+/**
+ * A tx of a day's scan, read and checked: found, the signature asked for, inside the window's slots [from, until), and
+ * successful as its signature row said (getTransaction's answer is otherwise unchecked).
+ */
+async function windowTx(reader: SolanaReader, sig: string, from: Boundary, until: Boundary, what: string): Promise<SolanaFullTx> {
+  const tx = await reader.transaction(sig);
+  if (tx === null) throw new Error(`pump: ${what} transaction ${sig} was not found`);
+  const got = Array.isArray(tx.transaction?.signatures) ? tx.transaction.signatures[0] : undefined;
+  if (got !== sig) throw new Error(`pump: getTransaction ${sig} answered transaction ${String(got)}`);
+  if (!(typeof tx.slot === 'number' && tx.slot >= from.slot && tx.slot < until.slot)) throw new Error(`pump: ${what} transaction ${sig} is at slot ${tx.slot}, not in slots ${from.slot}..${until.slot}`);
+  if (tx.meta?.err !== null) throw new Error(`pump: ${what} transaction ${sig} failed on chain (${JSON.stringify(tx.meta?.err ?? 'no meta')}), its signature row said it succeeded`);
+  return tx;
+}
+
+/** The tx's signers: the first `header.numRequiredSignatures` static account keys. */
+function signersOf(tx: SolanaFullTx): string[] {
+  const n = (tx.transaction.message as { header?: { numRequiredSignatures?: unknown } }).header?.numRequiredSignatures;
+  if (!(typeof n === 'number' && Number.isInteger(n) && n >= 1)) throw new Error(`pump: transaction ${tx.transaction.signatures[0]} has no message header (its signers are unknown)`);
+  return accountKeysOf(tx).slice(0, n);
+}
+
+/** An instant as `YYYY-MM-DDTHH:MM:SSZ`. */
+const isoSec = (sec: number) => new Date(sec * 1000).toISOString().replace('.000Z', 'Z');
+
+const contractRef = (ctx: SourceContext, name: string): VaultRef => ({ name, address: ctx.contract(name) });
+
+// ---- pump.mayhem_fees_daily ------------------------------------------------------------------------------------------
+
+const MAYHEM = 'pump.mayhem_fees_daily';
+const SWEEP_FEES_LOG = 'Program log: Instruction: SweepFees';
+/** The scan after B(d+1): a sweep anywhere in it is found (and refused unless at 00:00:00Z). */
+const MAYHEM_WINDOW_MS = 60_000;
+
+function validateMayhem(p: Record<string, unknown>, ctx?: AdapterValidateContext): string[] {
+  const out = commonParamIssues(p, ['global', 'reserved', 'agent'], ctx);
+  for (const k of ['global', 'agent']) if (!isName(p[k])) out.push(`${k} must be a contract name`);
+  if (!Array.isArray(p.reserved) || p.reserved.length !== 8 || !p.reserved.every(isName)) out.push('reserved must be a list of 8 contract names');
+  else if (new Set(p.reserved).size !== p.reserved.length) out.push('reserved must not name a contract twice');
+  return out;
+}
+
+interface MayhemSweep {
+  signature: string;
+  slot: number;
+  reserved: bigint;
+  wsol: bigint;
+  wsolAccounts: number;
+  agentInflow: bigint;
+  fee: number | null;
+}
+
+/**
+ * The lamports one SweepFees took out of the reserved recipients and their WSOL accounts (each WSOL account's lamport
+ * fall must equal its WSOL fall: the wrapped SOL is its lamports). The tx must be signed by the agent at exactly
+ * `atSec` (00:00:00Z); a reserved account missing from it, or one that gains, fails the read.
+ */
+function measureSweep(tx: SolanaFullTx, day: string, atSec: number, agent: string, reserved: VaultRef[]): MayhemSweep {
+  const sig = tx.transaction.signatures[0]!;
+  const what = `the Mayhem SweepFees for ${day} (${sig})`;
+  if (!signersOf(tx).includes(agent)) throw new Error(`pump: ${what} is not signed by the agent ${agent}`);
+  if (tx.blockTime !== atSec) throw new Error(`pump: ${what} is at ${typeof tx.blockTime === 'number' ? isoSec(tx.blockTime) : 'no block time'}, not ${isoSec(atSec)}`);
+  const balances = lamportBalances(tx);
+  const keys = accountKeysOf(tx);
+  const fall = (address: string, name: string): bigint => {
+    const b = balances.get(address);
+    if (!b) throw new Error(`pump: ${what} does not hold ${name} ${address}`);
+    if (b.post > b.pre) throw new Error(`pump: ${what}: ${name} ${address} gained ${b.post - b.pre} lamports`);
+    return b.pre - b.post;
+  };
+  let total = 0n;
+  for (const r of reserved) total += fall(r.address, r.name);
+  // The reserved recipients' WSOL accounts: the token balances of mint WSOL owned by one of them.
+  const ownerName = new Map(reserved.map((r) => [r.address, r.name]));
+  const wsolPre = new Map<number, bigint>();
+  const wsolPost = new Map<number, bigint>();
+  const owners = new Map<number, string>();
+  for (const [tokenBalances, into] of [[tx.meta?.preTokenBalances, wsolPre], [tx.meta?.postTokenBalances, wsolPost]] as const) {
+    for (const b of tokenBalances ?? []) {
+      if (b.mint !== SOL_MINT || b.owner === undefined || !ownerName.has(b.owner)) continue;
+      into.set(b.accountIndex, BigInt(b.uiTokenAmount.amount));
+      owners.set(b.accountIndex, ownerName.get(b.owner)!);
+    }
+  }
+  let wsol = 0n;
+  for (const [i, owner] of owners) {
+    const account = keys[i];
+    if (account === undefined) throw new Error(`pump: ${what}: a token balance names account index ${i}, past its ${keys.length} keys`);
+    const lamports = fall(account, `WSOL account of ${owner}`);
+    const wrapped = (wsolPre.get(i) ?? 0n) - (wsolPost.get(i) ?? 0n);
+    if (lamports !== wrapped) throw new Error(`pump: ${what}: WSOL account ${account} of ${owner} lost ${lamports} lamports but ${wrapped} WSOL`);
+    wsol += lamports;
+  }
+  total += wsol;
+  if (total <= 0n) throw new Error(`pump: ${what} moved nothing out of the reserved recipients`);
+  const a = balances.get(agent)!;
+  const fee = (tx.meta as { fee?: unknown } | null)?.fee;
+  return { signature: sig, slot: tx.slot, reserved: total, wsol, wsolAccounts: owners.size, agentInflow: a.post - a.pre, fee: typeof fee === 'number' ? fee : null };
+}
+
+/**
+ * Mayhem mode's protocol fees per closed UTC day, in SOL (scoping d-uncovered-fees.md §1.1). Mayhem trades pay their
+ * protocol fee to the 8 reserved fee recipients (pump Global `reserved_fee_recipients`, checked against the config every
+ * run) and their WSOL accounts; the agent drains all of them with one `SweepFees` tx it signs at exactly 00:00:00Z, so
+ * the sweep at (d+1) 00:00:00Z holds day d's fees. Day d = Σ the lamport fall of the reserved recipients and their WSOL
+ * accounts in that tx (the agent receives it less the tx fee it pays; both are in the slice). The sweep is found among
+ * the agent's successful txs in [B(d+1), boundary at (d+1) 00:01:00Z), every one read: none, more than one, or one not
+ * at 00:00:00Z fails the read naming the day (a missed sweep would merge two days), never 0.
+ */
+async function mayhemFeesDaily(ctx: SourceContext, params: Record<string, unknown>): Promise<SourceValue> {
+  const issues = validateMayhem(params);
+  if (issues.length > 0) throw new Error(`params: ${issues.join('; ')}`);
+  const globalName = params.global as string;
+  const global = ctx.contract(globalName);
+  const agent = ctx.contract(params.agent as string);
+  const reserved = (params.reserved as string[]).map((name) => contractRef(ctx, name));
+
+  // 1. The days (R4, R10).
+  const plan = await planScanDays(ctx, MAYHEM, params);
+  const reader = pumpReader(ctx, params);
+
+  // 2. Global now: the reserved list must be the config's.
+  const { slot, values } = await reader.accounts([global]);
+  const g = values[0];
+  if (!g) throw new Error(`pump: ${globalName} ${global}: no account`);
+  const decoded = decodeGlobal(g.data, `pump Global ${globalName} ${global}`);
+  const differ = reserved.flatMap((r, i) => (decoded.reservedFeeRecipients[i] === r.address ? [] : [`${r.name}: config ${r.address}, Global ${decoded.reservedFeeRecipients[i]}`]));
+  if (differ.length > 0) throw new Error(`pump: Global reserved_fee_recipients differ from config (rotation?): ${differ.join('; ')}`);
+
+  // 3. Priced first: an unpriced day is not read from the chain.
+  const { priced, unpriced } = await solDayPrices(ctx, params.price_ref as string, plan.todo);
+  if (priced.size === 0) throw new Error(`no day has its 24 chain prices of ${SOL_REF} (${unpriced.join(', ')}); no day was priced`);
+
+  const boundary = boundaries(reader);
+  const points: DailyPoint[] = [];
+  const read: string[] = [];
+  for (const day of plan.todo) {
+    const price = priced.get(day);
+    if (price === undefined) continue;
+    const atMs = dayStartMs(addDays(day, 1));
+    const from = await boundary(addDays(day, 1));
+    const until = await reader.boundaryAt(atMs + MAYHEM_WINDOW_MS);
+    // Oldest first; a failed row is not read.
+    const rows = (await reader.signaturesBetween(agent, from, until)).filter((r) => r.err === null).reverse();
+    const sweeps: SolanaFullTx[] = [];
+    for (const r of rows) {
+      const tx = await windowTx(reader, r.signature, from, until, 'agent');
+      const logs = tx.meta?.logMessages;
+      if (!Array.isArray(logs)) throw new Error(`pump: agent transaction ${r.signature} has no log messages`);
+      if (logs.includes(SWEEP_FEES_LOG)) sweeps.push(tx);
+    }
+    const window = `${isoSec(atMs / 1000)} +60 s, slots ${from.slot}..${until.slot}`;
+    if (sweeps.length === 0) throw new Error(`pump: no Mayhem SweepFees by ${agent} for ${day} (none of its ${rows.length} successful txs from ${window}); a missing sweep would merge two days, never 0`);
+    if (sweeps.length > 1) throw new Error(`pump: ${sweeps.length} Mayhem SweepFees txs for ${day} (${sweeps.map((t) => t.transaction.signatures[0]).join(', ')}) from ${window}; one a day is expected`);
+    const s = measureSweep(sweeps[0]!, day, atMs / 1000, agent, reserved);
+    const sol = Number(s.reserved) / LAMPORTS_PER_SOL;
+    points.push({
+      day, value: sol * price, amount: sol,
+      slice: {
+        basis: 'sweep_fees', signature: s.signature, slot: s.slot, block_time: isoSec(atMs / 1000),
+        reserved_decrease_lamports: lamportsJson(s.reserved, 'reserved decrease'), wsol_lamports: lamportsJson(s.wsol, 'WSOL decrease'), wsol_accounts: s.wsolAccounts,
+        agent_inflow_lamports: lamportsJson(s.agentInflow, 'agent inflow'), tx_fee_lamports: s.fee, scanned_txs: rows.length, window_slots: [from.slot, until.slot],
+      },
+    });
+    read.push(`${day} tx ${s.signature.slice(0, 8)} ${s.reserved} lamports (agent nets ${s.agentInflow}, fee ${s.fee ?? '?'})`);
+  }
+
+  const left = plan.remaining > 0 ? `; ${plan.remaining} missing day${plan.remaining === 1 ? '' : 's'} left for later runs (max_scan_days)` : '';
+  const miss = unpriced.length > 0 ? `; no price (fewer than 24 chain hours of ${SOL_REF}) for ${unpriced.join(', ')}` : '';
+  return {
+    kind: 'daily_series',
+    points,
+    token: SOL_TOKEN,
+    detail:
+      `pump mayhem fees (SOL, the reserved recipients' fall in ${agent}'s SweepFees at 00:00:00Z the next day): days ${list(points.map((p) => p.day))}; ` +
+      `already stored: ${list(plan.stored)}${left}${miss}; ${list(read)}; reserved list = Global at slot ${slot}; ${reader.stats.requests} RPC requests`,
+  };
+}
+
+// ---- pump.terminal_fees_daily ----------------------------------------------------------------------------------------
+
+const TERMINAL = 'pump.terminal_fees_daily';
+const TERMINAL_ROLES = ['fee_wallet', 'cashback', 'treasury', 'buyback'] as const;
+
+function validateTerminal(p: Record<string, unknown>, ctx?: AdapterValidateContext): string[] {
+  const out = commonParamIssues(p, [...TERMINAL_ROLES], ctx);
+  for (const k of TERMINAL_ROLES) if (!isName(p[k])) out.push(`${k} must be a contract name`);
+  if (TERMINAL_ROLES.every((k) => isName(p[k])) && new Set(TERMINAL_ROLES.map((k) => p[k])).size !== TERMINAL_ROLES.length) {
+    out.push('fee_wallet, cashback, treasury and buyback must be four different contracts');
+  }
+  return out;
+}
+
+/**
+ * Σ the lamports the fee wallet's successful txs in [B(d), B(d+1)) moved to the treasury and the buyback wallet, found
+ * from those two low-traffic accounts' signatures (a tx touching both is read once). A tx the fee wallet did not sign is
+ * not a sweep (`other`); one it signed that pays them more than it lost, or takes lamports out of them, fails the read.
+ */
+async function terminalSweeps(reader: SolanaReader, b0: Boundary, b1: Boundary, w: Record<(typeof TERMINAL_ROLES)[number], VaultRef>) {
+  const rows = new Map<string, number>();
+  for (const a of [w.treasury, w.buyback]) for (const r of await reader.signaturesBetween(a.address, b0, b1)) if (r.err === null) rows.set(r.signature, r.slot);
+  let lamports = 0n;
+  let sweeps = 0;
+  let other = 0;
+  for (const [sig] of [...rows].sort((x, y) => x[1] - y[1] || (x[0] < y[0] ? -1 : 1))) {
+    const tx = await windowTx(reader, sig, b0, b1, 'terminal');
+    if (!signersOf(tx).includes(w.fee_wallet.address)) {
+      other++;
+      continue;
+    }
+    const balances = lamportBalances(tx);
+    const gain = (a: VaultRef) => {
+      const b = balances.get(a.address);
+      const d = b ? b.post - b.pre : 0n;
+      if (d < 0n) throw new Error(`pump: terminal tx ${sig} took ${-d} lamports out of the ${a.name} ${a.address}`);
+      return d;
+    };
+    const moved = gain(w.treasury) + gain(w.buyback);
+    if (moved === 0n) {
+      other++;
+      continue;
+    }
+    const f = balances.get(w.fee_wallet.address)!;
+    if (f.pre - f.post < moved) throw new Error(`pump: terminal tx ${sig} moved ${moved} lamports to the treasury and buyback, but the fee wallet ${w.fee_wallet.address} lost ${f.pre - f.post}`);
+    lamports += moved;
+    sweeps++;
+  }
+  return { lamports, sweeps, other };
+}
+
+/**
+ * pump.fun Terminal's fees per closed UTC day, in SOL (scoping d-uncovered-fees.md §1.3). Trade fees accrue in the fee
+ * wallet (J5XGH…), which sweeps them at irregular times 50/50 to the treasury and the buyback wallet and tops up the
+ * cashback float (DoAsx…) that pays users. Day d = ΔJ5XGH + ΔDoAsx + Σ sweeps in [B(d), B(d+1)), each balance the
+ * wallet's postBalance in its newest successful tx before the boundary block (`lamportsAt`); the top-ups cancel out. A
+ * day with no sweep is the balance changes alone; a negative day (cashback paid above the day's fees) is written as
+ * measured (the adapter is `signed`) with an AdapterWarning `pump:terminal_negative:<d>`.
+ */
+async function terminalFeesDaily(ctx: SourceContext, params: Record<string, unknown>): Promise<SourceValue> {
+  const issues = validateTerminal(params);
+  if (issues.length > 0) throw new Error(`params: ${issues.join('; ')}`);
+  const w = Object.fromEntries(TERMINAL_ROLES.map((k) => [k, contractRef(ctx, params[k] as string)])) as Record<(typeof TERMINAL_ROLES)[number], VaultRef>;
+
+  const plan = await planScanDays(ctx, TERMINAL, params);
+  const reader = pumpReader(ctx, params);
+  const { priced, unpriced } = await solDayPrices(ctx, params.price_ref as string, plan.todo);
+  if (priced.size === 0) throw new Error(`no day has its 24 chain prices of ${SOL_REF} (${unpriced.join(', ')}); no day was priced`);
+
+  const boundary = boundaries(reader);
+  const memo = new Map<string, Promise<bigint>>();
+  const balanceAt = (a: VaultRef, b: Boundary) => {
+    const key = `${a.address}@${b.slot}`;
+    let p = memo.get(key);
+    if (!p) {
+      p = lamportsAt(reader, a.address, a.name, b);
+      memo.set(key, p);
+    }
+    return p;
+  };
+  const points: DailyPoint[] = [];
+  const warnings: AdapterWarning[] = [];
+  for (const day of plan.todo) {
+    const price = priced.get(day);
+    if (price === undefined) continue;
+    const b0 = await boundary(day);
+    const b1 = await boundary(addDays(day, 1));
+    const feeWallet = (await balanceAt(w.fee_wallet, b1)) - (await balanceAt(w.fee_wallet, b0));
+    const cashback = (await balanceAt(w.cashback, b1)) - (await balanceAt(w.cashback, b0));
+    const swept = await terminalSweeps(reader, b0, b1, w);
+    const total = feeWallet + cashback + swept.lamports;
+    const sol = Number(total) / LAMPORTS_PER_SOL;
+    const parts = {
+      total_lamports: lamportsJson(total, 'total'), fee_wallet_change_lamports: lamportsJson(feeWallet, 'fee wallet change'),
+      cashback_change_lamports: lamportsJson(cashback, 'cashback change'), sweep_lamports: lamportsJson(swept.lamports, 'sweeps'),
+    };
+    points.push({ day, value: sol * price, amount: sol, slice: { basis: 'balances_and_sweeps', ...parts, sweeps: swept.sweeps, other_txs: swept.other, boundary_slots: [b0.slot, b1.slot] } });
+    if (total < 0n) warnings.push({ dedupeKey: `pump:terminal_negative:${day}`, detail: { day, ...parts, note: 'cashback paid out above the day\'s fees: written as measured' } });
+  }
+
+  const left = plan.remaining > 0 ? `; ${plan.remaining} missing day${plan.remaining === 1 ? '' : 's'} left for later runs (max_scan_days)` : '';
+  const miss = unpriced.length > 0 ? `; no price (fewer than 24 chain hours of ${SOL_REF}) for ${unpriced.join(', ')}` : '';
+  return {
+    kind: 'daily_series',
+    points,
+    token: SOL_TOKEN,
+    detail:
+      `pump terminal fees (SOL, Δ${w.fee_wallet.address} + Δ${w.cashback.address} + its sweeps to ${w.treasury.address} and ${w.buyback.address}): ` +
+      `days ${list(points.map((p) => p.day))}; already stored: ${list(plan.stored)}${left}${miss}; ${reader.stats.requests} RPC requests`,
+    ...(warnings.length > 0 ? { warnings } : {}),
+  };
+}
+
 export const pumpAdapters: AdapterDef[] = [
   {
     name: CURVE,
@@ -500,5 +793,29 @@ export const pumpAdapters: AdapterDef[] = [
       'recipient between day boundaries × 10000 / (10000 − GlobalConfig buyback_basis_points); sol in SOL at the day\'s mean SOL price, usdc in dollars.',
     validateParams: validateSwap,
     run: pumpswapFeesDaily,
+  },
+  {
+    name: MAYHEM,
+    needsRpc: false,
+    paramsDoc:
+      'global: contract name (pump Global), reserved: the 8 reserved fee recipient contract names in Global order (reserved_fee_recipient, then reserved_fee_recipients), ' +
+      `agent: contract name (the SweepFees signer), price_ref: ${SOL_REF}, days? (3; a backfill's --backfill-days instead), max_scan_days? (1..400, default 3), ` +
+      'rpc_url_env? (ORION_SOL_RPC_URL). Per day d: the one SweepFees the agent signs at (d+1) 00:00:00Z (found in its txs of the next 60 s; none, two, or one ' +
+      'not at 00:00:00Z fails): Σ the lamport fall of the reserved recipients and their WSOL accounts, in SOL, at day d\'s mean SOL price.',
+    validateParams: validateMayhem,
+    run: mayhemFeesDaily,
+  },
+  {
+    name: TERMINAL,
+    needsRpc: false,
+    // Cashback paid above the day's fees makes a negative day, written as measured (with a warning).
+    signed: () => true,
+    paramsDoc:
+      'fee_wallet: contract name (Terminal\'s fee wallet), cashback: contract name (the cashback float it tops up), treasury and buyback: contract names (where it ' +
+      `sweeps), price_ref: ${SOL_REF}, days? (3; a backfill's --backfill-days instead), max_scan_days? (1..400, default 3), rpc_url_env? (ORION_SOL_RPC_URL). ` +
+      'Per day: Δfee_wallet + Δcashback between day boundaries (each wallet\'s last successful tx before the boundary) + Σ lamports the fee wallet\'s txs moved to ' +
+      'treasury and buyback in the day, in SOL, at the day\'s mean SOL price; a negative day is written and warned.',
+    validateParams: validateTerminal,
+    run: terminalFeesDaily,
   },
 ];

@@ -4,7 +4,7 @@ import { loadAsset } from '../../src/config/load.js';
 import type { AssetConfig } from '../../src/config/schema.js';
 import { getAdapter } from '../../src/ingest/adapters/registry.js';
 import type { SolanaFullTx } from '../../src/ingest/solana/reader.js';
-import { decodeAmmGlobalConfig, decodeBuybackVault, SOL_MINT } from '../../src/ingest/solana/pumpDecode.js';
+import { decodeAmmGlobalConfig, decodeBuybackVault, decodeGlobal, SOL_MINT } from '../../src/ingest/solana/pumpDecode.js';
 import type { SourceContext } from '../../src/ingest/types.js';
 import { fakeHttp, type FakeHttp } from './fakeHttp.js';
 import { sourceCtx } from './sourceCtx.js';
@@ -123,7 +123,7 @@ export function txOf(sig: string, slot: number, keys: string[], pre: number[], p
   return {
     slot, blockTime: naturalTime(slot),
     meta: { err, fee: 5000, preBalances: pre, postBalances: post, logMessages: logs, innerInstructions: [], preTokenBalances: [], postTokenBalances: [], loadedAddresses: { writable: [], readonly: [] } },
-    transaction: { signatures: [sig], message: { accountKeys: keys } },
+    transaction: { signatures: [sig], message: { header: { numRequiredSignatures: 1, numReadonlySignedAccounts: 0, numReadonlyUnsignedAccounts: 0 }, accountKeys: keys } },
   };
 }
 
@@ -215,6 +215,8 @@ export interface RunOpts {
   params?: Record<string, unknown>;
   contracts?: Record<string, string>;
   env?: Record<string, string>;
+  /** The run's clock (default NOW, 2026-12-07T03:00Z: yesterday 12-06). */
+  now?: string;
 }
 
 /** One curve run over the chain: what it asked of the stores, and the run's promise (unsettled: see the reader's pace). */
@@ -322,4 +324,139 @@ export function swapRun(chain: Chain, mint: SwapMint, o: RunOpts = {}) {
     ...(o.backfillDays !== undefined ? { backfillDays: o.backfillDays } : {}),
   });
   return { http, storedAsked, priceAsked, result: getAdapter('pump.pumpswap_fees_daily').run(ctx, params) };
+}
+
+// ---- pump.mayhem_fees_daily and pump.terminal_fees_daily ---------------------------------------------------------------
+
+/** One run of adapter `name` on `asset` over the chain, as curveRun (the clock is `o.now`, default NOW). */
+function adapterRun(name: string, asset: AssetConfig, chain: Chain, params: Record<string, unknown>, o: RunOpts) {
+  const http = chain.http();
+  const storedAsked: string[] = [];
+  const priceAsked: { ref: string; fromMs: number; toMs: number }[] = [];
+  const ctx: SourceContext = sourceCtx({
+    asset, nowIso: o.now ?? NOW, http, env: o.env ?? { ORION_SOL_RPC_URL: KEYED },
+    storedFlowDays: async (m) => {
+      storedAsked.push(m);
+      return new Set(o.stored ?? []);
+    },
+    chainHourPrices: async (ref, fromMs, toMs) => {
+      priceAsked.push({ ref, fromMs, toMs });
+      const out = new Map<number, number>();
+      for (let h = fromMs; h < toMs; h += 3_600_000) {
+        const p = o.price ? o.price(h) : 56.2869;
+        if (p !== undefined) out.set(h, p);
+      }
+      return out;
+    },
+    ...(o.backfillDays !== undefined ? { backfillDays: o.backfillDays } : {}),
+  });
+  return { http, storedAsked, priceAsked, result: getAdapter(name).run(ctx, params) };
+}
+
+const flowMetric = (name: string, params: Record<string, unknown>) => ({ type: 'flow', unit: 'usd', cadence: 'daily', staleness_days: 4, source: { type: 'adapter', name, params } });
+
+// Mayhem (scoping d-uncovered-fees.md §1.1): the agent Gygj9 signs one SweepFees a day at 00:00:00Z that drains the 8
+// reserved fee recipients (pump Global `reserved_fee_recipients`) and their WSOL ATAs into itself.
+export const AGENT = 'Gygj9QQby4j2jryqyqBHvLP7ctv2SaANgh4sCb69BUpA';
+export const RESERVED = decodeGlobal(snapData('pump_global')).reservedFeeRecipients;
+export const RESERVED_NAMES = RESERVED.map((_, i) => `mayhem_reserved_${i + 1}`);
+export const MAYHEM_METRIC = 'flow_usd.mayhem_fees';
+export const mayhemParams = (): Record<string, unknown> => ({ global: 'pump_global', reserved: RESERVED_NAMES, agent: 'mayhem_agent', price_ref: SOL_REF, days: 3 });
+
+/** The real SweepFees at `at` 00:00:00Z (= day at−1's fees). */
+export const mayhemSweep = (at: string) => tx(`mayhem_sweep_at_${at}T00Z`);
+
+/** A tx on the agent's history: a fixture or synthetic body, optionally moved (slot, signature, block time). */
+export interface AgentRow { body: unknown; slot?: number; sig?: string; blockTime?: number; pos?: number; err?: unknown }
+
+/** The sweep of `at` in the first block after B(at) (its real slot for 12-05 and 12-06; 12-04's is moved there). */
+export const sweepRow = (at: string, o: Partial<AgentRow> = {}): AgentRow => ({ body: mayhemSweep(at), slot: B(at) + 1, ...o });
+
+/** An agent trade (no SweepFees): moves no reserved lamports. */
+export const agentTrade = (sig: string, slot: number): AgentRow => ({ body: txOf(sig, slot, [AGENT, PAYER], [10 * SOL, SOL], [10 * SOL - 5000, SOL]), pos: 5 });
+
+export function mayhemChain(rows: AgentRow[], opts: { global?: Buffer | null } = {}): Chain {
+  const c = new Chain();
+  rows.forEach((r, n) => {
+    const body = clone(r.body) as SolanaFullTx;
+    if (r.slot !== undefined) body.slot = r.slot;
+    if (r.sig !== undefined) body.transaction.signatures[0] = r.sig;
+    if (r.blockTime !== undefined) body.blockTime = r.blockTime;
+    c.add(AGENT, { signature: body.transaction.signatures[0]!, slot: body.slot, pos: r.pos ?? n + 1, err: r.err ?? body.meta?.err ?? null }, body);
+  });
+  c.reads = [{ slot: HEAD - 300, data: new Map([[GLOBAL, opts.global === undefined ? globalData() : opts.global]]) }];
+  return c;
+}
+
+export function mayhemAsset(params: Record<string, unknown>, contracts: Record<string, string> = {}): AssetConfig {
+  return {
+    ...pumpBase,
+    contracts: { ...pumpBase.contracts, pump_global: GLOBAL, mayhem_agent: AGENT, ...Object.fromEntries(RESERVED_NAMES.map((n, i) => [n, RESERVED[i]!])), ...contracts },
+    metrics: { ...pumpBase.metrics, [MAYHEM_METRIC]: flowMetric('pump.mayhem_fees_daily', params) },
+  } as unknown as AssetConfig;
+}
+
+export function mayhemRun(chain: Chain, o: RunOpts = {}) {
+  const params = o.params ?? mayhemParams();
+  return adapterRun('pump.mayhem_fees_daily', mayhemAsset(params, o.contracts), chain, params, o);
+}
+
+// Terminal (scoping §1.3; fixtures terminal/): fees accrue in J5XGH, which sweeps 50/50 to the treasury GKFwoa and the
+// buyback wallet 78hoB and tops up the cashback float DoAsx.
+export const FEE_WALLET = 'J5XGHmzrRmnYWbmw45DbYkdZAU2bwERFZ11qCDXPvFB5';
+export const CASHBACK = 'DoAsxPQgiyAxyaJNvpAAUb2ups6rbJRdYrCPyWxwRxBb';
+export const TREASURY = 'GKFwoagcyRMbgTurc11uSkzrh79AgrL72bF6M7JJaMvu';
+export const TERMINAL_BUYBACK = '78hoB7emUo7zF5kdNf9TFxzpLRKCy8Jgft5cu69Byuax';
+export const TERMINAL_METRIC = 'flow_usd.terminal_fees';
+export const terminalParams = (): Record<string, unknown> => ({
+  fee_wallet: 'terminal_fee_wallet', cashback: 'terminal_cashback', treasury: 'terminal_treasury', buyback: 'terminal_buyback', price_ref: SOL_REF, days: 3,
+});
+export const TERMINAL_SWEEPS = json('terminal/sweeps_2026-12-05.json') as SolanaFullTx[];
+export const TERMINAL_EXPECTED = json('terminal/expected.json') as { balances: Record<string, number>; sweeps_lamports: number; sweep_txs: number; terminal_sol_2026_12_05: number };
+const boundaryTx = (acct: 'J5XGH' | 'DoAsx', day: string) => json(`terminal/boundary_${acct}_${day}.json`) as SolanaFullTx;
+
+export interface TerminalWorld {
+  /** The real boundary txs of J5XGH and DoAsx before B(12-05) and B(12-06) (default true). */
+  real?: boolean;
+  /** Synthetic balances [fee wallet, cashback] at a day's boundary (their last tx 2 slots before it). */
+  balances?: Record<string, [number, number]>;
+  /** Txs on the treasury's and the buyback wallet's histories (each under every one of the two it touches). */
+  sweeps?: unknown[];
+}
+
+export function terminalChain(w: TerminalWorld = {}): Chain {
+  const c = new Chain();
+  if (w.real !== false) {
+    for (const day of ['2026-12-05', '2026-12-06']) {
+      for (const [acct, address] of [['J5XGH', FEE_WALLET], ['DoAsx', CASHBACK]] as const) {
+        const body = boundaryTx(acct, day);
+        c.add(address, { signature: body.transaction.signatures[0]!, slot: body.slot, pos: 1, err: null }, body);
+      }
+    }
+  }
+  for (const [day, [j, d]] of Object.entries(w.balances ?? {})) {
+    const s = B(day) - 2;
+    c.add(FEE_WALLET, { signature: `fw_${day}`, slot: s, pos: 1, err: null }, txOf(`fw_${day}`, s, [PAYER, FEE_WALLET], [10 * SOL, j - 1], [10 * SOL - 5000, j]));
+    c.add(CASHBACK, { signature: `cb_${day}`, slot: s, pos: 2, err: null }, txOf(`cb_${day}`, s, [PAYER, CASHBACK], [10 * SOL, d - 1], [10 * SOL - 5000, d]));
+  }
+  for (const raw of w.sweeps ?? []) {
+    const body = raw as SolanaFullTx;
+    const keys = body.transaction.message.accountKeys.map((k) => (typeof k === 'string' ? k : k.pubkey));
+    const row = { signature: body.transaction.signatures[0]!, slot: body.slot, pos: 3, err: body.meta?.err ?? null };
+    for (const a of [TREASURY, TERMINAL_BUYBACK]) if (keys.includes(a)) c.add(a, row, body);
+  }
+  return c;
+}
+
+export function terminalAsset(params: Record<string, unknown>, contracts: Record<string, string> = {}): AssetConfig {
+  return {
+    ...pumpBase,
+    contracts: { ...pumpBase.contracts, terminal_fee_wallet: FEE_WALLET, terminal_cashback: CASHBACK, terminal_treasury: TREASURY, terminal_buyback: TERMINAL_BUYBACK, ...contracts },
+    metrics: { ...pumpBase.metrics, [TERMINAL_METRIC]: flowMetric('pump.terminal_fees_daily', params) },
+  } as unknown as AssetConfig;
+}
+
+export function terminalRun(chain: Chain, o: RunOpts = {}) {
+  const params = o.params ?? terminalParams();
+  return adapterRun('pump.terminal_fees_daily', terminalAsset(params, o.contracts), chain, params, o);
 }

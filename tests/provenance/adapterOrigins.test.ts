@@ -14,7 +14,7 @@ import { callKey, fakeRpc } from '../helpers/fakeRpc.js';
 import { ingestAsset, STAKING } from '../helpers/ingestAsset.js';
 import { fixture, sourceCtx } from '../helpers/sourceCtx.js';
 import { paramsOf, poolWorld, POOL_METRICS } from '../helpers/poolWorld.js';
-import { curveChain, curveRun, swapChain, swapRun, tx as pumpTx } from '../helpers/pumpChain.js';
+import { curveChain, curveRun, mayhemChain, mayhemRun, swapChain, swapRun, sweepRow, terminalChain, terminalRun, tx as pumpTx } from '../helpers/pumpChain.js';
 
 /**
  * Task 10 fix round 1 (review I-1): since 0006 a row's origin is read back from its provenance (`originOf`), so the origin
@@ -94,6 +94,8 @@ const SERIES_ONCHAIN: Record<string, Stamp> = {
 const SERIES_PUMP: Record<string, Stamp> = {
   'pump.curve_fees_daily': 'onchain',
   'pump.pumpswap_fees_daily': 'onchain',
+  'pump.mayhem_fees_daily': 'onchain',
+  'pump.terminal_fees_daily': 'onchain',
 };
 
 /** One synthetic Base chain (tests/helpers/poolWorld.ts) through ctx.rpcFor. */
@@ -302,6 +304,10 @@ const SAMPLES: Record<string, () => Promise<SourceValue>> = {
   'pump.curve_fees_daily': async () => curveRun(curveChain({ lamports: { '2026-12-06': 1e9, '2026-12-07': 2e9 } }), { stored: ['2026-12-04', '2026-12-05', '2026-12-06'] }).result,
   // Yesterday (12-06) alone, over the real WSOL+USDC claim tx at its own slot.
   'pump.pumpswap_fees_daily': async () => swapRun(swapChain([{ body: pumpTx('claim_wsol_usdc_1') }]), 'usdc', { stored: ['2026-12-04', '2026-12-05'] }).result,
+  // Yesterday (12-05, the clock on 12-06) alone, over the real SweepFees at 12-06 00:00:00Z.
+  'pump.mayhem_fees_daily': async () => mayhemRun(mayhemChain([sweepRow('2026-12-06')]), { now: '2026-12-06T03:00:00.000Z', stored: ['2026-12-03', '2026-12-04'] }).result,
+  // Yesterday (12-05) alone, over the real boundary balances of the fee wallet and the cashback float (no sweep).
+  'pump.terminal_fees_daily': async () => terminalRun(terminalChain(), { now: '2026-12-06T03:00:00.000Z', stored: ['2026-12-03', '2026-12-04'] }).result,
   'solana.token_supply': async () => getAdapter('solana.token_supply').run(solCtx(), { mint: 'token' }),
   'solana.owner_balance': async () => getAdapter('solana.owner_balance').run(solCtx(), { mint: 'token', owner: 'burn_wallet_a' }),
   'solana.supply_less_owners': async () => getAdapter('solana.supply_less_owners').run(solCtx(), { mint: 'token', subtract: ['burn_wallet_a'] }),
