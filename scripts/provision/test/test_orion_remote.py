@@ -1140,6 +1140,19 @@ class Phase3VerbTests(RemoteCase):
                              'data purge aero --metrics A', 'data purge aero --metrics flow.fees --yes yes',
                              'data purge aero --metrics flow.fees --force', 'data purge aero --metrics flow.fees --json'])
 
+    def test_purge_until_passthrough(self):
+        """Phase 3 R6 (plan decision 5, R13): --until <day> reaches Orion as given, before --yes."""
+        self.assertEqual(self.last('data purge pump --metrics flow_usd.buyback,flow_tokens.buyback --source-type contract_state --until 2026-10-17'),
+                         ['data', 'purge', 'pump', '--metric', 'flow_usd.buyback', '--metric', 'flow_tokens.buyback',
+                          '--source-type', 'contract_state', '--until', '2026-10-17', '--json'])
+        self.assertEqual(self.last('data purge pump --metrics flow_usd.buyback --until 2026-10-17 --source-type contract_state --yes'),
+                         ['data', 'purge', 'pump', '--metric', 'flow_usd.buyback', '--source-type', 'contract_state',
+                          '--until', '2026-10-17', '--yes', '--json'])
+        self.assert_refused(['data purge pump --metrics flow_usd.buyback --until', 'data purge pump --metrics flow_usd.buyback --until 2026-10-17T00:00:00Z',
+                             'data purge pump --metrics flow_usd.buyback --until 2026-1-17', "data purge pump --metrics flow_usd.buyback --until '2026-10-17\\n'",
+                             'data purge pump --metrics flow_usd.buyback --until 2026-10-17 --until 2026-10-18',
+                             'data purge pump --metrics flow_usd.buyback --until $(id)', 'data purge pump --metrics flow_usd.buyback --until=2026-10-17'])
+
     def test_purge_source_type_is_a_known_rung(self):
         for rung in RUNGS:
             self.assertEqual(self.last(f'data purge aero --metrics flow.fees --source-type {rung}')[5:7], ['--source-type', rung])

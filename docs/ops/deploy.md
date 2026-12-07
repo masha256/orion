@@ -472,10 +472,12 @@ ssh orion-<env> data compare-usd <asset> [--days <1..400>]      # read-only (def
     # (R2 release on) stored value vs the chain-only flow_usd_chain_v per USD flow metric: days priced, gap, dailyMean
     # (days on the daily mean), usdNative, and the rows that keep value: unpriced (legacy_unpriced), noTokens, noHourly
     $ST data compare-usd vvv --days 91
-ssh orion-<env> data purge <asset> --metrics <k1,k2,...> [--source-type <rung>] [--yes]
+ssh orion-<env> data purge <asset> --metrics <k1,k2,...> [--source-type <rung>] [--until <YYYY-MM-DD>] [--yes]
     # a dry run without --yes; --yes first writes every metric's rows to ONE file per call,
     # ~/home/purged/<asset>-<first metric>[+N]-<UTCstamp>.json (src/db/purge.ts), then deletes. <rung>: contract_state, log_scan, first_party_api, pool_scan, disclosure, derived, constant,
-    # market_data, third_party. Prod purges only on Mike's go.
+    # market_data, third_party. --until (R6 release on): only rows observed on or before that UTC day, and then a configured
+    # metric's live rung may go; a daily row sits at the end of its day (observed at the next day's 00:00Z), so --until D
+    # purges days up to D-1 and keeps day D. The export records the bound. Prod purges only on Mike's go.
     $PR data purge lit --metrics unlocks_next_year --source-type third_party      # dry run: prints the counts
 ssh orion-<env> data reprice <asset> [--from <YYYY-MM-DD>] [--yes]
     # (R2 release on) a dry run without --yes: per USD flow metric the rows repriced, unchanged, refused (listed: an hour

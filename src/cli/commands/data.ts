@@ -350,7 +350,8 @@ export function registerData(program: Command, ctx: CliContext): void {
     )
     .option('--metric <key>', 'metric to purge (repeatable)', collect, [])
     .option('--source-type <type>', 'purge only rows of this source type (required for a configured metric; its current one only with --until)')
-    .option('--until <day>', 'purge only rows observed on or before this UTC day (YYYY-MM-DD); then a configured metric\'s current source type may be purged')
+    .option('--until <day>', 'purge only rows observed on or before this UTC day (YYYY-MM-DD); then a configured metric\'s current source type may be purged. ' +
+      'A daily row sits at the end of its day (observed at the next day\'s 00:00Z), so --until D purges days up to D-1 and keeps day D')
     .option('--yes', 'delete, after writing the export')
     .option('--json', 'JSON output')
     .action(async (assetId: string, opts: { metric: string[]; sourceType?: string; until?: string; yes?: boolean; json?: boolean }) =>

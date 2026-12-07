@@ -80,7 +80,9 @@ export interface PurgeOptions {
   sourceType?: SourceType;
   /**
    * A UTC day (YYYY-MM-DD): only rows observed on or before it (`observed_at` < the next day's 00:00Z) are purged, and a
-   * configured metric's current source type is then allowed (R6). Needs at least one metric, as every purge does.
+   * configured metric's current source type is then allowed (R6). Needs at least one metric, as every purge does. A daily
+   * flow row sits at the end of its day (observed_at = the next day's 00:00Z), so `until` D purges days up to D-1 and
+   * keeps day D's row. The export records the bound (`until`, null without one).
    */
   until?: string;
   apply: boolean;
@@ -126,7 +128,7 @@ export async function purgeMetrics(db: OrionDb, loaded: LoadedAsset, opts: Purge
         // The export is on disk (fsynced) before the first delete; a failure to write it throws, rolling back nothing
         // because nothing was written yet.
         ({ file: exportFile, sha256: exportSha256 } = writeDurableExport(opts.exportDir, exportFileName(asset, metrics, opts.now), {
-          asset, metrics, sourceType: opts.sourceType ?? null, createdAt: opts.now.toISOString(), perMetric: plans.map((p) => p.count), ...rows,
+          asset, metrics, sourceType: opts.sourceType ?? null, until: opts.until ?? null, createdAt: opts.now.toISOString(), perMetric: plans.map((p) => p.count), ...rows,
         }, opts.syncDir ?? fsyncDir, 'purge_export_failed', 'nothing was deleted'));
       }
       // The self-referencing FK: a deleted row may be superseded by another deleted row (or by a kept one). Clear the

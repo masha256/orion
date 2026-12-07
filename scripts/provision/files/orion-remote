@@ -33,9 +33,10 @@ undrains and restarts the daemon, logs `recovered ...` to deploys.log and prints
                                   records a cited disclosure (confirmed): orion data set ... --manual-only --by raymond;
                                   --note becomes the row's source_detail (passed as --detail);
                                   Orion refuses a metric with a source, a flow, a future date, an unregistered asset
-  data purge <a> --metrics <k1,k2,...> [--source-type <rung>] [--yes]
+  data purge <a> --metrics <k1,k2,...> [--source-type <rung>] [--until <YYYY-MM-DD>] [--yes]
                                   a dry run without --yes; --yes exports the rows to ~/home/purged/, then deletes;
-                                  <rung> one of the nine source types (RUNGS)
+                                  <rung> one of the nine source types (RUNGS); --until: only rows observed on or before
+                                  that UTC day (a daily row sits at the end of its day), then the live rung may go
   data reprice <a> [--from <YYYY-MM-DD>] [--yes]
                                   a dry run without --yes; --yes exports the rows to ~/home/repriced/, then rewrites the
                                   CoinGecko-priced flow values from chain prices (one transaction per day); exit 3
@@ -496,12 +497,13 @@ def v_data(env, args):
         o = parse(rest, [('asset', ASSET, True)], {'--days': count(1, DAYS_MAX, '--days')}, f'data compare-usd <asset> [--days <1..{DAYS_MAX}>]')
         return passthrough(env, ['data', 'compare-usd', o['asset']] + opt(o, 'days', '--days') + ['--json'])
     if sub == 'purge':
-        usage = 'data purge <asset> --metrics <k1,k2,...> [--source-type <rung>] [--yes] (a dry run without --yes)'
-        o = parse(rest, [('asset', ASSET, True)], {'--metrics': metric_list, '--source-type': pattern(RUNG_RE, 'source type'), '--yes': None}, usage)
+        usage = 'data purge <asset> --metrics <k1,k2,...> [--source-type <rung>] [--until <YYYY-MM-DD>] [--yes] (a dry run without --yes)'
+        o = parse(rest, [('asset', ASSET, True)], {'--metrics': metric_list, '--source-type': pattern(RUNG_RE, 'source type'),
+                                                   '--until': pattern(DAY_RE, 'day'), '--yes': None}, usage)
         if 'metrics' not in o:
             raise Refused(f'--metrics required (usage: {usage})')
         return passthrough(env, ['data', 'purge', o['asset']] + each('--metric', o['metrics']) + opt(o, 'source_type', '--source-type')
-                           + (['--yes'] if o.get('yes') else []) + ['--json'])
+                           + opt(o, 'until', '--until') + (['--yes'] if o.get('yes') else []) + ['--json'])
     if sub == 'reprice':
         usage = 'data reprice <asset> [--from <YYYY-MM-DD>] [--yes] (a dry run without --yes)'
         o = parse(rest, [('asset', ASSET, True)], {'--from': pattern(DAY_RE, 'day'), '--yes': None}, usage)

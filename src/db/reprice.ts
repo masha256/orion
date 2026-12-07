@@ -16,7 +16,8 @@ import { exportStamp, fsyncDir, writeDurableExport } from './purge.js';
  * - (b) Solana supply-drop rows (`locator.adapter` solana.supply_burn_daily) on chain days: value = the day's amount x the
  *   mean of its 24 chain hours (the view's `daily_mean`). A row written before 0005 has no amount: it takes the amount
  *   of its `flow_tokens.*` twin (same asset and observed_at) and the mint's ref. Days that began before the first stored
- *   supply reading (not rejected) are DefiLlama dollars (the adapter's `history`): skipped (R6), never refused.
+ *   supply reading (not rejected) are DefiLlama dollars (written by the adapter's former `history` param, removed in
+ *   Phase 3 R6; such rows are purged at the R6 rollout): skipped (R6), never refused.
  * Skipped by design (counted by reason): dollars a first-party API reports (`usd_native`), third-party (DefiLlama) rows,
  * disclosed/manual rows, derived rows, periodic rows (period > 1 day), anything else not CoinGecko-priced at write.
  * Refused (listed; the row keeps its value): a CoinGecko-priced row with an hour that has an amount and no chain price

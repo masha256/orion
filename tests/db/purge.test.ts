@@ -253,6 +253,25 @@ describe('purgeMetrics', () => {
     expect(await errCode(purgeMetrics(db(), loaded(), { metrics: ['unlocks_next_year'], until: '2026-10-02', apply: false, exportDir: scratch(), now: NOW }))).toBe('purge_configured_metric');
   });
 
+  it('--until D on a daily flow: a row sits at the end of its day, so days up to D-1 go and day D stays (R13); the export records the bound', async () => {
+    // The series writer stamps day d's row at d+1 00:00Z (apiFlow.ts): PUMP's last DefiLlama burn day 10-16 is observed
+    // 10-17T00:00Z, the first on-chain day 10-17 at 10-18T00:00Z.
+    const d15 = await seed(db(), 'flow_usd.fees', 'disclosure', '2026-10-16T00:00:00Z', 15);
+    const d16 = await seed(db(), 'flow_usd.fees', 'disclosure', '2026-10-17T00:00:00Z', 16);
+    const d17 = await seed(db(), 'flow_usd.fees', 'disclosure', '2026-10-18T00:00:00Z', 17);
+    const exportDir = join(scratch(), 'purged');
+    const r = await purgeMetrics(db(), loaded(), { metrics: ['flow_usd.fees'], sourceType: 'disclosure', until: '2026-10-17', apply: true, exportDir, now: NOW });
+    // firstDay/lastDay are the rows' observed_at days (the day after each row's own day).
+    expect(r.perMetric[0]).toMatchObject({ observations: 2, firstDay: '2026-10-16', lastDay: '2026-10-17', valueSum: 31 });
+    const left = await db().all<{ id: number; at: string }>(
+      "SELECT id, to_char(observed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24\"Z\"') AS at FROM observations ORDER BY observed_at",
+    );
+    expect(left.map((x) => [Number(x.id), x.at])).toEqual([[d17, '2026-10-18T00Z']]);
+    const doc = JSON.parse(readFileSync(r.exportFile!, 'utf8')) as { until: string | null; observations: { id: number }[] };
+    expect(doc.until).toBe('2026-10-17');
+    expect(doc.observations.map((o) => Number(o.id))).toEqual([d15, d16]);
+  });
+
   it('without --until the current source type is still refused', async () => {
     await seed(db(), 'unlocks_next_year', 'constant', '2026-10-01T00:00:00Z', 1000);
     const before = await counts(db());
@@ -309,7 +328,7 @@ describe('purgeMetrics', () => {
     expect(statSync(exportDir).mode & 0o777).toBe(0o700);
     expect(statSync(r.exportFile!).mode & 0o777).toBe(0o600);
     const doc = JSON.parse(bytes.toString('utf8'));
-    expect(doc).toMatchObject({ asset: 'purg', metrics: ['flow_usd.llama_fees'], sourceType: null, createdAt: NOW.toISOString() });
+    expect(doc).toMatchObject({ asset: 'purg', metrics: ['flow_usd.llama_fees'], sourceType: null, until: null, createdAt: NOW.toISOString() });
     // Every column of every deleted row, as Postgres renders it (superseded_by as it was before the purge cleared it).
     expect(doc.observations).toEqual(allCols.map((c) => c.row));
     expect(Object.keys(doc.observations[0])).toEqual(expect.arrayContaining(['id', 'method', 'source_type', 'locator', 'superseded_by', 'hourly_amounts', 'config_hash']));
