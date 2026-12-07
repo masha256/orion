@@ -70,7 +70,8 @@ export interface DayPlan {
  * The days a pump adapter computes this run (Rulings R4, R10; the pool scan's planner): the closed UTC days of the
  * window (`ctx.backfillDays` on a backfill, else `params.days`, default 3) that the adapter's own metric does not hold,
  * plus yesterday always (so a rerun's series is never empty), oldest first, capped at `params.max_scan_days` (default 3):
- * yesterday and the oldest missing days up to the cap, so the cap never drops yesterday. The metric is the one whose
+ * yesterday and the oldest missing days up to the cap, so the cap never drops yesterday. An explicit `--backfill-days`
+ * run (`ctx.explicitBackfill`) has no cap but its window (Ruling R22), so one backfill job fills every missing day. The metric is the one whose
  * source carries these params (`metricOf`, as the pool scan). Days before `opts.firstDay` (a source's first measurable
  * day, as the pool scan's `since`) leave the window before the cap, so they never take a later day's place.
  */
@@ -83,7 +84,8 @@ export async function planScanDays(ctx: SourceContext, name: string, params: Rec
   const last = ok(yesterday) ? [yesterday] : [];
   const have = ctx.storedFlowDays ? await ctx.storedFlowDays(metricOf(ctx, name, params)) : new Set<string>();
   const missing = window.filter((d) => d !== yesterday && !have.has(d));
-  const cap = typeof params.max_scan_days === 'number' ? params.max_scan_days : DEFAULT_MAX_SCAN_DAYS;
+  // An explicit --backfill-days run reads every missing day of its window in one job (R22); a routine or first run is capped.
+  const cap = ctx.explicitBackfill ? window.length : typeof params.max_scan_days === 'number' ? params.max_scan_days : DEFAULT_MAX_SCAN_DAYS;
   const todo = [...missing.slice(0, cap - last.length), ...last].sort();
   return {
     window, stored: window.filter((d) => d !== yesterday && have.has(d)), todo,

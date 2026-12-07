@@ -305,6 +305,24 @@ describe('pump.curve_fees_daily', () => {
     expect(v.detail).toMatch(/87 missing days left for later runs/);
   });
 
+  it('an explicit --backfill-days run lifts the cap to its window: every missing day in one job (R22)', async () => {
+    const { result } = run(curveChain(everyDay('2026-09-08')), { backfillDays: 90, explicitBackfill: true });
+    const v = (await result) as Series;
+    expect(v.points).toHaveLength(90);
+    expect(v.points[0]!.day).toBe('2026-09-08');
+    expect(v.points.at(-1)!.day).toBe('2026-12-06');
+    expect(v.detail).not.toMatch(/left for later runs/);
+    // Even under a max_scan_days of 1; stored days are still skipped (decision 3), yesterday still re-read.
+    const stored = ['2026-11-01', '2026-11-02', '2026-12-06'];
+    const one = (await run(curveChain(everyDay('2026-09-08')), { backfillDays: 90, explicitBackfill: true, stored, params: { ...PARAMS, max_scan_days: 1 } }).result) as Series;
+    expect(one.points).toHaveLength(88);
+    expect(one.points.map((p) => p.day)).not.toContain('2026-11-01');
+    expect(one.points.at(-1)!.day).toBe('2026-12-06');
+    // The same window without the flag (a first run's default window) stays capped.
+    const first = (await run(curveChain(everyDay('2026-09-08')), { backfillDays: 90, explicitBackfill: false }).result) as Series;
+    expect(first.points).toHaveLength(3);
+  });
+
   it('max_scan_days raises the cap (10: nine oldest missing and yesterday)', async () => {
     const { result } = run(curveChain(everyDay('2026-09-08')), { backfillDays: 90, params: { ...PARAMS, max_scan_days: 10 } });
     const v = (await result) as Series;
@@ -649,6 +667,15 @@ describe('pump.pumpswap_fees_daily', () => {
     expect(v.points[0]!.value).toBe(2.623522);
     expect(v.points[1]!.value).toBe((2682185 + 1304178 + 1459384) * 2 / 1e6);
     expect(v.detail).toMatch(/1 missing day left for later runs/);
+    expect(v.detail).toMatch(/86 days before valid_from 2026-12-03T00:00:00Z not written/);
+  });
+
+  it('an explicit backfill: every day from valid_from in one run, days before it still not written (R22)', async () => {
+    const rows = [...fixtureRows(), movedTo('claim_wsol_usdc_1', B('2026-12-03') + 50, 'day3'), movedTo('claim_wsol_usdc_2', B('2026-12-04') + 50, 'day4')];
+    const v = (await swapRunSettled(swapChain(rows), 'usdc', { backfillDays: 90, explicitBackfill: true, stored: ['2026-12-05'], params: { ...swapParams('usdc'), valid_from: '2026-12-03T00:00:00Z', max_scan_days: 1 } }).result) as Series;
+    // max_scan_days 1 would leave yesterday alone; 12-05 is stored, so skipped.
+    expect(v.points.map((p) => p.day)).toEqual(['2026-12-03', '2026-12-04', '2026-12-06']);
+    expect(v.detail).not.toMatch(/left for later runs/);
     expect(v.detail).toMatch(/86 days before valid_from 2026-12-03T00:00:00Z not written/);
   });
 

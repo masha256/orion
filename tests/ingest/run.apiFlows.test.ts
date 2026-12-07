@@ -6,7 +6,7 @@ import type { Db } from '../../src/db/connection.js';
 import { listAnomalies } from '../../src/db/anomalies.js';
 import { getCursor } from '../../src/db/fetchCursors.js';
 import { insertObservation, listActiveObservations, listObservations } from '../../src/db/observations.js';
-import { DEFILLAMA_REVISION_DAYS, REVISION_DAYS } from '../../src/ingest/apiFlow.js';
+import { DEFAULT_API_FLOW_BACKFILL_DAYS, DEFILLAMA_REVISION_DAYS, REVISION_DAYS } from '../../src/ingest/apiFlow.js';
 import { getAdapter, registerAdapter } from '../../src/ingest/adapters/registry.js';
 import { fetchAsset, type FetchResult } from '../../src/ingest/run.js';
 import { addDays } from '../../src/ingest/time.js';
@@ -257,7 +257,7 @@ describe('fetchAsset: a DefiLlama series is read again 30 days back on every run
 describe('fetchAsset: an adapter series on the pool_scan rung (Phase 3 R4)', () => {
   const NAME = 'test.pool_scan_daily';
   const POOL_SOURCE = `adapter:${NAME}`;
-  const state: { points: DailyPoint[]; warnings?: AdapterWarning[]; storedSeen: Set<string>[] } = { points: [], storedSeen: [] };
+  const state: { points: DailyPoint[]; warnings?: AdapterWarning[]; storedSeen: Set<string>[]; windowSeen: [number | undefined, boolean | undefined][] } = { points: [], storedSeen: [], windowSeen: [] };
   beforeAll(() => {
     (ADAPTER_SOURCE_TYPES as Record<string, SourceType>)[NAME] = 'pool_scan';
     registerAdapter({
@@ -265,6 +265,7 @@ describe('fetchAsset: an adapter series on the pool_scan rung (Phase 3 R4)', () 
       needsRpc: false,
       run: async (ctx: SourceContext) => {
         if (ctx.storedFlowDays) state.storedSeen.push(await ctx.storedFlowDays(METRIC));
+        state.windowSeen.push([ctx.backfillDays, ctx.explicitBackfill]);
         return { kind: 'daily_series', points: state.points, detail: 'pool scan (test)', ...(state.warnings ? { warnings: state.warnings } : {}) };
       },
     });
@@ -318,6 +319,15 @@ describe('fetchAsset: an adapter series on the pool_scan rung (Phase 3 R4)', () 
     const own = ['2026-09-14', '2026-09-15', '2026-09-17', '2026-09-18'];
     expect(state.storedSeen[1]).toEqual(new Set([...own, '2026-09-10', '2026-09-08', '2026-09-09']));
     expect(state.storedSeen[2]).toEqual(new Set([...own, '2026-09-10', '2026-09-08', '2026-09-09']));
+  });
+
+  it('explicitBackfill is set only on an explicit --backfill-days run, not on a first run\'s default window (R22)', async () => {
+    const h = pool(SERIES_DAYS);
+    state.windowSeen = [];
+    await fetch(h); // first run: no cursor, so the asset's backfill window, not an explicit one
+    await fetch(pool(SERIES_DAYS, h.db)); // routine
+    await fetch(pool(SERIES_DAYS, h.db), { backfillDays: 10 }); // explicit
+    expect(state.windowSeen).toEqual([[h.loaded.config.ingest?.backfill_days ?? DEFAULT_API_FLOW_BACKFILL_DAYS, false], [undefined, false], [10, true]]);
   });
 
   it('adapter warnings raise one advisory cross_check_mismatch each, deduped', async () => {

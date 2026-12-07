@@ -229,6 +229,8 @@ export function assetWith(params: Record<string, unknown>, contracts: Record<str
 export interface RunOpts {
   stored?: string[];
   backfillDays?: number;
+  /** The run is an explicit `--backfill-days` run (ctx.explicitBackfill, R22). */
+  explicitBackfill?: boolean;
   price?: (hourMs: number) => number | undefined;
   params?: Record<string, unknown>;
   contracts?: Record<string, string>;
@@ -259,6 +261,7 @@ export function curveRun(chain: Chain, o: RunOpts = {}) {
       return out;
     },
     ...(o.backfillDays !== undefined ? { backfillDays: o.backfillDays } : {}),
+    ...(o.explicitBackfill !== undefined ? { explicitBackfill: o.explicitBackfill } : {}),
   });
   return { http, storedAsked, priceAsked, result: getAdapter('pump.curve_fees_daily').run(ctx, params) };
 }
@@ -348,6 +351,7 @@ export function swapRun(chain: Chain, mint: SwapMint, o: RunOpts = {}) {
       return out;
     },
     ...(o.backfillDays !== undefined ? { backfillDays: o.backfillDays } : {}),
+    ...(o.explicitBackfill !== undefined ? { explicitBackfill: o.explicitBackfill } : {}),
   });
   return { http, storedAsked, priceAsked, result: getAdapter('pump.pumpswap_fees_daily').run(ctx, params) };
 }
@@ -375,6 +379,7 @@ function adapterRun(name: string, asset: AssetConfig, chain: Chain, params: Reco
       return out;
     },
     ...(o.backfillDays !== undefined ? { backfillDays: o.backfillDays } : {}),
+    ...(o.explicitBackfill !== undefined ? { explicitBackfill: o.explicitBackfill } : {}),
   });
   return { http, storedAsked, priceAsked, result: getAdapter(name).run(ctx, params) };
 }

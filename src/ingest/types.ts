@@ -137,6 +137,12 @@ export interface SourceContext {
    * backfill on the first fetch of an adapter flow (no cursor yet). Absent on a routine run, when it reads its own window.
    */
   backfillDays?: number;
+  /**
+   * True when `backfillDays` is the run's explicit `--backfill-days` (a backfill job or `data fetch --backfill-days`), false
+   * on every other run (a routine run, or a first run's default window). A gap-filling adapter's per-run day cap
+   * (`max_scan_days`, pump's planner) is lifted to the window on an explicit backfill only (Phase 3 R6 Ruling R22).
+   */
+  explicitBackfill?: boolean;
   /** The asset's active stored observations of one metric (oldest first): for adapters that work from earlier readings (Solana's supply drop). */
   observations?: (metricKey: string) => Promise<Observation[]>;
   /**
