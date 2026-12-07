@@ -55,6 +55,8 @@ export const ADAPTER_SOURCE_TYPES: Readonly<Record<string, SourceType>> = {
   'pool.vrm_incentives_daily': 'pool_scan',
   // PUMP's revenue from Solana fee drains (Phase 3 R6): the BuybackVaults' balances and SweepBuyback amounts.
   'pump.curve_fees_daily': 'contract_state',
+  // PumpSwap's protocol fees from the ClaimProtocolFees events in one address's transactions.
+  'pump.pumpswap_fees_daily': 'log_scan',
   'schedule.unlocks_next_year': 'disclosure',
   'solana.token_supply': 'contract_state',
   'solana.owner_balance': 'contract_state',

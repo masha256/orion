@@ -4,7 +4,7 @@ import { loadAsset } from '../../src/config/load.js';
 import type { AssetConfig } from '../../src/config/schema.js';
 import { getAdapter } from '../../src/ingest/adapters/registry.js';
 import type { SolanaFullTx } from '../../src/ingest/solana/reader.js';
-import { decodeBuybackVault, SOL_MINT } from '../../src/ingest/solana/pumpDecode.js';
+import { decodeAmmGlobalConfig, decodeBuybackVault, SOL_MINT } from '../../src/ingest/solana/pumpDecode.js';
 import type { SourceContext } from '../../src/ingest/types.js';
 import { fakeHttp, type FakeHttp } from './fakeHttp.js';
 import { sourceCtx } from './sourceCtx.js';
@@ -243,3 +243,83 @@ export function curveRun(chain: Chain, o: RunOpts = {}) {
   return { http, storedAsked, priceAsked, result: getAdapter('pump.curve_fees_daily').run(ctx, params) };
 }
 
+// ---- pump.pumpswap_fees_daily ------------------------------------------------------------------------------------------
+
+// PumpSwap's GlobalConfig (snapshot) and the claim path (scoping b-pumpswap.md): C1oVom claims every recipient's WSOL and
+// USDC; the claim txs touch its WSOL ATA AKJRX (the scan account).
+export const GLOBAL_CONFIG = SNAP.accounts.amm_global_config!.address;
+export const CLAIMER = 'C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9';
+export const SCAN = 'AKJRXDtaWtuc55tYUELTh7855GLUuWPG234AfkojYKBk';
+/** GlobalConfig's 8 protocol_fee_recipients, in its order (bytes 57..313; buyback_basis_points at 899). */
+export const RECIPIENTS = decodeAmmGlobalConfig(snapData('amm_global_config')).protocolFeeRecipients;
+export const RECIPIENT_NAMES = RECIPIENTS.map((_, i) => `pumpswap_recipient_${i + 1}`);
+export const SWAP_METRICS = { sol: 'flow_usd.pumpswap_fees_sol', usdc: 'flow_usd.pumpswap_fees_usdc' } as const;
+export type SwapMint = keyof typeof SWAP_METRICS;
+export const swapParams = (mint: SwapMint): Record<string, unknown> => ({
+  global_config: 'amm_global_config', claimer: 'pumpswap_claimer', scan_account: 'pumpswap_claim_ata', recipients: RECIPIENT_NAMES, mint,
+  valid_from: '2026-11-25T21:10:00Z', days: 3, ...(mint === 'sol' ? { price_ref: SOL_REF } : {}),
+});
+
+/** GlobalConfig with buyback_basis_points (and optionally one recipient) replaced. */
+export function globalConfigData(bps = 5000, recipient?: { index: number; address: string }): Buffer {
+  const d = snapData('amm_global_config');
+  d.writeBigUInt64LE(BigInt(bps), 899);
+  if (recipient) b58decode(recipient.address).copy(d, 57 + 32 * recipient.index);
+  return d;
+}
+
+/** A claim tx on the scan account: a fixture body, optionally moved to another slot under another signature. */
+export interface ClaimRow { body: SolanaFullTx; slot?: number; sig?: string; pos?: number; err?: unknown }
+
+/** The claim txs on the scan account's history (each at its own slot unless moved), and the GlobalConfig read. */
+export function swapChain(claims: ClaimRow[], opts: { bps?: number; config?: Buffer | null } = {}): Chain {
+  const c = new Chain();
+  claims.forEach((r, n) => {
+    const body = clone(r.body);
+    if (r.slot !== undefined) body.slot = r.slot;
+    if (r.sig !== undefined) body.transaction.signatures[0] = r.sig;
+    c.add(SCAN, { signature: body.transaction.signatures[0]!, slot: body.slot!, pos: r.pos ?? n + 1, err: r.err ?? body.meta?.err ?? null }, body);
+  });
+  c.reads = [{ slot: HEAD - 300, data: new Map([[GLOBAL_CONFIG, opts.config === undefined ? globalConfigData(opts.bps) : opts.config]]) }];
+  return c;
+}
+
+/** PUMP with both PumpSwap metrics (sol and usdc), the sol or usdc one reading `params`. */
+export function swapAsset(mint: SwapMint, params: Record<string, unknown>, contracts: Record<string, string> = {}): AssetConfig {
+  const other: SwapMint = mint === 'sol' ? 'usdc' : 'sol';
+  const metric = (p: Record<string, unknown>) => ({ type: 'flow', unit: 'usd', cadence: 'daily', staleness_days: 4, source: { type: 'adapter', name: 'pump.pumpswap_fees_daily', params: p } });
+  return {
+    ...pumpBase,
+    contracts: {
+      ...pumpBase.contracts, amm_global_config: GLOBAL_CONFIG, pumpswap_claimer: CLAIMER, pumpswap_claim_ata: SCAN,
+      ...Object.fromEntries(RECIPIENT_NAMES.map((n, i) => [n, RECIPIENTS[i]!])), ...contracts,
+    },
+    metrics: { ...pumpBase.metrics, [SWAP_METRICS[mint]]: metric(params), [SWAP_METRICS[other]]: metric(swapParams(other)) },
+  } as unknown as AssetConfig;
+}
+
+/** One PumpSwap run (`mint`'s metric) over the chain, as curveRun. */
+export function swapRun(chain: Chain, mint: SwapMint, o: RunOpts = {}) {
+  const http = chain.http();
+  const params = o.params ?? swapParams(mint);
+  const storedAsked: string[] = [];
+  const priceAsked: { ref: string; fromMs: number; toMs: number }[] = [];
+  const ctx: SourceContext = sourceCtx({
+    asset: swapAsset(mint, params, o.contracts), nowIso: NOW, http, env: o.env ?? { ORION_SOL_RPC_URL: KEYED },
+    storedFlowDays: async (m) => {
+      storedAsked.push(m);
+      return new Set(o.stored ?? []);
+    },
+    chainHourPrices: async (ref, fromMs, toMs) => {
+      priceAsked.push({ ref, fromMs, toMs });
+      const out = new Map<number, number>();
+      for (let h = fromMs; h < toMs; h += 3_600_000) {
+        const p = o.price ? o.price(h) : 56.2869;
+        if (p !== undefined) out.set(h, p);
+      }
+      return out;
+    },
+    ...(o.backfillDays !== undefined ? { backfillDays: o.backfillDays } : {}),
+  });
+  return { http, storedAsked, priceAsked, result: getAdapter('pump.pumpswap_fees_daily').run(ctx, params) };
+}

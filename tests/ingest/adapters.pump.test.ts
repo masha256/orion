@@ -10,15 +10,18 @@ import {
   sweepBuybackAmounts,
   USDC_MINT,
 } from '../../src/ingest/solana/pumpDecode.js';
+import type { SolanaFullTx } from '../../src/ingest/solana/reader.js';
 import type { SourceValue } from '../../src/ingest/types.js';
+import { USD_TOKEN } from '../../src/db/prices.js';
 import { loadPrices } from '../../src/prices/config.js';
 import { chainOfSource } from '../../src/provenance/locator.js';
 import { ADAPTER_ORIGINS } from '../../src/provenance/origin.js';
 import { ADAPTER_SOURCE_TYPES } from '../../src/report/sourceTypes.js';
 import type { FakeHttp } from '../helpers/fakeHttp.js';
 import {
-  accountsRead, B, b58decode, BUYBACK_WALLET, Chain, CLAIMS, clone, curveChain, curveRun, HEAD, METRIC, PARAMS, pumpBase, ROOT, snapData, snapTotal, SOL, SOL_REF,
-  SWEEP_TX, SWEEPER, sweepEventLog, tx, txOf, vaultData, VAULT_NAMES, VAULTS, type CurveWorld, type RunOpts,
+  accountsRead, B, b58decode, BUYBACK_WALLET, Chain, CLAIMER, CLAIMS, clone, curveChain, curveRun, GLOBAL_CONFIG, globalConfigData, HEAD, METRIC, PARAMS, pumpBase,
+  RECIPIENTS, ROOT, SCAN, snapData, snapTotal, SOL, SOL_REF, swapChain, swapParams, swapRun, SWAP_METRICS, SWEEP_TX, SWEEPER, sweepEventLog, tx, txOf, vaultData,
+  VAULT_NAMES, VAULTS, type ClaimRow, type CurveWorld, type RunOpts, type SwapMint,
 } from '../helpers/pumpChain.js';
 
 // Real chain data (tests/fixtures/pump/README.md, read through tests/helpers/pumpChain.ts): Global, GlobalConfig and the
@@ -422,5 +425,251 @@ describe('pump.curve_fees_daily: own RPC only, valid params', () => {
     expect(v({ ...PARAMS, extra: 1 })).toContain('unknown param "extra"');
     expect(v({ ...PARAMS, max_scan_days: 400 }, { prices })).toEqual([]);
     for (const bad of [0, 401, 2.5, '3']) expect(v({ ...PARAMS, max_scan_days: bad })).toContain(`max_scan_days: an integer 1..400, not ${JSON.stringify(bad)}`);
+  });
+});
+
+// ---- pump.pumpswap_fees_daily ----------------------------------------------------------------------------------------
+
+const C1 = 'C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9';
+/** The four real WSOL+USDC claim txs, all on day 12-06 at their own slots (every one touches AKJRX). */
+const WSOL_USDC = ['claim_wsol_usdc_1', 'claim_wsol_usdc_2', 'claim_wsol_usdc_3', 'claim_5E87J2'];
+const fixtureRows = (names = WSOL_USDC): ClaimRow[] => names.map((n) => ({ body: tx(n) }));
+/** A fixture claim tx moved to `slot` under a new signature (another day's claim). */
+const movedTo = (name: string, slot: number, sig: string): ClaimRow => ({ body: tx(name), slot, sig });
+const swapRunSettled = (chain: Chain, mint: SwapMint, o: RunOpts = {}) => {
+  const r = swapRun(chain, mint, o);
+  return { ...r, result: settle(r.result) };
+};
+const yesterdayOnly = { stored: ['2026-12-04', '2026-12-05'] };
+
+/** Rewrites field `at` (17 recipient, 49 destination) of a tx's `n`-th ClaimProtocolFees event to `address`. */
+function withEventKey(name: string, n: number, at: 17 | 49, address: string) {
+  const t = clone(tx(name));
+  const logs = t.meta!.logMessages!;
+  const idx = logs.map((l, i) => [l, i] as const).filter(([l]) => l.startsWith('Program data: g6PRcHuFae')).map(([, i]) => i)[n]!;
+  const d = Buffer.from(logs[idx]!.slice(14), 'base64');
+  b58decode(address).copy(d, at);
+  logs[idx] = `Program data: ${d.toString('base64')}`;
+  return t;
+}
+
+// Hand sums of the WSOL (So11…112) and USDC events in the four txs (claims-expected.json + tx 5E87J2's 8 events):
+//   WSOL 382932577 + 416079999 + 384324266 | 1007462479 + 373110364 + 442518831 + 356119169 + 356733867 |
+//        3178676333 + 693076127 + 1430853075 + 3347413974 | 1061583592 + 558755765 + 480632636 + 885154115 + 989490401 +
+//        2994793006 + 860854812 = 20,200,565,388 lamports (19 events)
+//   USDC 1311761 | 2682185 + 1304178 + 1459384 | 1496552 + 1083659 | 14855371 = 24,193,090 (7 events)
+const WSOL_RAW = 20_200_565_388;
+const USDC_RAW = 24_193_090;
+
+describe('pump.pumpswap_fees_daily', () => {
+  it('is registered on the log_scan rung (rows onchain by the rung), usdNative for usdc only, and reads no EVM chain', () => {
+    const a = getAdapter('pump.pumpswap_fees_daily');
+    expect(adapterNames()).toContain('pump.pumpswap_fees_daily');
+    expect(ADAPTER_SOURCE_TYPES['pump.pumpswap_fees_daily']).toBe('log_scan');
+    expect(ADAPTER_ORIGINS['pump.pumpswap_fees_daily']).toBeUndefined();
+    expect(a.needsRpc).toBe(false);
+    expect(a.usdNative!(swapParams('usdc'))).toBe(true);
+    expect(a.usdNative!(swapParams('sol'))).toBe(false);
+    expect(chainOfSource(pumpBase, { type: 'adapter', name: 'pump.pumpswap_fees_daily', params: swapParams('sol') })).toBe('solana:mainnet');
+  });
+
+  it('parses tx 5E87J2: recipient index, mint, amount', () => {
+    const W = SOL_MINT;
+    expect(parseClaimEvents(tx('claim_5E87J2')).map((e) => [e.recipientIndex, e.recipient, e.destination, e.mint, e.amount])).toEqual([
+      [1, '2aSWZ3QXsNLVVBr1UB1HxSw7sqMRR2pv2qa5ohsTi5Gp', C1, W, 1_061_583_592n],
+      [1, '2aSWZ3QXsNLVVBr1UB1HxSw7sqMRR2pv2qa5ohsTi5Gp', C1, USDC_MINT, 14_855_371n],
+      [2, 'DrcDxWxLi3i7Yd7cTyCyd44DE7pwS9BvFxSsPx1c7XTv', C1, W, 558_755_765n],
+      [3, 'EAN7utdjyxhKVaqA69DRyxW5ffBhnidRZfifmfhwUgPm', C1, W, 480_632_636n],
+      [4, 'Fso3Ggq2Um1pQT6Uzq8wDicgRh62vANYZUT8uqJd2fXh', C1, W, 885_154_115n],
+      [5, 'BWNNnhN6id5j71h5wfkzmXjnV2fgF9zA61FqGJJjnakw', C1, W, 989_490_401n],
+      [6, 'Eh7hTLi6iMbT55jAEYVgtN5QaSb6z9Ytzwxs2LGG5qg4', C1, W, 2_994_793_006n],
+      [7, '3Mqk6qHEj7r3TFNFYjCP85a5venbp2mefYQTSKVVchBC', C1, W, 860_854_812n],
+    ]);
+  });
+
+  it('the claim fixtures: every event matches claims-expected.json, and the adapter\'s day sum is their hand sum (exact raw integers)', async () => {
+    // Per event (the destination is the claimer wallet C1oVom itself, not its ATA; the recipients are GlobalConfig's).
+    for (const [name, want] of Object.entries(CLAIMS)) {
+      const got = parseClaimEvents(tx(name));
+      expect(got.map((e) => [e.recipientIndex, e.recipient, e.destination, e.mint, e.amount]), name).toEqual(want.map((e) => [e.idx, e.recipient, e.dest ?? C1, e.mint, BigInt(e.amount)]));
+      for (const e of got) expect(RECIPIENTS).toContain(e.recipient);
+      for (const e of got) expect(e.destination, name).toBe(C1);
+    }
+    // Every WSOL+USDC claim tx touches the scan account AKJRX (the USDC ATA's claims ride in the same txs).
+    for (const n of WSOL_USDC) {
+      const keys = tx(n).transaction.message.accountKeys.map((k) => (typeof k === 'string' ? k : k.pubkey));
+      expect(keys, n).toContain(SCAN);
+    }
+    const sol = (await swapRunSettled(swapChain(fixtureRows()), 'sol', yesterdayOnly).result) as Series;
+    expect(sol.points.map((p) => p.day)).toEqual(['2026-12-06']);
+    expect(sol.points[0]!.slice).toMatchObject({ claimed_raw: WSOL_RAW, claim_events: 19, claim_txs: 4 });
+    const usdc = (await swapRunSettled(swapChain(fixtureRows()), 'usdc', yesterdayOnly).result) as Series;
+    expect(usdc.points[0]!.slice).toMatchObject({ claimed_raw: USDC_RAW, claim_events: 7, claim_txs: 4 });
+  });
+
+  it('WSOL and USDC split into the two metrics, grossed up by 10000/(10000−5000)', async () => {
+    const s = swapRunSettled(swapChain(fixtureRows()), 'sol', yesterdayOnly);
+    const sol = (await s.result) as Series;
+    const p = sol.points[0]!;
+    expect(p.amount).toBe(40.401130776); // 20,200,565,388 × 2 lamports
+    expect(p.value).toBeCloseTo(40.401130776 * 56.2869, 9);
+    expect(sol.token).toEqual({ tokenRef: SOL_REF, symbol: 'SOL', decimals: 9, coingeckoId: null });
+    expect(p.slice).toEqual({
+      basis: 'claim_events', mint: SOL_MINT, claimed_raw: WSOL_RAW, claim_events: 19, claim_txs: 4, other_mints: 0, unmatched_events: 0,
+      buyback_bps: 5000, boundary_slots: [B('2026-12-06'), B('2026-12-07')],
+    });
+    expect(s.storedAsked).toEqual([SWAP_METRICS.sol]);
+    expect(s.priceAsked).toEqual([{ ref: SOL_REF, fromMs: Date.parse('2026-12-06T00:00:00Z'), toMs: Date.parse('2026-12-07T00:00:00Z') }]);
+    expect(sol.detail).toMatch(/buyback_basis_points 5000/);
+    expect(sol.detail).not.toContain('SECRETKEY');
+
+    const u = swapRunSettled(swapChain(fixtureRows()), 'usdc', yesterdayOnly);
+    const usdc = (await u.result) as Series;
+    const q = usdc.points[0]!;
+    expect(q.value).toBe(48.38618); // 24,193,090 × 2 micro-USDC, at par
+    expect(q.amount).toBeUndefined();
+    expect(usdc.token).toEqual(USD_TOKEN);
+    expect(q.slice).toMatchObject({ mint: USDC_MINT, claimed_raw: USDC_RAW, other_mints: 0 });
+    expect(u.storedAsked).toEqual([SWAP_METRICS.usdc]);
+    expect(u.priceAsked).toEqual([]);
+  });
+
+  it('bps read on chain: 4000 → × 10000/6000', async () => {
+    const p = ((await swapRunSettled(swapChain(fixtureRows(), { bps: 4000 }), 'sol', yesterdayOnly).result) as Series).points[0]!;
+    expect(p.amount).toBeCloseTo((WSOL_RAW * 10_000) / 6000 / 1e9, 12);
+    expect(p.slice).toMatchObject({ buyback_bps: 4000, claimed_raw: WSOL_RAW });
+    await expect(swapRunSettled(swapChain(fixtureRows(), { bps: 10_000 }), 'sol', yesterdayOnly).result).rejects.toThrow(/buyback_basis_points 10000 leaves no recipient half/);
+  });
+
+  it('native SOL and other mints are not valued and are counted', async () => {
+    // The real native-SOL and other-mint claims (8 + 6 events) put on the scan account's history beside a WSOL+USDC one.
+    const rows = fixtureRows(['claim_native_sol', 'claim_other_mints', 'claim_wsol_usdc_1']);
+    const sol = ((await swapRunSettled(swapChain(rows), 'sol', yesterdayOnly).result) as Series).points[0]!;
+    expect(sol.slice).toMatchObject({ claimed_raw: 1_183_336_842, claim_events: 3, claim_txs: 3, other_mints: 14, unmatched_events: 0 });
+    expect(sol.amount).toBe(2.366673684);
+    const usdc = ((await swapRunSettled(swapChain(rows), 'usdc', yesterdayOnly).result) as Series).points[0]!;
+    expect(usdc.slice).toMatchObject({ claimed_raw: 1_311_761, claim_events: 1, other_mints: 14 });
+    expect(usdc.value).toBe(2.623522);
+  });
+
+  it('a claim to another destination or from a recipient not in the config is not valued: counted and warned', async () => {
+    const stranger = 'Pre8AREmFPtoJFT8mQSXQLh56cwJmM7CFDRuoGBZiUP';
+    const rows: ClaimRow[] = [{ body: withEventKey('claim_wsol_usdc_1', 0, 49, stranger) }, { body: withEventKey('claim_wsol_usdc_2', 0, 17, stranger) }];
+    const v = (await swapRunSettled(swapChain(rows), 'sol', yesterdayOnly).result) as Series;
+    // claim_wsol_usdc_1 less its first WSOL event (382932577); claim_wsol_usdc_2 less its first (1007462479).
+    expect(v.points[0]!.slice).toMatchObject({ claimed_raw: 416079999 + 384324266 + 373110364 + 442518831 + 356119169 + 356733867, claim_events: 6, unmatched_events: 2 });
+    expect(v.warnings).toEqual([{ dedupeKey: 'pumpswap:unmatched_claims:2026-12-06', detail: expect.objectContaining({ day: '2026-12-06', mint: SOL_MINT, unmatched_events: 2 }) }]);
+  });
+
+  it('a 120-byte event with the claim discriminator throws: the read fails naming the tx, never zero', async () => {
+    const t = clone(tx('claim_wsol_usdc_1'));
+    const logs = t.meta!.logMessages!;
+    const i = logs.findIndex((l) => l.startsWith('Program data: g6PRcHuFae'));
+    logs[i] = `Program data: ${Buffer.from(logs[i]!.slice(14), 'base64').subarray(0, 120).toString('base64')}`;
+    await expect(swapRunSettled(swapChain([{ body: t }, ...fixtureRows(['claim_wsol_usdc_2'])]), 'sol', yesterdayOnly).result).rejects.toThrow(
+      new RegExp(`solana tx ${t.transaction.signatures[0]}: a ClaimProtocolFees event of 120 bytes, not 121`),
+    );
+  });
+
+  it('a day before valid_from is not written, never 0', async () => {
+    const rows = [...fixtureRows(), movedTo('claim_wsol_usdc_1', B('2026-12-05') + 50, 'day5'), movedTo('claim_wsol_usdc_1', B('2026-12-04') + 50, 'day4')];
+    // valid_from 12-05 21:10Z: day 12-05 starts before it and is not written; 12-04 neither. Only 12-06 is read.
+    const late = swapRunSettled(swapChain(rows), 'sol', { params: { ...swapParams('sol'), valid_from: '2026-12-05T21:10:00Z' } });
+    const v = (await late.result) as Series;
+    expect(v.points.map((p) => p.day)).toEqual(['2026-12-06']);
+    expect(v.detail).toMatch(/2 days before valid_from 2026-12-05T21:10:00Z not written/);
+    expect(methodsOf(late.http).filter((m) => m === 'getSignaturesForAddress')).toHaveLength(1);
+    expect(late.priceAsked).toEqual([{ ref: SOL_REF, fromMs: Date.parse('2026-12-06T00:00:00Z'), toMs: Date.parse('2026-12-07T00:00:00Z') }]);
+    // With valid_from at 12-05 00:00Z exactly, 12-05 is written.
+    const exact = (await swapRunSettled(swapChain(rows), 'sol', { params: { ...swapParams('sol'), valid_from: '2026-12-05T00:00:00Z' } }).result) as Series;
+    expect(exact.points.map((p) => p.day)).toEqual(['2026-12-05', '2026-12-06']);
+    // Every day before valid_from: the read fails before any request, nothing written.
+    const none = swapRunSettled(swapChain(rows), 'sol', { params: { ...swapParams('sol'), valid_from: '2026-12-07T00:00:00Z' } });
+    await expect(none.result).rejects.toThrow(/pump: no day of the window starts on or after valid_from 2026-12-07T00:00:00Z/);
+    expect(none.http.calls).toHaveLength(0);
+  });
+
+  it('a backfill: days before valid_from do not take max_scan_days (R10 cap)', async () => {
+    const rows = [...fixtureRows(), movedTo('claim_wsol_usdc_1', B('2026-12-03') + 50, 'day3'), movedTo('claim_wsol_usdc_2', B('2026-12-04') + 50, 'day4')];
+    const v = (await swapRunSettled(swapChain(rows), 'usdc', { backfillDays: 90, params: { ...swapParams('usdc'), valid_from: '2026-12-03T00:00:00Z' } }).result) as Series;
+    expect(v.points.map((p) => p.day)).toEqual(['2026-12-03', '2026-12-04', '2026-12-06']);
+    expect(v.points[0]!.value).toBe(2.623522);
+    expect(v.points[1]!.value).toBe((2682185 + 1304178 + 1459384) * 2 / 1e6);
+    expect(v.detail).toMatch(/1 missing day left for later runs/);
+    expect(v.detail).toMatch(/86 days before valid_from 2026-12-03T00:00:00Z not written/);
+  });
+
+  it('a day with no claim at all in the scan account\'s history fails (the claim path moved?), never 0', async () => {
+    await expect(swapRunSettled(swapChain(fixtureRows()), 'sol', { stored: ['2026-12-05'] }).result).rejects.toThrow(
+      new RegExp(`pump: no ClaimProtocolFees event on 2026-12-04 in ${SCAN}'s transactions`),
+    );
+    // A day of claims with no USDC among them is a real 0 USDC day.
+    const u = (await swapRunSettled(swapChain(fixtureRows(['claim_other_mints'])), 'usdc', yesterdayOnly).result) as Series;
+    expect(u.points[0]!.value).toBe(0);
+  });
+
+  it('a recipient list that differs from GlobalConfig fails by name; GlobalConfig missing or unknown fails', async () => {
+    const other = 'Pre8AREmFPtoJFT8mQSXQLh56cwJmM7CFDRuoGBZiUP';
+    const r = swapRunSettled(swapChain(fixtureRows(), { config: globalConfigData(5000, { index: 2, address: other }) }), 'sol', yesterdayOnly);
+    await expect(r.result).rejects.toThrow(new RegExp(`pump: GlobalConfig protocol_fee_recipients differ from config \\(rotation\\?\\): pumpswap_recipient_3: config ${RECIPIENTS[2]}, GlobalConfig ${other}`));
+    expect(methodsOf(r.http)).toEqual(['getMultipleAccounts']);
+    await expect(swapRunSettled(swapChain(fixtureRows(), { config: null }), 'sol', yesterdayOnly).result).rejects.toThrow(new RegExp(`pump: amm_global_config ${GLOBAL_CONFIG}: no account`));
+    await expect(swapRunSettled(swapChain(fixtureRows(), { config: snapData('pump_global') }), 'sol', yesterdayOnly).result).rejects.toThrow(/discriminator a7e8e8b1c86c727f is not 95089ccaa0fcb0d9/);
+  });
+
+  it('validates the claim txs it reads: missing, another signature, outside the day, failed though its row said not', async () => {
+    const sig = tx('claim_wsol_usdc_1').transaction.signatures[0]!;
+    const missing = swapChain(fixtureRows());
+    missing.txs.delete(sig);
+    await expect(swapRunSettled(missing, 'sol', yesterdayOnly).result).rejects.toThrow(new RegExp(`pump: claim transaction ${sig} was not found`));
+    const renamed = swapChain(fixtureRows());
+    (renamed.txs.get(sig) as SolanaFullTx).transaction.signatures[0] = 'other';
+    await expect(swapRunSettled(renamed, 'sol', yesterdayOnly).result).rejects.toThrow(new RegExp(`pump: getTransaction ${sig} answered transaction other`));
+    const outside = swapChain(fixtureRows());
+    (outside.txs.get(sig) as SolanaFullTx).slot = B('2026-12-07');
+    await expect(swapRunSettled(outside, 'sol', yesterdayOnly).result).rejects.toThrow(new RegExp(`pump: claim transaction ${sig} is at slot ${B('2026-12-07')}, not in day 2026-12-06's slots ${B('2026-12-06')}\\.\\.${B('2026-12-07')}`));
+    const failed = swapChain(fixtureRows());
+    (failed.txs.get(sig) as SolanaFullTx).meta!.err = { InstructionError: [0, { Custom: 1 }] };
+    await expect(swapRunSettled(failed, 'sol', yesterdayOnly).result).rejects.toThrow(new RegExp(`pump: claim transaction ${sig} failed on chain .* its signature row said it succeeded`));
+    // A failed claim (its row says so) is not read at all.
+    const rows = fixtureRows();
+    rows[0] = { ...rows[0]!, err: { InstructionError: [0, { Custom: 1 }] } };
+    const skip = swapRunSettled(swapChain(rows), 'sol', yesterdayOnly);
+    expect(((await skip.result) as Series).points[0]!.slice).toMatchObject({ claimed_raw: WSOL_RAW - 1_183_336_842, claim_txs: 3 });
+    expect(skip.http.calls.filter((c) => (c.body as { method: string }).method === 'getTransaction').map((c) => (c.body as { params: [string] }).params[0])).not.toContain(sig);
+  });
+
+  it('an unpriced day is skipped and named before any chain read for it (sol); usdc never asks a price', async () => {
+    const rows = [...fixtureRows(), movedTo('claim_wsol_usdc_1', B('2026-12-05') + 50, 'day5')];
+    const hole = Date.parse('2026-12-05T13:00:00Z');
+    const v = (await swapRunSettled(swapChain(rows), 'sol', { stored: ['2026-12-04'], price: (h) => (h === hole ? undefined : 50) }).result) as Series;
+    expect(v.points.map((p) => p.day)).toEqual(['2026-12-06']);
+    expect(v.detail).toMatch(/no price \(fewer than 24 chain hours of solana:mainnet\/So1+2\) for 2026-12-05/);
+    const u = (await swapRunSettled(swapChain(rows), 'usdc', { stored: ['2026-12-04'], price: () => undefined }).result) as Series;
+    expect(u.points.map((p) => p.day)).toEqual(['2026-12-05', '2026-12-06']);
+  });
+
+  it('refuses a pump.fun host before any request', async () => {
+    const r = swapRunSettled(swapChain(fixtureRows()), 'usdc', { env: { ORION_SOL_RPC_URL: 'https://rpc.pump.fun/x' } });
+    await expect(r.result).rejects.toThrow(/pump\.fun/);
+    expect(r.http.calls).toHaveLength(0);
+  });
+
+  it('validates its params', () => {
+    const v = getAdapter('pump.pumpswap_fees_daily').validateParams!;
+    const prices = loadPrices(ROOT);
+    const sol = swapParams('sol');
+    const usdc = swapParams('usdc');
+    expect(v(sol, { prices })).toEqual([]);
+    expect(v(usdc, { prices })).toEqual([]);
+    expect(v({ ...usdc, price_ref: SOL_REF })).toContain('unknown param "price_ref"');
+    const { price_ref: _omit, ...noRef } = sol;
+    expect(v(noRef)).toContain(`price_ref must be ${SOL_REF} (the SOL ref: the series is in SOL)`);
+    expect(v({ ...sol, mint: 'wsol' })).toContain('mint must be sol or usdc');
+    expect(v({ ...sol, recipients: (sol.recipients as string[]).slice(0, 7) })).toContain('recipients must be a list of 8 contract names');
+    expect(v({ ...sol, recipients: [...(sol.recipients as string[]).slice(0, 7), 'pumpswap_recipient_1'] })).toContain('recipients must not name a contract twice');
+    for (const k of ['global_config', 'claimer', 'scan_account']) expect(v({ ...sol, [k]: 'Bad Name' })).toContain(`${k} must be a contract name`);
+    for (const bad of [undefined, '2026-11-25', '2026-11-25T21:10:00', '2026-13-25T21:10:00Z', 5]) expect(v({ ...sol, valid_from: bad })).toContain('valid_from must be an ISO instant like 2026-11-25T21:10:00Z');
+    expect(v({ ...sol, extra: 1 })).toContain('unknown param "extra"');
   });
 });

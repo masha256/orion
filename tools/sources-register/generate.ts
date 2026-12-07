@@ -117,6 +117,7 @@ export const ADAPTER_ENDPOINTS: Record<string, (params: AdapterParams, asset: As
   'solana.supply_burn_daily': (p) => [solRpc(p)],
   // PUMP's fee drains (Phase 3 R6): Solana accounts and transactions over our own RPC only.
   'pump.curve_fees_daily': (p) => [solRpc(p)],
+  'pump.pumpswap_fees_daily': (p) => [solRpc(p)],
   // The ref's prices.yaml primary / check: an EVM chain's RPC, Solana's, or the venue's API, plus the Ethereum RPC
   // whose USDC/USD feed prices an off-chain venue (Ruling R5).
   'price.token': (p) => priceEndpoints('price.token', p),

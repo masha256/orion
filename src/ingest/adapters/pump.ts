@@ -1,10 +1,10 @@
-import { solanaTokenRef, type TokenInfo } from '../../db/prices.js';
+import { solanaTokenRef, USD_TOKEN, type TokenInfo } from '../../db/prices.js';
 import { closedDays, dayStartMs } from '../solana/boundary.js';
-import { decodeBuybackVault, decodeGlobal, lamportBalances, SOL_MINT, sweepBuybackAmounts } from '../solana/pumpDecode.js';
+import { decodeAmmGlobalConfig, decodeBuybackVault, decodeGlobal, lamportBalances, parseClaimEvents, SOL_MINT, sweepBuybackAmounts, USDC_MINT } from '../solana/pumpDecode.js';
 import { solanaReader, type Boundary, type SolanaAccountData, type SolanaReader } from '../solana/reader.js';
 import { addDays } from '../time.js';
 import { DEFAULT_SOL_RPC_ENV, solanaRpcUrl } from '../transport/solana.js';
-import type { DailyPoint, SourceContext, SourceValue } from '../types.js';
+import type { AdapterWarning, DailyPoint, SourceContext, SourceValue } from '../types.js';
 import { intIn } from './dates.js';
 import { metricOf } from './pool.js';
 import type { AdapterDef, AdapterValidateContext } from './registry.js';
@@ -52,7 +52,7 @@ export function pumpReader(ctx: SourceContext, params: Record<string, unknown>):
 }
 
 export interface DayPlan {
-  /** The closed days of the window, oldest first. */
+  /** The closed days of the window on or after `firstDay`, oldest first. */
   window: string[];
   /** The window days the metric already holds and this run does not read again (R4; yesterday is never one). */
   stored: string[];
@@ -60,6 +60,8 @@ export interface DayPlan {
   todo: string[];
   /** Missing window days past the cap, left for later runs. */
   remaining: number;
+  /** Window days before `firstDay`: never computed, never written. */
+  beforeFirst: number;
 }
 
 /**
@@ -67,17 +69,24 @@ export interface DayPlan {
  * window (`ctx.backfillDays` on a backfill, else `params.days`, default 3) that the adapter's own metric does not hold,
  * plus yesterday always (so a rerun's series is never empty), oldest first, capped at `params.max_scan_days` (default 3):
  * yesterday and the oldest missing days up to the cap, so the cap never drops yesterday. The metric is the one whose
- * source carries these params (`metricOf`, as the pool scan).
+ * source carries these params (`metricOf`, as the pool scan). Days before `opts.firstDay` (a source's first measurable
+ * day, as the pool scan's `since`) leave the window before the cap, so they never take a later day's place.
  */
-export async function planScanDays(ctx: SourceContext, name: string, params: Record<string, unknown>): Promise<DayPlan> {
+export async function planScanDays(ctx: SourceContext, name: string, params: Record<string, unknown>, opts: { firstDay?: string } = {}): Promise<DayPlan> {
   const n = ctx.backfillDays ?? (typeof params.days === 'number' ? params.days : DEFAULT_DAYS);
-  const window = closedDays(ctx.nowIso, n);
+  const all = closedDays(ctx.nowIso, n);
+  const ok = (d: string) => opts.firstDay === undefined || d >= opts.firstDay;
+  const window = all.filter(ok);
   const yesterday = closedDays(ctx.nowIso, 1)[0]!;
+  const last = ok(yesterday) ? [yesterday] : [];
   const have = ctx.storedFlowDays ? await ctx.storedFlowDays(metricOf(ctx, name, params)) : new Set<string>();
   const missing = window.filter((d) => d !== yesterday && !have.has(d));
   const cap = typeof params.max_scan_days === 'number' ? params.max_scan_days : DEFAULT_MAX_SCAN_DAYS;
-  const todo = [...missing.slice(0, cap - 1), yesterday].sort();
-  return { window, stored: window.filter((d) => d !== yesterday && have.has(d)), todo, remaining: missing.length - (todo.length - 1) };
+  const todo = [...missing.slice(0, cap - last.length), ...last].sort();
+  return {
+    window, stored: window.filter((d) => d !== yesterday && have.has(d)), todo,
+    remaining: missing.length - (todo.length - last.length), beforeFirst: all.length - window.length,
+  };
 }
 
 /**
@@ -303,6 +312,169 @@ async function curveFeesDaily(ctx: SourceContext, params: Record<string, unknown
   };
 }
 
+// ---- pump.pumpswap_fees_daily ----------------------------------------------------------------------------------------
+
+const PUMPSWAP = 'pump.pumpswap_fees_daily';
+const SWAP_MINTS = { sol: { mint: SOL_MINT, decimals: 9 }, usdc: { mint: USDC_MINT, decimals: 6 } } as const;
+type SwapMint = keyof typeof SWAP_MINTS;
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z$/;
+
+function validateSwap(p: Record<string, unknown>, ctx?: AdapterValidateContext): string[] {
+  const out = commonParamIssues(p, ['global_config', 'claimer', 'scan_account', 'recipients', 'mint', 'valid_from'], ctx, { priceRef: p.mint !== 'usdc' });
+  for (const k of ['global_config', 'claimer', 'scan_account']) if (!isName(p[k])) out.push(`${k} must be a contract name`);
+  if (!Array.isArray(p.recipients) || p.recipients.length !== 8 || !p.recipients.every(isName)) out.push('recipients must be a list of 8 contract names');
+  else if (new Set(p.recipients).size !== p.recipients.length) out.push('recipients must not name a contract twice');
+  if (p.mint !== 'sol' && p.mint !== 'usdc') out.push('mint must be sol or usdc');
+  const v = p.valid_from;
+  if (!(typeof v === 'string' && ISO_INSTANT.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === `${v.slice(0, 19)}.000Z`)) out.push('valid_from must be an ISO instant like 2026-11-25T21:10:00Z');
+  return out;
+}
+
+/** The first UTC day that starts at or after `validFrom`. */
+function firstDayFrom(validFrom: string): string {
+  const day = validFrom.slice(0, 10);
+  return Date.parse(validFrom) === dayStartMs(day) ? day : addDays(day, 1);
+}
+
+/** raw × 10000 / (10000 − bps) / 10^decimals, in integers up to the last division. */
+function grossUp(raw: bigint, bps: number, decimals: number): number {
+  const den = BigInt(10_000 - bps);
+  const scaled = raw * 10_000n;
+  return (Number(scaled / den) + Number(scaled % den) / Number(den)) / 10 ** decimals;
+}
+
+interface ClaimDay {
+  claimedRaw: bigint;
+  claimEvents: number;
+  claimTxs: number;
+  otherMints: number;
+  unmatched: number;
+  /** Every ClaimProtocolFees event of the day, whatever its mint. */
+  events: number;
+}
+
+/**
+ * Σ the day's claims of `mint` to the claimer from a configured recipient, over the scan account's successful txs in
+ * [B(d), B(d+1)). Each tx read is checked: found, the signature asked for, inside the day's slots, and successful as
+ * its signature row said (getTransaction's answer is otherwise unchecked).
+ */
+async function claimDay(reader: SolanaReader, scan: string, b0: Boundary, b1: Boundary, day: string, want: { mint: string; sister: string; claimer: string; recipients: Set<string> }): Promise<ClaimDay> {
+  const out: ClaimDay = { claimedRaw: 0n, claimEvents: 0, claimTxs: 0, otherMints: 0, unmatched: 0, events: 0 };
+  for (const s of await reader.signaturesBetween(scan, b0, b1)) {
+    if (s.err !== null) continue;
+    const tx = await reader.transaction(s.signature);
+    if (tx === null) throw new Error(`pump: claim transaction ${s.signature} was not found`);
+    const got = Array.isArray(tx.transaction?.signatures) ? tx.transaction.signatures[0] : undefined;
+    if (got !== s.signature) throw new Error(`pump: getTransaction ${s.signature} answered transaction ${String(got)}`);
+    if (!(typeof tx.slot === 'number' && tx.slot >= b0.slot && tx.slot < b1.slot)) throw new Error(`pump: claim transaction ${s.signature} is at slot ${tx.slot}, not in day ${day}'s slots ${b0.slot}..${b1.slot}`);
+    if (tx.meta?.err !== null) throw new Error(`pump: claim transaction ${s.signature} failed on chain (${JSON.stringify(tx.meta?.err ?? 'no meta')}), its signature row said it succeeded`);
+    const events = parseClaimEvents(tx);
+    if (events.length > 0) out.claimTxs++;
+    out.events += events.length;
+    for (const e of events) {
+      if (e.mint === want.mint) {
+        if (e.destination === want.claimer && want.recipients.has(e.recipient)) {
+          out.claimedRaw += e.amount;
+          out.claimEvents++;
+        } else out.unmatched++;
+      } else if (e.mint !== want.sister) out.otherMints++;
+    }
+  }
+  return out;
+}
+
+/** A raw token sum as a JSON number: exact below 2^53, refused above. */
+function rawJson(v: bigint, what: string): number {
+  const n = Number(v);
+  if (!Number.isSafeInteger(n)) throw new Error(`pump: ${what} ${v} is past a safe JSON number`);
+  return n;
+}
+
+/**
+ * PumpSwap's protocol fee per closed UTC day from the ClaimProtocolFees events (spec §4, plan decision 1): the claimer
+ * (C1oVom…) drains the 8 PumpSwap protocol fee recipients (GlobalConfig `protocol_fee_recipients`, checked against the
+ * config every run) about every 10 minutes; its WSOL and USDC claims land in the same txs, all of which touch its WSOL
+ * ATA (the `scan_account`; 89/89 sampled in scoping, every claim fixture), so one scan of that account per day finds
+ * both. Two sources of this adapter, `mint: sol` and `mint: usdc`, write two metrics (each learns its own via metricOf):
+ * Σ the day's events of that mint whose destination is the claimer and whose recipient is configured, grossed up × 10000
+ * / (10000 − GlobalConfig `buyback_basis_points`, read now) for the buyback half paid at trade time (5000 → × 2).
+ * `sol`: token SOL, valued at the day's mean SOL price (`price_ref`); `usdc`: dollars at par (usdNative). Native-SOL
+ * claims (the curve's recipient half) and other mints are counted in the slice (`other_mints`), never valued; a claim of
+ * the metric's mint to another destination or from an unconfigured recipient is counted (`unmatched_events`) and warned.
+ * Days that start before `valid_from` (the scan account's first tx, 2026-11-25 21:10Z) are not written, never 0; a day
+ * with no ClaimProtocolFees event at all fails (the claim path moved), never 0.
+ *
+ * Acceptance target (scoping, measured over all 649 AKJRX txs of the day; T9's acceptance tool checks it live): day
+ * 2026-12-05, recipient half before gross-up, WSOL 1326.242727803 and USDC 11608.703766 (day-totals.json).
+ */
+async function pumpswapFeesDaily(ctx: SourceContext, params: Record<string, unknown>): Promise<SourceValue> {
+  const issues = validateSwap(params);
+  if (issues.length > 0) throw new Error(`params: ${issues.join('; ')}`);
+  const mintKey = params.mint as SwapMint;
+  const { mint, decimals } = SWAP_MINTS[mintKey];
+  const sister = SWAP_MINTS[mintKey === 'sol' ? 'usdc' : 'sol'].mint;
+  const validFrom = params.valid_from as string;
+  const configName = params.global_config as string;
+  const config = ctx.contract(configName);
+  const claimer = ctx.contract(params.claimer as string);
+  const scan = ctx.contract(params.scan_account as string);
+  const recipients = (params.recipients as string[]).map((name) => ({ name, address: ctx.contract(name) }));
+
+  // 1. The days (R4, R10), none before valid_from: a source with nothing to compute fails before any request.
+  const plan = await planScanDays(ctx, PUMPSWAP, params, { firstDay: firstDayFrom(validFrom) });
+  if (plan.todo.length === 0) throw new Error(`pump: no day of the window starts on or after valid_from ${validFrom}; nothing to compute`);
+  const reader = pumpReader(ctx, params);
+
+  // 2. GlobalConfig now: the recipient list must be the config's, and bps is read on chain every run.
+  const { slot, values } = await reader.accounts([config]);
+  const g = values[0];
+  if (!g) throw new Error(`pump: ${configName} ${config}: no account`);
+  const decoded = decodeAmmGlobalConfig(g.data, `PumpSwap GlobalConfig ${configName} ${config}`);
+  const differ = recipients.flatMap((r, i) => (decoded.protocolFeeRecipients[i] === r.address ? [] : [`${r.name}: config ${r.address}, GlobalConfig ${decoded.protocolFeeRecipients[i]}`]));
+  if (differ.length > 0) throw new Error(`pump: GlobalConfig protocol_fee_recipients differ from config (rotation?): ${differ.join('; ')}`);
+  const bps = decoded.buybackBps;
+  if (bps >= 10_000) throw new Error(`pump: GlobalConfig buyback_basis_points ${bps} leaves no recipient half to gross up`);
+
+  // 3. SOL days are priced first: an unpriced day is not read from the chain. USDC is dollars.
+  const prices = mintKey === 'sol' ? await solDayPrices(ctx, params.price_ref as string, plan.todo) : { priced: new Map(plan.todo.map((d) => [d, 1])), unpriced: [] as string[] };
+  if (prices.priced.size === 0) throw new Error(`no day has its 24 chain prices of ${SOL_REF} (${prices.unpriced.join(', ')}); no day was priced`);
+
+  const boundary = boundaries(reader);
+  const want = { mint, sister, claimer, recipients: new Set(recipients.map((r) => r.address)) };
+  const points: DailyPoint[] = [];
+  const warnings: AdapterWarning[] = [];
+  for (const day of plan.todo) {
+    const price = prices.priced.get(day);
+    if (price === undefined) continue;
+    const b0 = await boundary(day);
+    const b1 = await boundary(addDays(day, 1));
+    const c = await claimDay(reader, scan, b0, b1, day, want);
+    if (c.events === 0) throw new Error(`pump: no ClaimProtocolFees event on ${day} in ${scan}'s transactions (slots ${b0.slot}..${b1.slot}; the claim path moved?)`);
+    const gross = grossUp(c.claimedRaw, bps, decimals);
+    const slice = {
+      basis: 'claim_events', mint, claimed_raw: rawJson(c.claimedRaw, `${day} claims`), claim_events: c.claimEvents, claim_txs: c.claimTxs,
+      other_mints: c.otherMints, unmatched_events: c.unmatched, buyback_bps: bps, boundary_slots: [b0.slot, b1.slot],
+    };
+    points.push(mintKey === 'sol' ? { day, value: gross * price, amount: gross, slice } : { day, value: gross, slice });
+    if (c.unmatched > 0) {
+      warnings.push({ dedupeKey: `pumpswap:unmatched_claims:${day}`, detail: { day, mint, unmatched_events: c.unmatched, claimer, note: 'claims of this mint to another destination or from a recipient not in the config were not valued' } });
+    }
+  }
+
+  const left = plan.remaining > 0 ? `; ${plan.remaining} missing day${plan.remaining === 1 ? '' : 's'} left for later runs (max_scan_days)` : '';
+  const early = plan.beforeFirst > 0 ? `; ${plan.beforeFirst} day${plan.beforeFirst === 1 ? '' : 's'} before valid_from ${validFrom} not written` : '';
+  const miss = prices.unpriced.length > 0 ? `; no price (fewer than 24 chain hours of ${SOL_REF}) for ${prices.unpriced.join(', ')}` : '';
+  return {
+    kind: 'daily_series',
+    points,
+    token: mintKey === 'sol' ? SOL_TOKEN : USD_TOKEN,
+    detail:
+      `pumpswap protocol fees (${mintKey}, ClaimProtocolFees to ${claimer} in ${scan}'s txs): days ${list(points.map((p) => p.day))}; already stored: ${list(plan.stored)}${left}${early}${miss}; ` +
+      `buyback_basis_points ${bps} (GlobalConfig at slot ${slot}), × 10000/${10_000 - bps}; ${reader.stats.requests} RPC requests`,
+    ...(warnings.length > 0 ? { warnings } : {}),
+  };
+}
+
 export const pumpAdapters: AdapterDef[] = [
   {
     name: CURVE,
@@ -314,5 +486,19 @@ export const pumpAdapters: AdapterDef[] = [
       'day boundaries) × 10000 / Global buyback_basis_points, in SOL, at the day\'s mean SOL price; the sweeper is checked against the vault counters every run.',
     validateParams: validateCurve,
     run: curveFeesDaily,
+  },
+  {
+    name: PUMPSWAP,
+    needsRpc: false,
+    // The usdc source's claims are dollars at par (plan decision 2); the sol source's are SOL.
+    usdNative: (p) => p.mint === 'usdc',
+    paramsDoc:
+      'global_config: contract name (PumpSwap GlobalConfig), claimer: contract name (the wallet the claims pay), scan_account: contract name (its WSOL ATA, whose txs ' +
+      'hold every WSOL and USDC claim), recipients: the 8 protocol fee recipient contract names in GlobalConfig order, mint: sol | usdc, valid_from: ISO instant of ' +
+      `the scan account's first tx (days starting before it are not written), price_ref: ${SOL_REF} (sol only), days? (3; a backfill's --backfill-days instead), ` +
+      'max_scan_days? (1..400, default 3), rpc_url_env? (ORION_SOL_RPC_URL). Per day: Σ ClaimProtocolFees events of the mint to the claimer from a configured ' +
+      'recipient between day boundaries × 10000 / (10000 − GlobalConfig buyback_basis_points); sol in SOL at the day\'s mean SOL price, usdc in dollars.',
+    validateParams: validateSwap,
+    run: pumpswapFeesDaily,
   },
 ];
