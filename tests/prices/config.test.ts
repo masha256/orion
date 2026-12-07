@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
-import { loadAsset } from '../../src/config/load.js';
+import { listAssetIds, loadAsset } from '../../src/config/load.js';
 import { entriesFor, loadPrices, methodSource, parsePrices, quoteRefOf, type PriceMethod } from '../../src/prices/config.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -149,6 +149,28 @@ describe('prices.yaml (the committed file)', () => {
     const ycrv = withoutToken(loadAsset(ROOT, 'ycrv').config);
     const share = Object.values(ycrv.metrics).find((d) => d.source?.type === 'transfer_flow' && d.source.share_price?.underlying === 'crvusd')!;
     expect(refsOf({ s: share }, ycrv)).toEqual([REF.crvUSD]);
+  });
+
+  it('entriesFor counts an adapter source\'s price_ref (R3: a SOL-valued pump adapter puts SOL in PUMP\'s hash)', () => {
+    const pump = loadAsset(ROOT, 'pump').config;
+    const source = { type: 'adapter', name: 'pump.curve_fees_daily', params: { global: 'pump_global', vaults: [], sweeper: 'vault_sweeper', price_ref: REF.SOL } };
+    const curve = { type: 'flow', unit: 'usd', cadence: 'daily', staleness_days: 4, source };
+    const withCurve = { ...pump, metrics: { ...pump.metrics, 'flow_usd.curve_fees': curve } } as unknown as typeof pump;
+    expect(entriesFor(withCurve, prices).map((e) => e.ref)).toEqual([REF.PUMP, REF.SOL].sort());
+    // On a cross-check too; a price_ref that is not a string, or a ref without an entry, adds nothing.
+    const asCheck = { ...pump, metrics: { ...pump.metrics, c: { type: 'flow', unit: 'usd', cadence: 'daily', staleness_days: 4, cross_checks: [{ tolerance_pct: 5, source }] } } } as unknown as typeof pump;
+    expect(entriesFor(asCheck, prices).map((e) => e.ref)).toEqual([REF.PUMP, REF.SOL].sort());
+    const odd = (price_ref: unknown) => ({ ...pump, metrics: { ...pump.metrics, x: { ...curve, source: { ...source, params: { ...source.params, price_ref } } } } }) as unknown as typeof pump;
+    expect(entriesFor(odd(42), prices).map((e) => e.ref)).toEqual([REF.PUMP]);
+    expect(entriesFor(odd('solana:mainnet/11111111111111111111111111111111'), prices).map((e) => e.ref)).toEqual([REF.PUMP]);
+    // No committed asset names a price_ref yet, so no asset's entries (or hash) move.
+    for (const id of listAssetIds(ROOT)) {
+      for (const def of Object.values(loadAsset(ROOT, id).config.metrics)) {
+        for (const src of [def.source, ...(def.cross_checks ?? []).map((c) => c.source)]) {
+          expect(src?.type === 'adapter' && 'price_ref' in src.params, `${id}`).toBe(false);
+        }
+      }
+    }
   });
 
   it('methodSource: chain:<kind> for a chain read, first_party:<venue> for a venue API', () => {

@@ -73,7 +73,8 @@ export function chainOfSource(asset: AssetConfig, s: SourceConfig): string | nul
   const evm = asset.ingest ? `eip155:${asset.ingest.chain_id}` : null;
   if (isChainSource(s)) return evm;
   if (s.type !== 'adapter') return null;
-  if (s.name.startsWith('solana.')) return 'solana:mainnet';
+  // PUMP's fee-drain adapters (Phase 3 R6) read Solana like the solana.* ones.
+  if (s.name.startsWith('solana.') || s.name.startsWith('pump.')) return 'solana:mainnet';
   if (s.name.startsWith('hype.')) return 'hyperliquid:core';
   // A price adapter reads where its ref's method does (an EVM chain, Solana, HyperCore; Lighter is off chain).
   if (isPriceAdapter(s.name)) return priceSourceVenue(s).chain;

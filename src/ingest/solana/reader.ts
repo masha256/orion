@@ -48,6 +48,13 @@ export interface SolanaReader {
   accounts(keys: string[]): Promise<{ slot: number; values: (SolanaAccountData | null)[] }>;
   /** The address's signatures (successful and failed) with from.slot ≤ slot < until.slot, newest first. */
   signaturesBetween(address: string, from: Boundary, until: Boundary): Promise<SolanaSignature[]>;
+  /**
+   * The address's signatures (successful and failed) with afterSlot < slot ≤ throughSlot, newest first, paged from the
+   * newest finalized one: for a window that ends at a read's context slot rather than at a boundary block.
+   */
+  signaturesInSlots(address: string, afterSlot: number, throughSlot: number): Promise<SolanaSignature[]>;
+  /** The address's newest successful signature in a block before `until`'s; null when its history has none. */
+  lastSuccessBefore(address: string, until: Boundary): Promise<SolanaSignature | null>;
   transaction(sig: string): Promise<SolanaFullTx | null>;
   /** The first produced block whose block time is ≥ `tsMs` (stepping on over empty blocks to the first with a transaction). */
   boundaryAt(tsMs: number): Promise<Boundary>;
@@ -75,6 +82,10 @@ export function accountKeysOf(tx: SolanaTransaction): string[] {
 const BACKOFF_MS = [1000, 2000, 4000, 8000];
 const RATE_LIMITED_RPC_CODE = -32429;
 const SIGNATURE_PAGE = 1000;
+/** lastSuccessBefore's page: the newest row before a boundary is nearly always the one (a failed row is rare). */
+const LAST_SUCCESS_PAGE = 100;
+/** lastSuccessBefore gives up after this many pages of failed rows (an address that only fails is not a balance). */
+const LAST_SUCCESS_MAX_PAGES = 20;
 /** getMultipleAccounts takes at most 100 keys. */
 const MAX_ACCOUNTS = 100;
 /** Bound on stepping back from the search's slot (it is exact on a monotonic chain; this only stops a runaway). */
@@ -252,6 +263,31 @@ export function solanaReader(http: HttpTransport, url: string, opts: SolanaReade
         if (!last || page.length < SIGNATURE_PAGE || last.slot < from.slot) return out;
         before = last.signature;
       }
+    },
+    async signaturesInSlots(address, afterSlot, throughSlot) {
+      if (throughSlot < afterSlot) throw new Error(`solana: slot ${throughSlot} is before ${afterSlot}`);
+      const out: SolanaSignature[] = [];
+      let before: string | null = null;
+      for (;;) {
+        const page = await price.signaturesBefore(address, before, SIGNATURE_PAGE);
+        for (const row of page) if (row.slot > afterSlot && row.slot <= throughSlot) out.push(row);
+        const last = page.at(-1);
+        if (!last || page.length < SIGNATURE_PAGE || last.slot <= afterSlot) return out;
+        before = last.signature;
+      }
+    },
+    async lastSuccessBefore(address, until) {
+      // Before the until block's first transaction: that block is excluded whole (and its rows dropped if a node sends them).
+      let before = until.signature;
+      for (let n = 0; n < LAST_SUCCESS_MAX_PAGES; n++) {
+        const page = await price.signaturesBefore(address, before, LAST_SUCCESS_PAGE);
+        const found = page.find((row) => row.slot < until.slot && row.err === null);
+        if (found) return found;
+        const last = page.at(-1);
+        if (!last || page.length < LAST_SUCCESS_PAGE) return null;
+        before = last.signature;
+      }
+      throw new Error(`solana: ${address} has no successful transaction in the ${LAST_SUCCESS_MAX_PAGES * LAST_SUCCESS_PAGE} before slot ${until.slot}`);
     },
     async transaction(sig) {
       // json, finalized, maxSupportedTransactionVersion 1 (the price layer's read): pre/postBalances, logs and inner

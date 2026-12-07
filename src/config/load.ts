@@ -71,13 +71,17 @@ export function parseAssetObject(obj: unknown, prices?: ReadonlyMap<string, Pric
   return { config, hash: sha256(canonicalJson(entries.length === 0 ? config : { config, prices: entries })), raw: obj, ...(prices ? { prices } : {}) };
 }
 
-/** Where the asset reads a chain price: every price.token / price.token_check source and every `unit: usd` transfer_flow. */
+/**
+ * Where the asset reads a chain price: every price.token / price.token_check source, every adapter source with a
+ * `price_ref` (R3), and every `unit: usd` transfer_flow.
+ */
 function chainPricedSources(config: AssetConfig): string[] {
   const out: string[] = [];
   for (const [key, def] of Object.entries(config.metrics)) {
     const sources = [{ where: `metrics.${key}.source`, source: def.source }, ...(def.cross_checks ?? []).map((c, i) => ({ where: `metrics.${key}.cross_checks.${i}.source`, source: c.source }))];
     for (const { where, source } of sources) {
       if (source?.type === 'adapter' && (source.name === 'price.token' || source.name === 'price.token_check')) out.push(`${where} (${source.name})`);
+      else if (source?.type === 'adapter' && typeof source.params?.price_ref === 'string') out.push(`${where} (${source.name}, price_ref)`);
       if (source?.type === 'transfer_flow' && source.unit === 'usd') out.push(`${where} (transfer_flow, unit usd)`);
     }
   }

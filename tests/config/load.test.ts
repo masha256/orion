@@ -7,7 +7,7 @@ import { parse as parseYaml, stringify as stringifyYaml } from 'yaml';
 import { holderFlowMetrics } from '../../src/config/incomeStatement.js';
 import { listAssetIds, loadAsset, parseAssetObject, parseAssetYaml } from '../../src/config/load.js';
 import { registerAdapter } from '../../src/ingest/adapters/registry.js';
-import { entriesFor, loadPrices } from '../../src/prices/config.js';
+import { entriesFor, loadPrices, type PriceEntry } from '../../src/prices/config.js';
 import { yieldReport } from '../../src/report/load.js';
 import { canonicalJson, sha256 } from '../../src/util/canonical.js';
 import { MINI_ASSET_YAML, MINI_HOLDER_YAML } from '../helpers/assets.js';
@@ -168,6 +168,40 @@ describe('the valuation config keys are gone', () => {
       .toContain('"flow_usd.fees" is a standard or holder-flow metric and cannot be monitor_only');
     expect(messageOf(MINI_ASSET_YAML.replace('staker_emission_share: { type: level, unit: ratio, staleness_days: 30 }', 'staker_emission_share: { type: level, unit: ratio, staleness_days: 30, monitor_only: true }')))
       .toContain('"staker_emission_share" is a standard or holder-flow metric and cannot be monitor_only');
+  });
+});
+
+describe('an adapter source with a price_ref (R3)', () => {
+  const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+  const SOL = 'solana:mainnet/So11111111111111111111111111111111111111112';
+  const PUMP_REF = 'solana:mainnet/pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn';
+  const vaults = Array.from({ length: 8 }, (_, i) => `buyback_vault_${i + 1}`);
+  const pumpWithCurve = () => {
+    const obj = parseYaml(readFileSync(`${ROOT}/assets/pump.yaml`, 'utf8')) as { contracts: Record<string, string>; metrics: Record<string, unknown> };
+    obj.metrics['flow_usd.curve_fees'] = {
+      type: 'flow', unit: 'usd', cadence: 'daily', staleness_days: 4, monitor_only: true,
+      source: { type: 'adapter', name: 'pump.curve_fees_daily', params: { global: 'pump_global', vaults, sweeper: 'vault_sweeper', price_ref: SOL } },
+    };
+    return obj;
+  };
+
+  it('puts its ref\'s prices.yaml entry in the asset\'s hash input; a SOL method change moves only that asset\'s hash', () => {
+    const prices = loadPrices(ROOT);
+    const loaded = parseAssetObject(pumpWithCurve(), prices);
+    // Sorted by ref: solana:mainnet/So11… before solana:mainnet/pump….
+    expect(loaded.hash).toBe(sha256(canonicalJson({ config: loaded.config, prices: [prices.get(SOL)!, prices.get(PUMP_REF)!] })));
+    // SOL's check tolerance changed: the asset reading SOL changes hash, PUMP as committed (no price_ref) does not.
+    const moved = new Map(prices);
+    const sol = prices.get(SOL)!;
+    moved.set(SOL, { ...sol, check: { ...sol.check, tolerancePct: 3 } } as PriceEntry);
+    expect(parseAssetObject(pumpWithCurve(), moved).hash).not.toBe(loaded.hash);
+    const stock = parseYaml(readFileSync(`${ROOT}/assets/pump.yaml`, 'utf8'));
+    expect(parseAssetObject(stock, moved).hash).toBe(parseAssetObject(stock, prices).hash);
+    expect(entriesFor(loadAsset(ROOT, 'pump').config, prices).map((e) => e.ref)).toEqual([PUMP_REF]);
+  });
+
+  it('is a chain-priced source: refused by name where prices.yaml has no entries', () => {
+    expect(() => parseAssetObject(pumpWithCurve(), new Map())).toThrow(/metrics\.flow_usd\.curve_fees\.source \(pump\.curve_fees_daily, price_ref\): reads a chain price, but prices\.yaml has no entries/);
   });
 });
 

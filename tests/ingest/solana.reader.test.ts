@@ -219,6 +219,37 @@ describe('solanaReader: signatures between two boundaries', () => {
     expect(got.map(sigOf)).toEqual([`s${S1 - 1}_1`, `s${S0 + 5}_1`]);
   });
 
+  it('signaturesInSlots pages from the newest finalized row and keeps after < slot <= through', async () => {
+    const list: AddrSig[] = [];
+    for (let i = 0; i < 1500; i++) list.push(sig(S0 + 10 + i, 1, i)); // S0+10 .. S0+1509
+    const h = chainHttp({ addr: { [A]: list } });
+    const r = solanaReader(h, URL_, fakeClock());
+    const got = await r.signaturesInSlots(A, S0 + 300, S0 + 1400);
+    const want = list.filter((x) => x.slot > S0 + 300 && x.slot <= S0 + 1400).sort((a, b) => b.slot - a.slot);
+    expect(got.map(sigOf)).toEqual(want.map((x) => x.signature));
+    // Two pages: the first without a cursor (the newest), the next before its last row; it stops once below `after`.
+    const pages = calls(h, 'getSignaturesForAddress').map((c) => ((c.body as { params: [string, { before?: string }] }).params[1]));
+    expect(pages[0].before).toBeUndefined();
+    expect(pages).toHaveLength(2);
+    await expect(r.signaturesInSlots(A, 10, 9)).rejects.toThrow(/before/);
+  });
+
+  it('lastSuccessBefore is the newest successful row before the boundary block, past failed rows and pages', async () => {
+    // A row in the boundary block itself (a sloppy node returns it), then 150 failed rows, then the successful one.
+    const list: AddrSig[] = [{ signature: 'ok_old', slot: S1 - 500, pos: 1, err: null }, { signature: 'ok', slot: S1 - 200, pos: 1, err: null }];
+    for (let i = 0; i < 150; i++) list.push({ signature: `bad${i}`, slot: S1 - 199 + i, pos: 1, err: FAILED });
+    list.push({ signature: 'in_block', slot: S1, pos: 2, err: null }, { signature: 'after', slot: S1 + 1, pos: 1, err: null });
+    const h = chainHttp({ addr: { [A]: list }, sloppyBefore: true });
+    const r = solanaReader(h, URL_, fakeClock());
+    const until = await r.dayBoundary(DAY6);
+    expect((await r.lastSuccessBefore(A, until))?.signature).toBe('ok');
+    expect(calls(h, 'getSignaturesForAddress').length).toBeGreaterThanOrEqual(2);
+    // An address with no successful row before the boundary: null (its history ends).
+    const none = chainHttp({ addr: { [A]: [{ signature: 'bad', slot: S1 - 3, pos: 1, err: FAILED }] } });
+    const r2 = solanaReader(none, URL_, fakeClock());
+    expect(await r2.lastSuccessBefore(A, await r2.dayBoundary(DAY6))).toBeNull();
+  });
+
   it('adjacent days share no signature', async () => {
     // 12-06's boundary slot is skipped and the next block empty (Review Focus 1); the address has transactions in the
     // blocks right before and after every boundary, failed ones included.

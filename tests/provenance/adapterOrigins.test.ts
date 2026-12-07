@@ -14,6 +14,7 @@ import { callKey, fakeRpc } from '../helpers/fakeRpc.js';
 import { ingestAsset, STAKING } from '../helpers/ingestAsset.js';
 import { fixture, sourceCtx } from '../helpers/sourceCtx.js';
 import { paramsOf, poolWorld, POOL_METRICS } from '../helpers/poolWorld.js';
+import { curveChain, curveRun } from '../helpers/pumpChain.js';
 
 /**
  * Task 10 fix round 1 (review I-1): since 0006 a row's origin is read back from its provenance (`originOf`), so the origin
@@ -87,6 +88,11 @@ const SERIES_API: Record<string, Stamp> = {
 const SERIES_ONCHAIN: Record<string, Stamp> = {
   'pool.tape_fees_daily': 'onchain',
   'pool.vrm_incentives_daily': 'onchain',
+};
+
+/** PUMP's Solana fee-drain series (Phase 3 R6): the curve's contract-state rows are `onchain`, as its log-scan lines'. */
+const SERIES_PUMP: Record<string, Stamp> = {
+  'pump.curve_fees_daily': 'onchain',
 };
 
 /** One synthetic Base chain (tests/helpers/poolWorld.ts) through ctx.rpcFor. */
@@ -291,6 +297,8 @@ const SAMPLES: Record<string, () => Promise<SourceValue>> = {
       citation: { url: 'https://blockworks.com/token-transparency/filing/pump', quote: 'then vest linearly over three years to July 2029' },
       schedules: [{ label: 'team', tokens: 150e9, linear: { start: '2026-07-12', years: 3 } }],
     }),
+  // No day left to compute (all three stored): the vault reads and the live sweeper check only (three requests).
+  'pump.curve_fees_daily': async () => curveRun(curveChain({ lamports: {} }), { stored: ['2026-12-04', '2026-12-05', '2026-12-06'] }).result,
   'solana.token_supply': async () => getAdapter('solana.token_supply').run(solCtx(), { mint: 'token' }),
   'solana.owner_balance': async () => getAdapter('solana.owner_balance').run(solCtx(), { mint: 'token', owner: 'burn_wallet_a' }),
   'solana.supply_less_owners': async () => getAdapter('solana.supply_less_owners').run(solCtx(), { mint: 'token', subtract: ['burn_wallet_a'] }),
@@ -357,7 +365,7 @@ describe('the adapter origin registry (review I-1)', () => {
   });
 
   it('every daily-series adapter registered before R4 still stamps api (the series origin comes from its provenance)', () => {
-    expect(seriesStamps(stamps)).toEqual({ ...SERIES_API, ...SERIES_ONCHAIN });
+    expect(seriesStamps(stamps)).toEqual({ ...SERIES_API, ...SERIES_ONCHAIN, ...SERIES_PUMP });
   });
 
   it('both pool-scan adapters stamp onchain (rung pool_scan), the origin their rows read back as', () => {
@@ -407,7 +415,7 @@ describe('the adapter origin registry (review I-1)', () => {
     table[series] = 'onchain';
     try {
       expect(mismatches(stamps)).toEqual([]);
-      expect(seriesStamps(stamps)).toEqual({ ...SERIES_API, ...SERIES_ONCHAIN, [series]: 'onchain' });
+      expect(seriesStamps(stamps)).toEqual({ ...SERIES_API, ...SERIES_ONCHAIN, ...SERIES_PUMP, [series]: 'onchain' });
     } finally {
       table[series] = 'api';
     }

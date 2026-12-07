@@ -1,0 +1,245 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { loadAsset } from '../../src/config/load.js';
+import type { AssetConfig } from '../../src/config/schema.js';
+import { getAdapter } from '../../src/ingest/adapters/registry.js';
+import type { SolanaFullTx } from '../../src/ingest/solana/reader.js';
+import { decodeBuybackVault, SOL_MINT } from '../../src/ingest/solana/pumpDecode.js';
+import type { SourceContext } from '../../src/ingest/types.js';
+import { fakeHttp, type FakeHttp } from './fakeHttp.js';
+import { sourceCtx } from './sourceCtx.js';
+
+/**
+ * A fake Solana node for the pump adapters (Phase 3 R6) over tests/fixtures/pump: slot times on the real 2026-12-05/06
+ * boundaries, blocks, address signatures, transactions and account reads, and builders for the curve's day state.
+ */
+
+// Real chain data (tests/fixtures/pump/README.md): Global, GlobalConfig and the 8 BuybackVaults at slot 478704853, a
+// SweepBuyback by 4zmJQ6, and ClaimProtocolFees transactions with their expected events.
+export const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+export const FIX = `${ROOT}/tests/fixtures/pump`;
+export const json = (p: string): unknown => JSON.parse(readFileSync(`${FIX}/${p}`, 'utf8')) as unknown;
+export interface SnapAccount { address: string; lamports: number; owner: string; data_b64: string }
+export const SNAP = json('accounts/snapshot.json') as { slot: number; accounts: Record<string, SnapAccount> };
+export const snapData = (name: string) => Buffer.from(SNAP.accounts[name]!.data_b64, 'base64');
+export const VAULT_NAMES = Array.from({ length: 8 }, (_, i) => `buyback_vault_${i + 1}`);
+export const VAULTS = VAULT_NAMES.map((n) => SNAP.accounts[n]!.address);
+export const GLOBAL = SNAP.accounts.pump_global!.address;
+export const SWEEPER = '4zmJQ6KQXftutXjLAHJFmgANchhPD98Tm9vpNe3zogGP';
+export const BUYBACK_WALLET = '2ifjKjqtETDeHXKsrRxeKWUuwUtXxNS4HepT6eftj6Qz';
+export const SOL_REF = `solana:mainnet/${SOL_MINT}`;
+export const KEYED = 'https://solana-mainnet.g.alchemy.com/v2/sol_SECRETKEY';
+export const SWEEP_TX = json('tx/curve_sweep_buyback.json') as SolanaFullTx;
+export const CLAIMS = json('claims-expected.json') as Record<string, { idx: number; recipient: string; dest?: string; mint: string; amount: number }[]>;
+export const tx = (name: string) => json(`tx/${name}.json`) as SolanaFullTx;
+export const clone = <T>(x: T): T => structuredClone(x);
+
+const B58 = '123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz';
+export function b58decode(s: string): Buffer {
+  let n = 0n;
+  for (const ch of s) n = n * 58n + BigInt(B58.indexOf(ch));
+  const bytes: number[] = [];
+  for (; n > 0n; n >>= 8n) bytes.unshift(Number(n & 0xffn));
+  for (let i = 0; i < s.length && s[i] === '1'; i++) bytes.unshift(0);
+  return Buffer.from(bytes);
+}
+
+// ---- the adapter -------------------------------------------------------------------------------------------------------
+
+// The real 2026-12-05 / 12-06 boundaries (terminal/expected.json); every other day's is S0 + k × SLOTS_PER_DAY.
+export const T0 = 1796428800;
+export const S0 = 477567109;
+export const SLOTS_PER_DAY = 477971213 - S0;
+export const naturalTime = (s: number) => T0 + Math.floor(((s - S0) * 86400) / SLOTS_PER_DAY);
+export const B = (day: string) => S0 + Math.round((Date.parse(`${day}T00:00:00Z`) / 1000 - T0) / 86400) * SLOTS_PER_DAY;
+export const NOW = '2026-12-07T03:00:00.000Z';
+export const HEAD = B('2026-12-07') + 14_000;
+export const SOL = 1_000_000_000;
+export const PAYER = 'Payer11111111111111111111111111111111111111';
+
+export interface Row { signature: string; slot: number; pos: number; err: unknown }
+
+/** A Solana node over the fake HTTP: slot times, blocks, address signatures, transactions and account reads. */
+export class Chain {
+  rows = new Map<string, Row[]>();
+  txs = new Map<string, unknown>();
+  /** One getMultipleAccounts answer per call (the last repeats): context slot and data by address. */
+  reads: { slot: number; data: Map<string, Buffer | null> }[] = [];
+  head = HEAD;
+
+  add(address: string, row: Row, body?: unknown): void {
+    this.rows.set(address, [...(this.rows.get(address) ?? []), row]);
+    if (body !== undefined) this.txs.set(row.signature, body);
+  }
+
+  http(): FakeHttp {
+    let accountCalls = 0;
+    const ok = (result: unknown) => ({ jsonrpc: '2.0', id: 1, result });
+    return fakeHttp({
+      [KEYED]: (_u: string, body?: unknown) => {
+        const { method, params } = body as { method: string; params: unknown[] };
+        switch (method) {
+          case 'getSlot':
+            return ok(this.head);
+          case 'getBlockTime': {
+            const s = params[0] as number;
+            return s > this.head ? { jsonrpc: '2.0', id: 1, error: { code: -32004, message: `Block not available for slot ${s}` } } : ok(naturalTime(s));
+          }
+          case 'getBlock': {
+            const s = params[0] as number;
+            const mine = [...this.rows.values()].flat().filter((r) => r.slot === s).sort((a, b) => a.pos - b.pos);
+            return ok({ blockTime: naturalTime(s), signatures: [`first${s}`, ...new Set(mine.map((r) => r.signature))] });
+          }
+          case 'getSignaturesForAddress': {
+            const [address, opts] = params as [string, { before?: string; limit: number }];
+            let rows = [...(this.rows.get(address) ?? [])].filter((r) => r.slot <= this.head).sort((a, b) => b.slot - a.slot || b.pos - a.pos);
+            if (opts.before) {
+              const b = opts.before.startsWith('first') ? { slot: Number(opts.before.slice(5)), pos: 0 } : rows.find((r) => r.signature === opts.before);
+              if (!b) throw new Error(`fake chain: unknown before ${opts.before}`);
+              rows = rows.filter((r) => r.slot < b.slot || (r.slot === b.slot && r.pos < b.pos));
+            }
+            return ok(rows.slice(0, opts.limit).map((r) => ({ signature: r.signature, slot: r.slot, err: r.err, blockTime: naturalTime(r.slot), memo: null, confirmationStatus: 'finalized' })));
+          }
+          case 'getTransaction':
+            return ok(this.txs.get(params[0] as string) ?? null);
+          case 'getMultipleAccounts': {
+            const read = this.reads[Math.min(accountCalls++, this.reads.length - 1)]!;
+            const keys = params[0] as string[];
+            return ok({ context: { slot: read.slot }, value: keys.map((k) => {
+              const d = read.data.get(k);
+              return d === undefined || d === null ? null : { lamports: 1_000_000, owner: 'pfeeUxB6jkeY1Hxd7CsFCAjcbHA9rWtchMGdZ6VojVZ', data: [d.toString('base64'), 'base64'], executable: false, rentEpoch: 0 };
+            }) });
+          }
+          default:
+            throw new Error(`fake chain: no method ${method}`);
+        }
+      },
+    });
+  }
+}
+
+/** A minimal successful (or failed) tx over `keys` with the given balances and logs. */
+export function txOf(sig: string, slot: number, keys: string[], pre: number[], post: number[], logs: string[] = [], err: unknown = null) {
+  return {
+    slot, blockTime: naturalTime(slot),
+    meta: { err, fee: 5000, preBalances: pre, postBalances: post, logMessages: logs, innerInstructions: [], preTokenBalances: [], postTokenBalances: [], loadedAddresses: { writable: [], readonly: [] } },
+    transaction: { signatures: [sig], message: { accountKeys: keys } },
+  };
+}
+
+/** A SweepBuybackEvent log line (fee program): index, sol_amount, token_amount, destination, buyback_vault, mint. */
+export function sweepEventLog(index: number, lamports: number, vault: string): string {
+  const d = Buffer.alloc(121);
+  Buffer.from('2b382ad69939a689', 'hex').copy(d, 0);
+  d.writeUInt8(index, 8);
+  d.writeBigUInt64LE(BigInt(lamports), 9);
+  d.writeBigUInt64LE(5n, 17);
+  b58decode(BUYBACK_WALLET).copy(d, 25);
+  b58decode(vault).copy(d, 57);
+  b58decode('Pre8AREmFPtoJFT8mQSXQLh56cwJmM7CFDRuoGBZiUP').copy(d, 89);
+  return `Program data: ${d.toString('base64')}`;
+}
+
+/** Global with buyback_basis_points set; the 8 vaults with total_claimed set (snapshot values by default). */
+export function globalData(bps = 5000): Buffer {
+  const g = snapData('pump_global');
+  g.writeBigUInt64LE(BigInt(bps), 997);
+  return g;
+}
+export function vaultData(i: number, totalClaimed?: bigint): Buffer {
+  const v = snapData(VAULT_NAMES[i]!);
+  if (totalClaimed !== undefined) v.writeBigUInt64LE(totalClaimed, 40);
+  return v;
+}
+export const snapTotal = (i: number) => decodeBuybackVault(snapData(VAULT_NAMES[i]!)).totalClaimed;
+export function accountsRead(slot: number, opts: { bps?: number; totals?: (i: number) => bigint; vault?: (i: number) => Buffer | null } = {}) {
+  const data = new Map<string, Buffer | null>([[GLOBAL, globalData(opts.bps)]]);
+  VAULTS.forEach((v, i) => data.set(v, opts.vault ? opts.vault(i) : vaultData(i, opts.totals?.(i))));
+  return { slot, data };
+}
+
+export interface CurveWorld {
+  /** Each vault's lamports at a day's boundary (its last successful tx before it): one figure for all 8, or one each. */
+  lamports: Record<string, number | number[]>;
+  /** Sweeps by the sweeper: the slot and [vault index, lamports] pairs. */
+  sweeps?: { slot: number; pos?: number; vaults: [number, number][] }[];
+}
+
+/** A chain holding the curve's day state: vault balances at each boundary, sweeps, and the start/end account reads. */
+export function curveChain(w: CurveWorld, opts: { bps?: number } = {}): Chain {
+  const c = new Chain();
+  for (const [day, l] of Object.entries(w.lamports)) {
+    const b = B(day);
+    VAULTS.forEach((v, i) => {
+      const L = Array.isArray(l) ? l[i]! : l;
+      // The last successful tx before the boundary block holds the balance; a newer failed one and one inside the
+      // boundary block (day `day` itself) must not be read as it.
+      c.add(v, { signature: `bal_${day}_${i}`, slot: b - 2, pos: 1, err: null }, txOf(`bal_${day}_${i}`, b - 2, [PAYER, v], [10 * SOL, L - 1000], [10 * SOL - 5000, L]));
+      c.add(v, { signature: `fail_${day}_${i}`, slot: b - 1, pos: 1, err: { InstructionError: [0, { Custom: 1 }] } }, txOf(`fail_${day}_${i}`, b - 1, [PAYER, v], [10 * SOL, 999], [10 * SOL - 5000, 999], [], { InstructionError: [0, { Custom: 1 }] }));
+      c.add(v, { signature: `in_${day}_${i}`, slot: b, pos: 1, err: null }, txOf(`in_${day}_${i}`, b, [PAYER, v], [10 * SOL, 777], [10 * SOL - 5000, 777]));
+    });
+  }
+  (w.sweeps ?? []).forEach((s, n) => {
+    const sig = `sweep${n}`;
+    const keys = [SWEEPER, BUYBACK_WALLET, ...s.vaults.map(([i]) => VAULTS[i]!)];
+    const total = s.vaults.reduce((a, [, x]) => a + x, 0);
+    const body = txOf(sig, s.slot, keys, [100 * SOL, 5 * SOL, ...s.vaults.map(([, x]) => x + 1_706_880)], [100 * SOL - 5000, 5 * SOL + total, ...s.vaults.map(() => 1_706_880)], s.vaults.flatMap(([i, x]) => ['Program pfeeUxB6jkeY1Hxd7CsFCAjcbHA9rWtchMGdZ6VojVZ invoke [1]', 'Program log: Instruction: SweepBuyback', sweepEventLog(i, x, VAULTS[i]!)]));
+    c.add(SWEEPER, { signature: sig, slot: s.slot, pos: s.pos ?? 3, err: null }, body);
+    for (const [i] of s.vaults) c.add(VAULTS[i]!, { signature: sig, slot: s.slot, pos: s.pos ?? 3, err: null });
+  });
+  // The sweeper also signs other txs (no SweepBuyback) and fails some: both add nothing.
+  c.add(SWEEPER, { signature: 'other', slot: B('2026-12-06') + 7, pos: 1, err: null }, txOf('other', B('2026-12-06') + 7, [SWEEPER, PAYER], [SOL, SOL], [SOL - 5000, SOL]));
+  c.add(SWEEPER, { signature: 'failed_sweep', slot: B('2026-12-06') + 9, pos: 1, err: { InstructionError: [0, { Custom: 1 }] } });
+  // The run's start and end reads: nothing swept between them (the counters do not move).
+  c.reads = [accountsRead(HEAD - 300, { bps: opts.bps }), accountsRead(HEAD - 100, { bps: opts.bps })];
+  return c;
+}
+
+export const PARAMS = { global: 'pump_global', vaults: VAULT_NAMES, sweeper: 'vault_sweeper', price_ref: SOL_REF, days: 3 };
+export const METRIC = 'flow_usd.curve_fees';
+export const pumpBase = loadAsset(ROOT, 'pump').config;
+
+export function assetWith(params: Record<string, unknown>, contracts: Record<string, string> = {}): AssetConfig {
+  const named = Object.fromEntries(VAULT_NAMES.map((n, i) => [n, VAULTS[i]!]));
+  return {
+    ...pumpBase,
+    contracts: { ...pumpBase.contracts, pump_global: GLOBAL, vault_sweeper: SWEEPER, ...named, ...contracts },
+    metrics: { ...pumpBase.metrics, [METRIC]: { type: 'flow', unit: 'usd', cadence: 'daily', staleness_days: 4, source: { type: 'adapter', name: 'pump.curve_fees_daily', params } } },
+  } as unknown as AssetConfig;
+}
+
+export interface RunOpts {
+  stored?: string[];
+  backfillDays?: number;
+  price?: (hourMs: number) => number | undefined;
+  params?: Record<string, unknown>;
+  contracts?: Record<string, string>;
+  env?: Record<string, string>;
+}
+
+/** One curve run over the chain: what it asked of the stores, and the run's promise (unsettled: see the reader's pace). */
+export function curveRun(chain: Chain, o: RunOpts = {}) {
+  const http = chain.http();
+  const params = o.params ?? PARAMS;
+  const storedAsked: string[] = [];
+  const priceAsked: { ref: string; fromMs: number; toMs: number }[] = [];
+  const ctx: SourceContext = sourceCtx({
+    asset: assetWith(params, o.contracts), nowIso: NOW, http, env: o.env ?? { ORION_SOL_RPC_URL: KEYED },
+    storedFlowDays: async (m) => {
+      storedAsked.push(m);
+      return new Set(o.stored ?? []);
+    },
+    chainHourPrices: async (ref, fromMs, toMs) => {
+      priceAsked.push({ ref, fromMs, toMs });
+      const out = new Map<number, number>();
+      for (let h = fromMs; h < toMs; h += 3_600_000) {
+        const p = o.price ? o.price(h) : 56.2869;
+        if (p !== undefined) out.set(h, p);
+      }
+      return out;
+    },
+    ...(o.backfillDays !== undefined ? { backfillDays: o.backfillDays } : {}),
+  });
+  return { http, storedAsked, priceAsked, result: getAdapter('pump.curve_fees_daily').run(ctx, params) };
+}
+

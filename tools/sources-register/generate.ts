@@ -116,6 +116,8 @@ export const ADAPTER_ENDPOINTS: Record<string, (params: AdapterParams, asset: As
   // The day's price from CoinGecko's market chart; `history` stitches DefiLlama's summary before the first supply read.
   // Priced from the stored chain prices of the mint (Phase 3 R2): no CoinGecko read.
   'solana.supply_burn_daily': (p) => [solRpc(p), ...(p.history !== undefined ? [http(DEFILLAMA_API)] : [])],
+  // PUMP's fee drains (Phase 3 R6): Solana accounts and transactions over our own RPC only.
+  'pump.curve_fees_daily': (p) => [solRpc(p)],
   // The ref's prices.yaml primary / check: an EVM chain's RPC, Solana's, or the venue's API, plus the Ethereum RPC
   // whose USDC/USD feed prices an off-chain venue (Ruling R5).
   'price.token': (p) => priceEndpoints('price.token', p),

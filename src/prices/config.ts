@@ -268,8 +268,8 @@ export function usdFlowRefs(asset: AssetConfig): { metricKey: string; contract: 
  * cross-checks), the token every transfer_flow scans and every share's `share_price.underlying`, and the asset's own
  * `token` contract (Task 6 fix E: AERO prices itself with its own adapters, R21, but its prices.yaml entry drives its
  * history and level rebuild, so a method change there shows as "config" on AERO), as refs on the asset's ingest chain;
- * then their quote refs, transitively. A ref not in prices.yaml adds nothing. Sorted by ref, so
- * the config hash does not depend on file order.
+ * any adapter source's `price_ref` (R3), then their quote refs, transitively. A ref not in prices.yaml adds nothing.
+ * Sorted by ref, so the config hash does not depend on file order.
  */
 export function entriesFor(asset: AssetConfig, prices: ReadonlyMap<string, PriceEntry>): PriceEntry[] {
   const used = new Set<string>();
@@ -281,6 +281,8 @@ export function entriesFor(asset: AssetConfig, prices: ReadonlyMap<string, Price
   for (const def of Object.values(asset.metrics)) {
     for (const s of [def.source, ...(def.cross_checks ?? []).map((c) => c.source)]) {
       if (s?.type === 'adapter' && (s.name === 'price.token' || s.name === 'price.token_check') && typeof s.params.ref === 'string') used.add(s.params.ref);
+      // An adapter valued at a chain price names its ref (R3: PUMP's SOL-valued fee lines), so a method change shows on it.
+      if (s?.type === 'adapter' && typeof s.params.price_ref === 'string') used.add(s.params.price_ref);
       if (s?.type === 'transfer_flow') {
         contractRef(s.token);
         contractRef(s.share_price?.underlying);

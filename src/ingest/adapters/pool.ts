@@ -220,7 +220,7 @@ function chainPrograms(ctx: SourceContext, memo: RunMemo, hash: string, cfg: Cha
 // ---- days --------------------------------------------------------------------------------------------------------------
 
 /** The metric whose source carries these params (identity first, then equal content). */
-function metricOf(ctx: SourceContext, name: string, params: Record<string, unknown>): string {
+export function metricOf(ctx: SourceContext, name: string, params: Record<string, unknown>): string {
   const metrics = Object.entries(ctx.asset.metrics) as [string, { source?: { type: string; name?: string; params?: unknown } }][];
   const same = metrics.filter(([, d]) => d.source?.type === 'adapter' && d.source.name === name && d.source.params === params);
   if (same.length === 1) return same[0][0];
