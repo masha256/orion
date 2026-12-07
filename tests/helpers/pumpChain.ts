@@ -66,6 +66,9 @@ export class Chain {
   /** One getMultipleAccounts answer per call (the last repeats): context slot and data by address. */
   reads: { slot: number; data: Map<string, Buffer | null> }[] = [];
   head = HEAD;
+  /** getTransaction answers after this many ms (0: at once); the most such requests ever open at a time is kept. */
+  txLatencyMs = 0;
+  txInFlightMax = 0;
 
   add(address: string, row: Row, body?: unknown): void {
     this.rows.set(address, [...(this.rows.get(address) ?? []), row]);
@@ -75,7 +78,7 @@ export class Chain {
   http(): FakeHttp {
     let accountCalls = 0;
     const ok = (result: unknown) => ({ jsonrpc: '2.0', id: 1, result });
-    return fakeHttp({
+    const h = fakeHttp({
       [KEYED]: (_u: string, body?: unknown) => {
         const { method, params } = body as { method: string; params: unknown[] };
         switch (method) {
@@ -115,6 +118,21 @@ export class Chain {
         }
       },
     });
+    if (this.txLatencyMs === 0) return h;
+    const post = h.postJson.bind(h);
+    let open = 0;
+    h.postJson = async (u, body, headers) => {
+      if ((body as { method: string }).method !== 'getTransaction') return post(u, body, headers);
+      open += 1;
+      this.txInFlightMax = Math.max(this.txInFlightMax, open);
+      try {
+        await new Promise((resolve) => setTimeout(resolve, this.txLatencyMs));
+        return await post(u, body, headers);
+      } finally {
+        open -= 1;
+      }
+    };
+    return h;
   }
 }
 

@@ -817,7 +817,7 @@ describe('pump.mayhem_fees_daily', () => {
   it('a sweep at 00:00:07Z fails', async () => {
     const chain = mayhemChain([sweepRow('2026-12-06', { slot: B('2026-12-06') + 18, blockTime: dayStartSec('2026-12-06') + 7 })]);
     await expect(mayhemSettled(chain, DAY5).result).rejects.toThrow(
-      new RegExp(`pump: the Mayhem SweepFees for 2026-12-05 \\(${MAYHEM['2026-12-05'].sig}\\) is at 2026-12-06T00:00:07Z, not 2026-12-06T00:00:00Z`),
+      new RegExp(`pump: the Mayhem SweepFees for 2026-12-05 \\(${MAYHEM['2026-12-05'].sig}\\) is at 2026-12-06T00:00:07Z, not 2026-12-06T00:00:00Z \\(a skipped slot at 00:00:00Z can cause this`),
     );
   });
 
@@ -841,10 +841,75 @@ describe('pump.mayhem_fees_daily', () => {
     await expect(mayhemSettled(mayhemChain([{ body: t, slot: B('2026-12-06') + 1 }]), DAY5).result).rejects.toThrow(new RegExp(`WSOL account ${ata} of mayhem_reserved_1 lost \\d+ lamports but \\d+ WSOL`));
   });
 
+  it('a WSOL ATA closed in the sweep (no post token balance) counts its WSOL alone, absent = 0: the day is exact', async () => {
+    const t = clone(mayhemSweep('2026-12-06'));
+    const m = t.meta!;
+    const at = m.postTokenBalances!.findIndex((x) => x.owner === RESERVED[0] && x.mint === SOL_MINT);
+    const i = m.postTokenBalances![at]!.accountIndex;
+    expect(m.postTokenBalances![at]!.uiTokenAmount.amount).toBe('0');
+    const rent = m.postBalances[i]!;
+    expect(rent).toBeGreaterThan(0);
+    m.postTokenBalances!.splice(at, 1);
+    m.postBalances[i] = 0;
+    m.postBalances[0] = m.postBalances[0]! + rent; // the rent closes to the agent
+    const v = (await mayhemSettled(mayhemChain([{ body: t, slot: B('2026-12-06') + 1 }]), DAY5).result) as Series;
+    expect(v.points[0]!.amount).toBe(758.679885741);
+    expect(v.points[0]!.slice).toMatchObject({ reserved_decrease_lamports: MAYHEM['2026-12-05'].reserved, wsol_lamports: MAYHEM['2026-12-05'].wsol, wsol_accounts: 8 });
+    // A closed account keeps no lamports.
+    const left = clone(t);
+    left.meta!.postBalances[i] = 1;
+    await expect(mayhemSettled(mayhemChain([{ body: left, slot: B('2026-12-06') + 1 }]), DAY5).result).rejects.toThrow(/WSOL account \w+ of mayhem_reserved_1 has no post token balance but holds 1 lamports/);
+  });
+
+  it('a WSOL ATA created in the sweep (no pre token balance) counts from 0, exactly', async () => {
+    const t = clone(mayhemSweep('2026-12-06'));
+    const m = t.meta!;
+    const at = m.preTokenBalances!.findIndex((x) => x.owner === RESERVED[1] && x.mint === SOL_MINT);
+    const i = m.preTokenBalances![at]!.accountIndex;
+    const preWsol = BigInt(m.preTokenBalances![at]!.uiTokenAmount.amount);
+    expect(preWsol).toBeGreaterThan(0n);
+    m.preTokenBalances!.splice(at, 1);
+    m.preBalances[i] = 0;
+    const v = (await mayhemSettled(mayhemChain([{ body: t, slot: B('2026-12-06') + 1 }]), DAY5).result) as Series;
+    const reserved = BigInt(MAYHEM['2026-12-05'].reserved) - preWsol;
+    expect(v.points[0]!.amount).toBe(Number(reserved) / 1e9);
+    expect(v.points[0]!.slice).toMatchObject({ reserved_decrease_lamports: Number(reserved), wsol_lamports: MAYHEM['2026-12-05'].wsol - Number(preWsol), wsol_accounts: 8 });
+  });
+
+  it('a garbled token balance fails naming the tx (M4)', async () => {
+    const sig = MAYHEM['2026-12-05'].sig;
+    const bad = clone(mayhemSweep('2026-12-06'));
+    bad.meta!.preTokenBalances!.find((x) => x.owner === RESERVED[0] && x.mint === SOL_MINT)!.uiTokenAmount.amount = '12x';
+    await expect(mayhemSettled(mayhemChain([{ body: bad, slot: B('2026-12-06') + 1 }]), DAY5).result).rejects.toThrow(
+      new RegExp(`pump: the Mayhem SweepFees for 2026-12-05 \\(${sig}\\): a pre token balance \\(account index \\d+\\) has no integer amount \\("12x"\\)`),
+    );
+    const frac = clone(mayhemSweep('2026-12-06'));
+    frac.meta!.postTokenBalances![0]!.accountIndex = 1.5;
+    await expect(mayhemSettled(mayhemChain([{ body: frac, slot: B('2026-12-06') + 1 }]), DAY5).result).rejects.toThrow(
+      new RegExp(`pump: the Mayhem SweepFees for 2026-12-05 \\(${sig}\\): a post token balance names account index 1.5, not one of its \\d+ keys`),
+    );
+    const noMint = clone(mayhemSweep('2026-12-06'));
+    delete (noMint.meta!.preTokenBalances![0] as { mint?: string }).mint;
+    await expect(mayhemSettled(mayhemChain([{ body: noMint, slot: B('2026-12-06') + 1 }]), DAY5).result).rejects.toThrow(
+      new RegExp(`pump: the Mayhem SweepFees for 2026-12-05 \\(${sig}\\): a pre token balance \\(account index \\d+\\) has no mint`),
+    );
+  });
+
+  it('the window\'s txs are fetched concurrently, at most the reader\'s 4 in flight (R20); the day is still exact', async () => {
+    const trades = Array.from({ length: 7 }, (_, k) => agentTrade(`trade_${k}`, B('2026-12-06') + 2 + k));
+    const chain = mayhemChain([sweepRow('2026-12-06'), ...trades]);
+    chain.txLatencyMs = 400;
+    const v = (await mayhemSettled(chain, DAY5).result) as Series;
+    expect(v.points[0]!.amount).toBe(758.679885741);
+    expect(v.points[0]!.slice).toMatchObject({ scanned_txs: 8 });
+    expect(chain.txInFlightMax).toBeGreaterThan(1);
+    expect(chain.txInFlightMax).toBeLessThanOrEqual(4);
+  });
+
   it('a reserved list that differs from Global fails by name, before any day is read', async () => {
     const other = 'Pre8AREmFPtoJFT8mQSXQLh56cwJmM7CFDRuoGBZiUP';
     const r = mayhemSettled(mayhemChain([sweepRow('2026-12-06')]), { ...DAY5, contracts: { mayhem_reserved_4: other } });
-    await expect(r.result).rejects.toThrow(new RegExp(`pump: Global reserved_fee_recipients differ from config \\(rotation\\?\\): mayhem_reserved_4: config ${other}, Global ${RESERVED[3]}`));
+    await expect(r.result).rejects.toThrow(new RegExp(`pump: Global reserved_fee_recipients differ from config: this may be a rotation of the reserved list .*: mayhem_reserved_4: config ${other}, Global ${RESERVED[3]}`));
     expect(methodsOf(r.http)).toEqual(['getMultipleAccounts']);
     await expect(mayhemSettled(mayhemChain([sweepRow('2026-12-06')], { global: null }), DAY5).result).rejects.toThrow(/pump: pump_global \w+: no account/);
   });
@@ -902,7 +967,7 @@ describe('pump.terminal_fees_daily', () => {
     expect(p.slice).toEqual({
       basis: 'balances_and_sweeps', total_lamports: 443_687_447_851,
       fee_wallet_change_lamports: e['J5XGH@2026-12-06']! - e['J5XGH@2026-12-05']!, cashback_change_lamports: e['DoAsx@2026-12-06']! - e['DoAsx@2026-12-05']!,
-      sweep_lamports: TERMINAL_EXPECTED.sweeps_lamports, sweeps: 10, other_txs: 0, boundary_slots: [B('2026-12-05'), B('2026-12-06')],
+      sweep_lamports: TERMINAL_EXPECTED.sweeps_lamports, sweeps: 10, other_txs: 0, topup_lamports: 0, topups: [], boundary_slots: [B('2026-12-05'), B('2026-12-06')],
     });
     expect(p.slice).toMatchObject({ fee_wallet_change_lamports: 19_299_772_510, cashback_change_lamports: 42_645_612_624, sweep_lamports: 381_742_062_717 });
     expect(v.token).toEqual({ tokenRef: SOL_REF, symbol: 'SOL', decimals: 9, coingeckoId: null });
@@ -912,6 +977,31 @@ describe('pump.terminal_fees_daily', () => {
     const asked = r.http.calls.filter((c) => (c.body as { method: string }).method === 'getTransaction').map((c) => (c.body as { params: [string] }).params[0]);
     expect(asked).toHaveLength(14);
     expect(new Set(asked).size).toBe(14);
+    expect(v.detail).toContain('top-ups into the fee wallet or the cashback from wallets other than the treasury and the buyback are not visible (not scanned) and count as fees');
+  });
+
+  it('a treasury-signed top-up of the cashback float is not a fee: subtracted, listed and warned (R19)', async () => {
+    const topup = txOf('topup', B('2026-12-05') + 500, [TREASURY, CASHBACK], [500 * SOL, 1000 * SOL], [400 * SOL - 5000, 1100 * SOL]);
+    const v = (await terminalSettled(terminalChain({ sweeps: [...TERMINAL_SWEEPS, topup] })).result) as Series;
+    const p = v.points[0]!;
+    expect(p.amount).toBe(343.687447851); // 443.687447851 − 100
+    const topups = [{ signature: 'topup', from: TREASURY, to: CASHBACK, lamports: 100 * SOL }];
+    expect(p.slice).toMatchObject({ total_lamports: 343_687_447_851, sweep_lamports: TERMINAL_EXPECTED.sweeps_lamports, sweeps: 10, other_txs: 0, topup_lamports: 100 * SOL, topups });
+    expect(v.warnings).toEqual([{ dedupeKey: 'pump:terminal_topup:2026-12-05', detail: expect.objectContaining({ day: '2026-12-05', topup_lamports: 100 * SOL, topups }) }]);
+  });
+
+  it('a fee-wallet-signed refund from the buyback wallet is the same non-fee flow, not a failure (R19)', async () => {
+    const refund = txOf('refund', B('2026-12-05') + 600, [FEE_WALLET, TERMINAL_BUYBACK], [600 * SOL, 500 * SOL], [610 * SOL - 5000, 490 * SOL]);
+    const v = (await terminalSettled(terminalChain({ sweeps: [...TERMINAL_SWEEPS, refund] })).result) as Series;
+    expect(v.points[0]!.amount).toBe(433.687447851);
+    expect(v.points[0]!.slice).toMatchObject({ sweeps: 10, other_txs: 0, topup_lamports: 10 * SOL, topups: [{ signature: 'refund', from: TERMINAL_BUYBACK, to: FEE_WALLET, lamports: 10 * SOL }] });
+    expect(v.warnings).toEqual([expect.objectContaining({ dedupeKey: 'pump:terminal_topup:2026-12-05' })]);
+  });
+
+  it('refuses max_scan_days 0 before any request', async () => {
+    const r = terminalSettled(terminalChain(), { params: { ...terminalParams(), max_scan_days: 0 } });
+    await expect(r.result).rejects.toThrow(/max_scan_days: an integer 1\.\.400, not 0/);
+    expect(r.http.calls).toHaveLength(0);
   });
 
   it('a day with no sweep is balances only (Review Focus 4)', async () => {
