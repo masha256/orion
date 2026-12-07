@@ -16,7 +16,8 @@ export const SYNTHETIC_DAY = '2026-11-02';
  * them (tests/report/v2Golden.test.ts), unchanged. yCRV keeps its st-yCRV fee, which no line reads since Task 11.
  * AERO's list moved on purpose in Phase 3 R4 (RET-203): flow_usd.fees retired for the on-chain pool-scan metrics, in
  * reportFlowMetrics order. HYPE's moved on purpose in Phase 3 R5 (RET-253): the DefiLlama series retired for the fund's
- * fee inflow and the burns, in reportFlowMetrics order (the reserve yield keeps its place and its series).
+ * fee inflow and the burns, in reportFlowMetrics order (the reserve yield keeps its place and its series). PUMP's moved
+ * on purpose in Phase 3 R6 (RET-22): see its entry.
  */
 const SYNTHETIC_FLOWS: Record<string, string[]> = {
   aero: ['flow_usd.voter_fees', 'flow_usd.lp_fees', 'flow_usd.vote_incentives', 'flow_usd.protocol_subsidy'],
@@ -26,7 +27,12 @@ const SYNTHETIC_FLOWS: Record<string, string[]> = {
   hype: ['flow_usd.af_fee_inflow', 'flow_usd.hype_burned', 'flow_usd.reserve_yield'],
   link: ['flow_usd.reserve'],
   lit: ['flow_usd.buyback', 'flow_usd.fees_core', 'flow_usd.fees_rh', 'flow_tokens.buyback'],
-  pump: ['flow_usd.buyback', 'flow_usd.llama_revenue', 'flow_tokens.buyback'],
+  // Phase 3 R6 (RET-22): DefiLlama's revenue retired; curve_fees takes its place, the other four revenue lines follow in
+  // reportFlowMetrics order, and the burn's two series keep their places (so their synthetic series do not move).
+  pump: [
+    'flow_usd.buyback', 'flow_usd.curve_fees', 'flow_tokens.buyback', 'flow_usd.pumpswap_fees_sol', 'flow_usd.pumpswap_fees_usdc', 'flow_usd.app_fees',
+    'flow_usd.mayhem_fees', 'flow_usd.terminal_fees',
+  ],
   sdcrv: ['flow_usd.fees', 'flow_usd.crv', 'flow_usd.bribes', 'flow_usd.sd_rev_crv_vesdt', 'flow_usd.sd_rev_crv_treasury', 'flow_usd.sd_rev_fees_liquidity', 'flow_usd.sd_rev_fees_treasury', 'flow_usd.sd_boost_delegation', 'flow_usd.sd_rev_crv', 'flow_usd.sd_gross_crv'],
   sky: ['flow_usd.stakers', 'flow_usd.buyback'],
   uni: ['flow_usd.burn', 'flow_usd.swap_fees', 'flow_tokens.burn'],

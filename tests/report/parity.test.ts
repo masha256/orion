@@ -9,12 +9,17 @@ const PARITY_ASSETS = ['aero', 'cake', 'crv', 'cvxcrv', 'hype', 'link', 'pump', 
 /**
  * Phase 3 R4 (RET-203): AERO's revenue moved on chain (two revenue lines, an LP cost line, incentives below the line), so
  * its v2 figures no longer equal v1's by design. Phase 3 R5 (RET-253): HYPE's revenue moved first party (the fund's
- * inflow / 0.99, a burned-fees line, HLP 1 percent a cost), likewise. Their maps stay (the new line ids, see
- * PARITY_PATHS) and are checked for shape below; the rel-1e-12 equality covers the other eight.
+ * inflow / 0.99, a burned-fees line, HLP 1 percent a cost), likewise. Phase 3 R6 (RET-22): PUMP's revenue moved first
+ * party on Solana (five products, DefiLlama retired), likewise. Their maps stay (the new line ids, see PARITY_PATHS) and
+ * are checked for shape below; the rel-1e-12 equality covers the other seven.
  */
-const R4_CHANGED = ['aero', 'hype'];
-/** Lines with no v1 counterpart, so no pair: AERO's LP revenue (R4), HYPE's burned fees and their payout (R5). */
-const NO_V1_LINE: Record<string, string[]> = { aero: ['lp_rev'], hype: ['burned_fees', 'burned_fees_paid'] };
+const R4_CHANGED = ['aero', 'hype', 'pump'];
+/**
+ * Lines with no v1 counterpart, so no pair: AERO's LP revenue (R4), HYPE's burned fees and their payout (R5), PUMP's
+ * revenue lines (R6: v1's one DefiLlama stream covered every product at once).
+ */
+const PUMP_REVENUE = ['curve', 'pumpswap_sol', 'pumpswap_usdc', 'app', 'mayhem', 'terminal', 'other'];
+const NO_V1_LINE: Record<string, string[]> = { aero: ['lp_rev'], hype: ['burned_fees', 'burned_fees_paid'], pump: PUMP_REVENUE };
 const PARITY_EQUAL = PARITY_ASSETS.filter((a) => !R4_CHANGED.includes(a));
 const REL = 1e-12;
 const rel = (a: number | null, b: number | null) => (a === null && b === null ? 0 : a === null || b === null ? Infinity : a === b ? 0 : Math.abs(a - b) / Math.max(Math.abs(a), Math.abs(b)));
@@ -178,6 +183,36 @@ describe('parity map (ruling R7)', () => {
     expect(v2.holders.lines.find((l) => l.id === 'burned_fees_paid')!.annualized).toBeCloseTo(rev('burned_fees'), 6);
   });
 
+  it('PUMP (Phase 3 R6): no pair names a revenue line, every pair reads its paths, and the burn figures R6 leaves alone still match', () => {
+    const { v1, v2 } = reports('pump');
+    const pairs = PARITY.pump(v2, v1);
+    expect(pairs.length).toBe(PARITY_PATHS.pump.length);
+    // v1's DefiLlama stream has no pair; no path names a revenue line.
+    expect(PARITY_PATHS.pump.some((p) => p[1].includes('revenue.lines') || p[2].includes('revenue.streams'))).toBe(false);
+    expect(v2.revenue.lines.map((l) => l.id)).toEqual(PUMP_REVENUE);
+    const byLabel = new Map(pairs.map(([l, a, b]) => [l, [a, b]] as const));
+    for (const l of ['holders', 'holder flow total', 'holders line buyback']) {
+      expect(byLabel.get(l)![0], `pump ${l}`).toEqual(expect.any(Number));
+      expect(byLabel.get(l)![1], `pump ${l}`).toEqual(expect.any(Number));
+    }
+    // The `other` revenue line is not_measured (spec §6), so the revenue total and the protocol remainder are not
+    // figures (the statement's rule for a not-measured line), against v1's DefiLlama numbers.
+    expect(v2.revenue.notMeasured).toEqual(['other']);
+    for (const l of ['revenue', 'protocol', 'payout ratio']) {
+      expect(byLabel.get(l)![0], `pump ${l}`).toBeNull();
+      expect(byLabel.get(l)![1], `pump ${l}`).toEqual(expect.any(Number));
+    }
+    // The burn reads the same series as before (its synthetic series kept its place): holder flow, its yield and the
+    // holders line match; so do the price and the dilution.
+    for (const l of [
+      'price', 'dilution pct', 'yield dilution', 'yield buyback', 'holders line buyback', 'holder flow total', 'holder flow total net', 'holder flow burn',
+      'holder flow line buyback', 'holder flow line buyback net', 'holder flow line buyback yield',
+    ]) {
+      const [a, b] = byLabel.get(l)!;
+      expect(rel(a, b), `pump ${l}`).toBeLessThanOrEqual(REL);
+    }
+  });
+
   it('VVV revenue growth is a number on both sides (I1: the null = null pair is gone)', () => {
     const { v1, v2 } = reports('vvv');
     const pairs = PARITY.vvv(v2, v1).filter(([l]) => l.includes('growth') && l.includes('revenue'));
@@ -282,7 +317,12 @@ describe('all 13 assets', () => {
   it.each([...ALL_ASSETS])('%s: computes on synthetic series with a numeric revenue and holder flow', (id) => {
     const { v2 } = reports(id);
     expect(v2.schema).toBe(2);
-    expect(v2.revenue.annualized).toEqual(expect.any(Number));
+    // Phase 3 R6 (RET-22): PUMP lists a not_measured revenue line (`other`, spec §6), so its total is not a figure; each
+    // measured line is.
+    if (id === 'pump') {
+      expect(v2.revenue.annualized).toBeNull();
+      expect(v2.revenue.lines.filter((l) => l.notMeasured === undefined).map((l) => l.annualized)).toEqual(Array(6).fill(expect.any(Number)));
+    } else expect(v2.revenue.annualized).toEqual(expect.any(Number));
     expect(v2.holderFlow.gross).toEqual(expect.any(Number));
   });
 });

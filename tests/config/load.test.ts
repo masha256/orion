@@ -175,33 +175,36 @@ describe('an adapter source with a price_ref (R3)', () => {
   const ROOT = fileURLToPath(new URL('../..', import.meta.url));
   const SOL = 'solana:mainnet/So11111111111111111111111111111111111111112';
   const PUMP_REF = 'solana:mainnet/pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn';
-  const vaults = Array.from({ length: 8 }, (_, i) => `buyback_vault_${i + 1}`);
-  const pumpWithCurve = () => {
-    const obj = parseYaml(readFileSync(`${ROOT}/assets/pump.yaml`, 'utf8')) as { contracts: Record<string, string>; metrics: Record<string, unknown> };
-    obj.metrics['flow_usd.curve_fees'] = {
-      type: 'flow', unit: 'usd', cadence: 'daily', staleness_days: 4, monitor_only: true,
-      source: { type: 'adapter', name: 'pump.curve_fees_daily', params: { global: 'pump_global', vaults, sweeper: 'vault_sweeper', price_ref: SOL } },
-    };
-    return obj;
-  };
+  const yamlOf = (id: string) => parseYaml(readFileSync(`${ROOT}/assets/${id}.yaml`, 'utf8'));
 
-  it('puts its ref\'s prices.yaml entry in the asset\'s hash input; a SOL method change moves only that asset\'s hash', () => {
+  it('puts its ref\'s prices.yaml entry in the asset\'s hash input; a SOL method change moves only PUMP\'s hash', () => {
+    // Phase 3 R6 (RET-22): PUMP's SOL-valued revenue lines (curve, PumpSwap WSOL, Mayhem, Terminal) carry price_ref.
     const prices = loadPrices(ROOT);
-    const loaded = parseAssetObject(pumpWithCurve(), prices);
+    const loaded = parseAssetObject(yamlOf('pump'), prices);
     // Sorted by ref: solana:mainnet/So11… before solana:mainnet/pump….
     expect(loaded.hash).toBe(sha256(canonicalJson({ config: loaded.config, prices: [prices.get(SOL)!, prices.get(PUMP_REF)!] })));
-    // SOL's check tolerance changed: the asset reading SOL changes hash, PUMP as committed (no price_ref) does not.
+    expect(entriesFor(loadAsset(ROOT, 'pump').config, prices).map((e) => e.ref)).toEqual([SOL, PUMP_REF]);
+    // SOL's check tolerance changed: PUMP's hash moves, no other asset's does.
     const moved = new Map(prices);
     const sol = prices.get(SOL)!;
     moved.set(SOL, { ...sol, check: { ...sol.check, tolerancePct: 3 } } as PriceEntry);
-    expect(parseAssetObject(pumpWithCurve(), moved).hash).not.toBe(loaded.hash);
-    const stock = parseYaml(readFileSync(`${ROOT}/assets/pump.yaml`, 'utf8'));
-    expect(parseAssetObject(stock, moved).hash).toBe(parseAssetObject(stock, prices).hash);
-    expect(entriesFor(loadAsset(ROOT, 'pump').config, prices).map((e) => e.ref)).toEqual([PUMP_REF]);
+    expect(parseAssetObject(yamlOf('pump'), moved).hash).not.toBe(loaded.hash);
+    for (const id of listAssetIds(ROOT).filter((a) => a !== 'pump')) expect(parseAssetObject(yamlOf(id), moved).hash, id).toBe(parseAssetObject(yamlOf(id), prices).hash);
   });
 
   it('is a chain-priced source: refused by name where prices.yaml has no entries', () => {
-    expect(() => parseAssetObject(pumpWithCurve(), new Map())).toThrow(/metrics\.flow_usd\.curve_fees\.source \(pump\.curve_fees_daily, price_ref\): reads a chain price, but prices\.yaml has no entries/);
+    let message = '';
+    try {
+      parseAssetObject(yamlOf('pump'), new Map());
+    } catch (e) {
+      message = String(e);
+    }
+    for (const [metric, adapter] of [['curve_fees', 'curve_fees_daily'], ['pumpswap_fees_sol', 'pumpswap_fees_daily'], ['mayhem_fees', 'mayhem_fees_daily'], ['terminal_fees', 'terminal_fees_daily']]) {
+      expect(message).toContain(`metrics.flow_usd.${metric}.source (pump.${adapter}, price_ref): reads a chain price, but prices.yaml has no entries`);
+    }
+    // The USDC lines are dollars at par: no price_ref, no SOL entry needed.
+    expect(message).not.toContain('pumpswap_fees_usdc');
+    expect(message).not.toContain('app_fees');
   });
 });
 

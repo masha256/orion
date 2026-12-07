@@ -4,15 +4,18 @@ name: Pump.fun
 chain: solana
 
 # Read live on 2026-10-16; see docs/superpowers/notes/2026-10-16-pump-onboarding.md.
-# The fee route: two pump.fun wallets swap fees into PUMP (Jupiter, PumpSwap) and burn it from the same wallet, ~9k
-# burns a day; neither holds PUMP between burns. The mint authority is revoked (Token-2022, no mint authority), so the
-# supply can only fall and every fall is a burn: the holder flow is read as the daily drop in supply (Mike, 2026-10-16).
-# Nothing is read over an EVM RPC (no ingest block): Solana is read over JSON-RPC by the solana.* adapters, keyed by
-# ORION_SOL_RPC_URL (Alchemy) with the public endpoint as the fallback.
+# The fee route: pump.fun wallets swap fees into PUMP (Jupiter, PumpSwap) and burn it from the same wallet, thousands of
+# burns a day (since 2026-11-06 from buyback_wallet and Terminal's terminal_buyback; before, burn_wallet_a/b). The mint
+# authority is revoked (Token-2022, no mint authority), so the supply can only fall and every fall is a burn: the holder
+# flow is read as the daily drop in supply (Mike, 2026-10-16).
+# Nothing is read over an EVM RPC (no ingest block): Solana is read over JSON-RPC by the solana.* and pump.* adapters,
+# keyed by ORION_SOL_RPC_URL (Alchemy) with the public endpoint as the fallback.
 contracts:
   token: "pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn" # PUMP mint (Token-2022, 6 decimals, mint authority null)
-  burn_wallet_a: "99mRw3EzdJZWEUjgp1nrU4WeHsukUBjbh7gYE7pm4F3c" # buys and burns; 0 PUMP held on 2026-10-16
-  burn_wallet_b: "9jHrTCwpDANHLNQz5cem6XLUBM8KiTWKe766Br6KVCXM" # buys and burns; 3.2k PUMP held on 2026-10-16 (between burns)
+  # Retired burn wallets (last signed 2026-11-06 and 11-05; R6 scoping M11): their monitors left the config in Phase 3 R6
+  # (rows kept). Burns now come from buyback_wallet and terminal_buyback (below).
+  burn_wallet_a: "99mRw3EzdJZWEUjgp1nrU4WeHsukUBjbh7gYE7pm4F3c" # bought and burned; 0 PUMP held on 2026-10-16
+  burn_wallet_b: "9jHrTCwpDANHLNQz5cem6XLUBM8KiTWKe766Br6KVCXM" # bought and burned; 3.2k PUMP held on 2026-10-16 (between burns)
   # Not circulating (Phase 3 R3, decision N1d option B): pump.fun's custody and the vaults it funded that never moved.
   token_custodian: "Cfq1ts1iFr1eUWWBm8eFxUzm5R3YA3UvMZznwiShbgZt" # Solscan "Pump.fun: Token Custodian", Arkham "pump.fun: Squads Vault 'Token Custodian'"; received the whole 1T supply 2025-07-10; holds the still-locked team/investor tokens
   dormant_a: "8UhbNoBXmGoxJr2TeWW8wmSMoWmjS2rTT2tVJxzuTogC" # funded 80.0B by token_custodian 2025-07-14, no outflow since (on-chain provenance; no label)
@@ -20,14 +23,62 @@ contracts:
   dormant_c: "BBvQteuawKB2UtExfevL8HYLjWWsgmWXsp922vFbvCfT" # funded 25.0B by token_custodian 2025-07-14, no outflow since
   dormant_d: "GTeSSwovPiVirpvWJpThUWiLDSLsuApmJw621Yom3MhB" # funded 25.0B by token_custodian 2025-07-14, no outflow since
   dormant_e: "AvqFxKNrYZNvxsj2oWhLW8det68HzCXBqswshoD2TdT6" # funded 24.0B by token_custodian 2025-07-14 (the published 2.4 percent ecosystem fund), no outflow since
+  # Revenue (Phase 3 R6, RET-22; spec 2026-12-06 §2): where pump.fun's fees drain to on Solana, read over our own RPC.
+  # Every list below is re-read from Global / GlobalConfig each run and the read fails if it differs (rotation detector).
+  # The bonding curve: pump Global (fee split, buyback_basis_points 5000, the 8 BuybackVaults and reserved recipients).
+  pump_global: "4wTV1YmiEkRvAtNtsSGPtUrqRYQMe5SKy2uB4Jjaxnjf"
+  # The 8 BuybackVaults (owned by the fee program pfeeUxB6jkeY1Hxd7CsFCAjcbHA9rWtchMGdZ6VojVZ), in Global
+  # buyback_fee_recipients order: they take the curve's buyback half.
+  buyback_vault_1: "5YxQFdt3Tr9zJLvkFccqXVUwhdTWJQc1fFg2YPbxvxeD"
+  buyback_vault_2: "9M4giFFMxmFGXtc3feFzRai56WbBqehoSeRE5GK7gf7"
+  buyback_vault_3: "GXPFM2caqTtQYC2cJ5yJRi9VDkpsYZXzYdwYpGnLmtDL"
+  buyback_vault_4: "3BpXnfJaUTiwXnJNe7Ej1rcbzqTTQUvLShZaWazebsVR"
+  buyback_vault_5: "5cjcW9wExnJJiqgLjq7DEG75Pm6JBgE1hNv4B2vHXUW6"
+  buyback_vault_6: "EHAAiTxcdDwQ3U4bU6YcMsQGaekdzLS3B5SmYo46kJtL"
+  buyback_vault_7: "5eHhjP8JaYkz83CWwvGU2uMUXefd3AazWGx4gpcuEEYD"
+  buyback_vault_8: "A7hAgCzFw14fejgCp387JUJRMNyz4j89JKnhtKU8piqW"
+  vault_sweeper: "4zmJQ6KQXftutXjLAHJFmgANchhPD98Tm9vpNe3zogGP" # signs every SweepBuyback out of the vaults (checked live each run)
+  # PumpSwap: GlobalConfig, and the claimer that drains the 8 protocol fee recipients (ClaimProtocolFees, ~every 10 min).
+  amm_global_config: "ADyA8hdefvWN2dbGGWFotbzWxrAvLW83WG6QCVXvJKqw"
+  fee_claimer: "C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9"
+  fee_claimer_wsol: "AKJRXDtaWtuc55tYUELTh7855GLUuWPG234AfkojYKBk" # fee_claimer's WSOL token account (first tx 2026-11-25 21:10Z)
+  fee_claimer_usdc: "AT8SyZ9PRis8D6t91XEzN7ivvEcrdDfTCQTLVNhRRMwU" # fee_claimer's USDC token account (first tx 2026-11-25 21:10Z; Ruling R14)
+  # The 8 PumpSwap protocol fee recipients, in GlobalConfig protocol_fee_recipients order (rotated on 2026-11-25).
+  pfr_1: "2aSWZ3QXsNLVVBr1UB1HxSw7sqMRR2pv2qa5ohsTi5Gp"
+  pfr_2: "3Mqk6qHEj7r3TFNFYjCP85a5venbp2mefYQTSKVVchBC"
+  pfr_3: "A3cm36KqisUXVTSRCK6VQ7kvXLene4gsbQedhcd5MujQ"
+  pfr_4: "BWNNnhN6id5j71h5wfkzmXjnV2fgF9zA61FqGJJjnakw"
+  pfr_5: "DrcDxWxLi3i7Yd7cTyCyd44DE7pwS9BvFxSsPx1c7XTv"
+  pfr_6: "EAN7utdjyxhKVaqA69DRyxW5ffBhnidRZfifmfhwUgPm"
+  pfr_7: "Eh7hTLi6iMbT55jAEYVgtN5QaSb6z9Ytzwxs2LGG5qg4"
+  pfr_8: "Fso3Ggq2Um1pQT6Uzq8wDicgRh62vANYZUT8uqJd2fXh"
+  # Mayhem mode: the 8 reserved fee recipients, in Global order (reserved_fee_recipient, then reserved_fee_recipients).
+  mayhem_reserved_1: "GesfTA3X2arioaHp8bbKdjG9vJtskViWACZoYvxp4twS"
+  mayhem_reserved_2: "4budycTjhs9fD6xw62VBducVTNgMgJJ5BgtKq7mAZwn6"
+  mayhem_reserved_3: "8SBKzEQU4nLSzcwF4a74F2iaUDQyTfjGndn6qUWBnrpR"
+  mayhem_reserved_4: "4UQeTP1T39KZ9Sfxzo3WR5skgsaP6NZa87BAkuazLEKH"
+  mayhem_reserved_5: "8sNeir4QsLsJdYpc9RZacohhK1Y5FLU3nC5LXgYB4aa6"
+  mayhem_reserved_6: "Fh9HmeLNUMVCvejxCtCL2DbYaRyBFVJ5xrWkLnMH6fdk"
+  mayhem_reserved_7: "463MEnMeGyJekNZFQSTUABBEbLnvMTALbT6ZmsxAbAdq"
+  mayhem_reserved_8: "6AUH3WEHucYZyC61hqpqYUWVto5qA5hjHuNQ32GNnNxA"
+  mayhem_agent: "Gygj9QQby4j2jryqyqBHvLP7ctv2SaANgh4sCb69BUpA" # the Mayhem agent's trading wallet; signs the daily SweepFees at 00:00:00Z
+  # Terminal: its fee wallet sweeps 50/50 to treasury and buyback and tops up the cashback float.
+  terminal_fee: "J5XGHmzrRmnYWbmw45DbYkdZAU2bwERFZ11qCDXPvFB5"
+  terminal_cashback: "DoAsxPQgiyAxyaJNvpAAUb2ups6rbJRdYrCPyWxwRxBb"
+  terminal_treasury: "GKFwoagcyRMbgTurc11uSkzrh79AgrL72bF6M7JJaMvu"
+  terminal_buyback: "78hoB7emUo7zF5kdNf9TFxzpLRKCy8Jgft5cu69Byuax" # also buys and burns PUMP
+  # App fee (web + mobile): the fee wallet swaps to USDC and sweeps it into a rewards wallet's USDC account.
+  app_fee_wallet: "KfHbT5Jrr5SV3CDkQVCLiSNWyVv5DmuVaCzbAHrzMFQ" # the app fee wallet since 2026-10-19; signs the sweeps (never scanned)
+  app_fee_usdc_in: "4iWr1Pc2cjnPxTUwbfSUZRGX9ffMAZwqpWyorfca2faN" # USDC token account the sweeps pay (of the rewards wallet BNrYN...)
+  buyback_wallet: "2ifjKjqtETDeHXKsrRxeKWUuwUtXxNS4HepT6eftj6Qz" # receives the swept vault SOL, buys and burns PUMP (pump.fun + PumpSwap)
 
 external_ids:
   coingecko: pump-fun
   defillama: pump
 
 # Every metric is fetched: no manual metric, so a bootstrap run finds nothing to research and writes only its journal.
-# DefiLlama only for the year of burn history before the first on-chain supply reading (Solana has no past-supply read)
-# and the revenue line (fees accrue to the company). The unlock schedule is cited, not read (Phase 3 R1).
+# Nothing is read from DefiLlama (Phase 3 R6, RET-22): revenue is five first-party Solana lines and the burn is the supply
+# drop. The unlock schedule is cited, not read (Phase 3 R1).
 metrics:
   price_usd:
     type: level
@@ -92,8 +143,8 @@ metrics:
 
   # The holder flow: PUMP burned each completed UTC day (the fall in supply between daily readings, spread over the time
   # between them), priced at the mean of the day's 24 chain prices (prices.yaml; the fetch ensures them through the price
-  # writer first; a day with fewer gets no USD row). Before the first on-chain reading: DefiLlama's daily holders revenue
-  # (its pump adapter sums the same two wallets' burns; 09-22 to 10-15: supply fall 25.4M USD vs DefiLlama 25.5M).
+  # writer first; a day with fewer gets no USD row). No day before the first on-chain supply reading (2026-10-16T20:13Z):
+  # the DefiLlama-filled history went in Phase 3 R6 (RET-22), so the line is short until a full window exists.
   flow_usd.buyback:
     type: flow
     unit: usd
@@ -111,10 +162,10 @@ metrics:
     monitor_only: true
     source: { type: adapter, name: solana.supply_burn_daily, params: { mint: token, unit: tokens, supply_metric: total_supply, days: 7 } }
 
-  # Report-only: PUMP the two burn wallets hold. Near zero while they burn what they buy; a build-up means bought PUMP
-  # is being held rather than burned.
-  burn_wallet_a_pump: { type: level, unit: tokens, staleness_days: 7, monitor_only: true, source: { type: adapter, name: solana.owner_balance, params: { mint: token, owner: burn_wallet_a } } }
-  burn_wallet_b_pump: { type: level, unit: tokens, staleness_days: 7, monitor_only: true, source: { type: adapter, name: solana.owner_balance, params: { mint: token, owner: burn_wallet_b } } }
+  # Report-only: PUMP the two burning wallets hold (Phase 3 R6: they replace burn_wallet_a/b, retired, rows kept). Near
+  # zero while they burn what they buy; a build-up means bought PUMP is being held rather than burned.
+  buyback_wallet_pump: { type: level, unit: tokens, staleness_days: 7, monitor_only: true, source: { type: adapter, name: solana.owner_balance, params: { mint: token, owner: buyback_wallet } } }
+  terminal_buyback_wallet_pump: { type: level, unit: tokens, staleness_days: 7, monitor_only: true, source: { type: adapter, name: solana.owner_balance, params: { mint: token, owner: terminal_buyback } } }
 
   # Report-only: team and existing-investor tokens unlocking over the next 365 days (82.5B a year: ~6.9B a month to
   # 2029-07), computed offline from a cited schedule (no vesting contract read; Phase 3 R1). pump.fun publishes no vesting
@@ -137,35 +188,102 @@ metrics:
           - { label: team, tokens: 150000000000, linear: { start: 2026-07-12, years: 3 } }
           - { label: investors, tokens: 97500000000, linear: { start: 2026-07-12, years: 3 } }
 
-  # Display only: DefiLlama's revenue (the company's take, all pump products); the burn's share of it is the capture.
-  flow_usd.llama_revenue:
+  # Revenue (Phase 3 R6, RET-22; spec 2026-12-06 §4): pump.fun's protocol fees, one line per product, read where they
+  # drain to on Solana (src/ingest/adapters/pump.ts). Each closed UTC day lies between day boundaries (the first block at
+  # or after 00:00:00Z); a run computes yesterday and the oldest missing days of its 3-day window (days: 3; at most
+  # max_scan_days, default 3). SOL lines are valued at the day's mean of the 24 hourly SOL/USD chain prices (price_ref),
+  # USDC lines at par. A failed read writes nothing, never a zero.
+  #
+  # Bonding curve, both halves of the 0.95 percent protocol fee: the 8 BuybackVaults' inflow (SweepBuyback sweeps by
+  # vault_sweeper + the vaults' balance change) x 10000 / Global buyback_basis_points (5000, read each run).
+  flow_usd.curve_fees:
     type: flow
     unit: usd
     cadence: daily
-    staleness_days: 5
-    monitor_only: true
-    source: { type: defillama, slug: pump, data_type: dailyRevenue, backfill_days: 370 }
+    staleness_days: 4
+    critical: true
+    source: { type: adapter, name: pump.curve_fees_daily, params: { global: pump_global, vaults: [ buyback_vault_1, buyback_vault_2, buyback_vault_3, buyback_vault_4, buyback_vault_5, buyback_vault_6, buyback_vault_7, buyback_vault_8 ], sweeper: vault_sweeper, price_ref: "solana:mainnet/So11111111111111111111111111111111111111112", days: 3 } }
+
+  # PumpSwap protocol fee, WSOL claims: the sum of ClaimProtocolFees of WSOL from the 8 recipients to fee_claimer, in the
+  # txs of its WSOL account, x 10000 / (10000 - GlobalConfig buyback_basis_points). None before the account's first tx
+  # (2026-11-25 21:10Z).
+  flow_usd.pumpswap_fees_sol:
+    type: flow
+    unit: usd
+    cadence: daily
+    staleness_days: 4
+    source: { type: adapter, name: pump.pumpswap_fees_daily, params: { global_config: amm_global_config, claimer: fee_claimer, scan_account: fee_claimer_wsol, recipients: [ pfr_1, pfr_2, pfr_3, pfr_4, pfr_5, pfr_6, pfr_7, pfr_8 ], mint: sol, valid_from: "2026-11-25T21:10:00Z", price_ref: "solana:mainnet/So11111111111111111111111111111111111111112", days: 3 } }
+
+  # PumpSwap protocol fee, USDC claims: the same in the txs of fee_claimer's USDC account (USDC-only claim txs exist,
+  # Ruling R14), in dollars at par.
+  flow_usd.pumpswap_fees_usdc:
+    type: flow
+    unit: usd
+    cadence: daily
+    staleness_days: 4
+    source: { type: adapter, name: pump.pumpswap_fees_daily, params: { global_config: amm_global_config, claimer: fee_claimer, scan_account: fee_claimer_usdc, recipients: [ pfr_1, pfr_2, pfr_3, pfr_4, pfr_5, pfr_6, pfr_7, pfr_8 ], mint: usdc, valid_from: "2026-11-25T21:10:00Z", days: 3 } }
+
+  # Mayhem-mode fees: the one SweepFees mayhem_agent signs at (d+1) 00:00:00Z; day d = the drop of the 8 reserved fee
+  # recipients and their WSOL accounts in it (the fees collected; Ruling R18). No sweep, two, or one not at 00:00:00Z
+  # fails the read.
+  flow_usd.mayhem_fees:
+    type: flow
+    unit: usd
+    cadence: daily
+    staleness_days: 4
+    source: { type: adapter, name: pump.mayhem_fees_daily, params: { global: pump_global, reserved: [ mayhem_reserved_1, mayhem_reserved_2, mayhem_reserved_3, mayhem_reserved_4, mayhem_reserved_5, mayhem_reserved_6, mayhem_reserved_7, mayhem_reserved_8 ], agent: mayhem_agent, price_ref: "solana:mainnet/So11111111111111111111111111111111111111112", days: 3 } }
+
+  # Terminal fees net of cashback: the change in terminal_fee + terminal_cashback between boundaries + the fee wallet's
+  # sweeps to treasury and buyback, less any top-up or refund the treasury or buyback moved into the fee wallet or
+  # cashback (Ruling R19: subtracted, listed and warned). Top-ups from other wallets are not visible and count as fees. A
+  # day can be negative (cashback paid above the day's fees): written as measured, with a warning.
+  flow_usd.terminal_fees:
+    type: flow
+    unit: usd
+    cadence: daily
+    staleness_days: 4
+    source: { type: adapter, name: pump.terminal_fees_daily, params: { fee_wallet: terminal_fee, cashback: terminal_cashback, treasury: terminal_treasury, buyback: terminal_buyback, price_ref: "solana:mainnet/So11111111111111111111111111111111111111112", days: 3 } }
+
+  # App fee (web + mobile, 0.45 percent): the sum of USDC into app_fee_usdc_in in txs app_fee_wallet signed, in dollars
+  # at par; other inflows (a treasury top-up, reward payouts back) are excluded. None before 2026-10-19 20:17Z (the fee
+  # wallet's start).
+  flow_usd.app_fees:
+    type: flow
+    unit: usd
+    cadence: daily
+    staleness_days: 4
+    source: { type: adapter, name: pump.app_fees_daily, params: { fee_wallet: app_fee_wallet, scan_account: app_fee_usdc_in, valid_from: "2026-10-19T20:17:00Z", days: 3 } }
 
 # Carried from the holder_flows and reporting blocks Task 11 retired (the capture rules and haircuts now sit on
 # the holders and below_line lines):
 # discretionary (Mike, 2026-10-16): the company sets the share (100 percent of its fee slice from 2025-07-14, cut to 50
 # percent on 2026-04-28) and runs the wallets; no contract binds it.
-# Report-only holder yield and growth. A burn: no haircut. Revenue = DefiLlama's revenue (the company's take); paid to
-# holders = the burns. The unlocks are the dilution, the burns in PUMP the tokens removed.
+# Report-only holder yield and growth. A burn: no haircut. Paid to holders = the burns. The unlocks are the dilution, the
+# burns in PUMP the tokens removed.
 #
-# Income statement v2 (spec 2026-10-28 §6/§8, Phase 2 Task 2): the report's only block since Task 11 retired
-# holder_flows and reporting. Revenue = what users pay; each section says where it goes.
+# Income statement v2 (spec 2026-10-28 §6/§8). Phase 3 R6 (RET-22; spec 2026-12-06 §6, plan decision 1): revenue is
+# pump.fun's protocol fees read first party on Solana, five products (PumpSwap as two lines, one per claimed mint);
+# what RPC can't read per product is listed not_measured. First-party history starts 2026-10-17 (the first on-chain burn
+# day): each line from its own reach (PumpSwap 2026-11-26, the app fee 2026-10-20), so the window reads "N of 91 days"
+# and growth is not meaningful until its prior window starts on or after it.
 income_statement:
   category: launchpad
   scope: protocol_share_only
   window_days: 91
+  history_start: "2026-10-17"
   revenue:
-    - { id: protocol, label: "pump.fun revenue (DefiLlama dailyRevenue)", metric: flow_usd.llama_revenue, settlement: daily }
+    - { id: curve, label: "bonding-curve protocol fee (0.95%)", metric: flow_usd.curve_fees, settlement: daily, started: "2026-10-17" }
+    - { id: pumpswap_sol, label: "PumpSwap protocol fee, WSOL claims", metric: flow_usd.pumpswap_fees_sol, settlement: daily, started: "2026-11-26" }
+    - { id: pumpswap_usdc, label: "PumpSwap protocol fee, USDC claims", metric: flow_usd.pumpswap_fees_usdc, settlement: daily, started: "2026-11-26" }
+    - { id: app, label: "app fee, web + mobile (0.45%)", metric: flow_usd.app_fees, settlement: daily, started: "2026-10-20" }
+    - { id: mayhem, label: "Mayhem-mode fees (the reserved recipients' daily sweep to the Mayhem agent's wallet)", metric: flow_usd.mayhem_fees, settlement: daily, started: "2026-10-17" }
+    - { id: terminal, label: "Terminal fees net of cashback (treasury/buyback top-ups subtracted)", metric: flow_usd.terminal_fees, settlement: daily, started: "2026-10-17" }
+    - { id: other, not_measured: "USDC/other-quote curve fees, graduation fees (~$0.4k/day) and Perps: not readable per product over RPC (R6 scoping: ~13% of DefiLlama's total on 2026-12-05)" }
   cost_of_revenue:
-    - { id: creators, to: creators, not_measured: "pump.fun creator fees: fee accounts not yet scanned (Phase 3)" }
-    - { id: lps, to: lps, not_measured: "PumpSwap LP fees: fee accounts not yet scanned (Phase 3)" }
+    - { id: creators, to: creators, not_measured: "creator fees: per-creator vaults; the curve rate is creator-set 30-100 bps and PumpSwap's is tiered per pool" }
+    - { id: lps, to: lps, not_measured: "PumpSwap LP fees stay in each pool's reserves; rates tiered per pool by market cap" }
   holders:
-    - { id: buyback, metric: flow_usd.buyback, bucket: burn, haircut: 0, recipient_base: all, capture_rule: discretionary, note: "company wallets buy PUMP daily and burn it (supply drop)" }
+    - { id: buyback, metric: flow_usd.buyback, bucket: burn, haircut: 0, recipient_base: all, capture_rule: discretionary, note: "half of the curve, PumpSwap and Terminal protocol fees buys PUMP and burns it (supply drop)" }
   remainder: protocol
   burned_tokens: [ flow_tokens.buyback ]
   dilution:

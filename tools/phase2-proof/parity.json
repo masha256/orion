@@ -1238,16 +1238,6 @@
       "yields.dilution"
     ],
     [
-      "revenue line protocol",
-      "incomeStatement.revenue.lines[id=protocol].annualized",
-      "revenue.streams[id=protocol].annualized"
-    ],
-    [
-      "revenue line protocol growth",
-      "incomeStatement.revenue.lines[id=protocol].growth.annualized",
-      "revenue.streams[id=protocol].growth.annualized"
-    ],
-    [
       "holders line buyback",
       "incomeStatement.holders.lines[id=buyback].annualized",
       "income.lines[id=buyback].annualized"

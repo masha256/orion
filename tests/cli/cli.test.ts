@@ -87,7 +87,8 @@ describe('orion cli', () => {
     expect(await orion('asset', 'validate', 'hype')).toBe('hype: ok\n  listing bar (D6): ok');
     expect(await orion('asset', 'validate', 'crv')).toBe('crv: ok\n  listing bar (D6): ok');
     // A failing bar is printed and never fails the validate (PUMP: its revenue still reads DefiLlama).
-    expect(await orion('asset', 'validate', 'pump')).toBe('pump: ok\n  listing bar (D6): fails: revenue.protocol (third_party)');
+    // Phase 3 R6 (RET-22): PUMP's revenue lines read Solana; its not_measured `other` line has no source.
+    expect(await orion('asset', 'validate', 'pump')).toBe('pump: ok\n  listing bar (D6): fails: revenue.other (no source)');
     expect(JSON.parse(await orion('asset', 'validate', 'hype', '--json'))).toEqual([{ id: 'hype', errors: [], listingBar: { ok: true, failing: [] } }]);
   });
 

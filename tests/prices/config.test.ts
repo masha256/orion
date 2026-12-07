@@ -121,7 +121,8 @@ describe('prices.yaml (the committed file)', () => {
     // that entry is in its hash (Task 6 fix E), so a change to AERO's price methods shows as "config" on AERO.
     expect(entriesFor(loadAsset(ROOT, 'aero').config, prices).map((e) => e.ref)).toEqual([REF.AERO]);
     expect(entriesFor(loadAsset(ROOT, 'hype').config, prices).map((e) => e.ref)).toEqual([REF.HYPE]);
-    expect(entriesFor(loadAsset(ROOT, 'pump').config, prices).map((e) => e.ref)).toEqual([REF.PUMP]);
+    // Phase 3 R6 (RET-22): PUMP's SOL-valued revenue lines put SOL's entry in its hash (price_ref, R3).
+    expect(entriesFor(loadAsset(ROOT, 'pump').config, prices).map((e) => e.ref)).toEqual([REF.PUMP, REF.SOL].sort());
     expect(entriesFor(loadAsset(ROOT, 'vvv').config, prices).map((e) => e.ref)).toEqual([REF.VVV, REF.DIEM].sort());
   });
 
@@ -152,7 +153,11 @@ describe('prices.yaml (the committed file)', () => {
   });
 
   it('entriesFor counts an adapter source\'s price_ref (R3: a SOL-valued pump adapter puts SOL in PUMP\'s hash)', () => {
-    const pump = loadAsset(ROOT, 'pump').config;
+    const stock = loadAsset(ROOT, 'pump').config;
+    // PUMP without its SOL-valued lines (Phase 3 R6 configured them), so each case below shows what it adds.
+    const priceRefOf = (d: { source?: unknown }) => ((d.source as { params?: Record<string, unknown> } | undefined)?.params ?? {}).price_ref;
+    const pump = { ...stock, metrics: Object.fromEntries(Object.entries(stock.metrics).filter(([, d]) => priceRefOf(d) === undefined)) } as typeof stock;
+    expect(entriesFor(pump, prices).map((e) => e.ref)).toEqual([REF.PUMP]);
     const source = { type: 'adapter', name: 'pump.curve_fees_daily', params: { global: 'pump_global', vaults: [], sweeper: 'vault_sweeper', price_ref: REF.SOL } };
     const curve = { type: 'flow', unit: 'usd', cadence: 'daily', staleness_days: 4, source };
     const withCurve = { ...pump, metrics: { ...pump.metrics, 'flow_usd.curve_fees': curve } } as unknown as typeof pump;
@@ -163,8 +168,9 @@ describe('prices.yaml (the committed file)', () => {
     const odd = (price_ref: unknown) => ({ ...pump, metrics: { ...pump.metrics, x: { ...curve, source: { ...source, params: { ...source.params, price_ref } } } } }) as unknown as typeof pump;
     expect(entriesFor(odd(42), prices).map((e) => e.ref)).toEqual([REF.PUMP]);
     expect(entriesFor(odd('solana:mainnet/11111111111111111111111111111111'), prices).map((e) => e.ref)).toEqual([REF.PUMP]);
-    // No committed asset names a price_ref yet, so no asset's entries (or hash) move.
-    for (const id of listAssetIds(ROOT)) {
+    // PUMP is the only committed asset that names a price_ref (Phase 3 R6), so no other asset's entries (or hash) move.
+    expect(entriesFor(stock, prices).map((e) => e.ref)).toEqual([REF.PUMP, REF.SOL].sort());
+    for (const id of listAssetIds(ROOT).filter((a) => a !== 'pump')) {
       for (const def of Object.values(loadAsset(ROOT, id).config.metrics)) {
         for (const src of [def.source, ...(def.cross_checks ?? []).map((c) => c.source)]) {
           expect(src?.type === 'adapter' && 'price_ref' in src.params, `${id}`).toBe(false);

@@ -171,13 +171,6 @@ function priceEndpoints(name: PriceAdapterName, p: AdapterParams): Endpoint[] {
  * quotes the terms; `checked` is set only on those rows. Edit this table after reading a terms page, then regenerate.
  */
 export const TERMS: Record<string, Terms> = {
-  'api.llama.fi': {
-    label: 'DefiLlama API', kind: 'third_party', operator: 'DefiLlama',
-    commercial: 'no',
-    terms: 'below Enterprise, use is restricted to internal / non-commercial (roadmap rule 1)',
-    checked: '2026-11-05',
-    note: 'removed per asset in Phase 3; labelled third_party in provenance until then',
-  },
   'llama.box': {
     label: 'Llama Airforce API', kind: 'third_party', operator: 'Llama Airforce (community)',
     commercial: 'unknown',

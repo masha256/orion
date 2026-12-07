@@ -305,11 +305,11 @@ describe('source types and provenance', () => {
       const input = syntheticInput(repoAsset(id));
       return incomeStatementV2(input).provenance.thirdParty;
     };
-    expect(tp('pump')).toEqual(['revenue.protocol']);
     expect(tp('crv')).toEqual(['below_line.vote_incentives', 'below_line.vote_incentives.cross_checks']);
     // Phase 3 R1: LIT's buyback and VVV's burn/revenue DefiLlama cross-checks are gone. Phase 3 R4: AERO's revenue is on chain.
     // Phase 3 R5 (RET-253): HYPE's trading and burned fees are read from Hyperliquid (was revenue.trading, holders.af_buyback).
-    for (const id of ['aero', 'cake', 'cvxcrv', 'hype', 'link', 'lit', 'sdcrv', 'sky', 'uni', 'vvv', 'ycrv']) expect(tp(id), id).toEqual([]);
+    // Phase 3 R6 (RET-22): PUMP's revenue is read on Solana (was revenue.protocol, DefiLlama's dailyRevenue).
+    for (const id of ['aero', 'cake', 'cvxcrv', 'hype', 'link', 'lit', 'pump', 'sdcrv', 'sky', 'uni', 'vvv', 'ycrv']) expect(tp(id), id).toEqual([]);
   });
 
   it('provenance.sources names each statement series by rung, never a full URL', () => {
@@ -325,12 +325,14 @@ describe('listingBar (spec §2 deferral, D6)', () => {
     expect(listingBar(repoAsset('vvv'))).toEqual({ ok: true, failing: [] });
     // Phase 3 R5 (RET-253): HYPE's revenue and holders lines read Hyperliquid's info API (first_party_api) and pass.
     expect(listingBar(repoAsset('hype'))).toEqual({ ok: true, failing: [] });
-    expect(listingBar(repoAsset('pump')).failing).toEqual([{ line: 'revenue.protocol', sourceType: 'third_party' }]);
+    // Phase 3 R6 (RET-22): PUMP's five measured revenue lines read Solana (contract_state, log_scan) and pass; its
+    // not_measured `other` line (spec §6: fees no RPC read reaches per product) fails with no rung, as a not_measured line does.
+    expect(listingBar(repoAsset('pump')).failing).toEqual([{ line: 'revenue.other', sourceType: null }]);
     // Phase 3 R4 (RET-203): AERO's revenue and holders lines read the pool scan (pool_scan rung) and pass.
     expect(listingBar(repoAsset('aero'))).toEqual({ ok: true, failing: [] });
   });
 
-  it('PUMP is the only asset failing today (reported, not blocked; AERO passes since Phase 3 R4, HYPE since R5); cost lines may be not_measured', () => {
+  it('PUMP is the only asset failing today (reported, not blocked; AERO passes since Phase 3 R4, HYPE since R5; PUMP on its not_measured line since R6); cost lines may be not_measured', () => {
     const failing = ALL_ASSETS.filter((id) => !listingBar(repoAsset(id)).ok);
     expect(failing).toEqual(['pump']);
   });
@@ -373,6 +375,12 @@ describe('the default report day (Task 11, ruling R11.1 B)', () => {
     // Phase 3 R5 (RET-253) moved HYPE's day on purpose: the DefiLlama series retired, the gate waits on the fund's fee
     // inflow and the burns (af_fee_buys is read only by the two_path check, which never moves the day).
     hype: ['flow_usd.af_fee_inflow', 'flow_usd.hype_burned'],
+    // Phase 3 R6 (RET-22) moved PUMP's day on purpose: DefiLlama's revenue retired, the gate waits on the five products'
+    // first-party lines (PumpSwap as two) and the burn.
+    pump: [
+      'flow_tokens.buyback', 'flow_usd.app_fees', 'flow_usd.buyback', 'flow_usd.curve_fees', 'flow_usd.mayhem_fees', 'flow_usd.pumpswap_fees_sol',
+      'flow_usd.pumpswap_fees_usdc', 'flow_usd.terminal_fees',
+    ],
   };
   const periodic = (id: string) => new Set(repoAsset(id).income_statement!.revenue.filter((l) => l.settlement === 'periodic').map((l) => l.metric!));
   const dayFlows = (id: string) => [...new Set(defaultDayFlowMetrics(repoAsset(id)))].filter((m) => !periodic(id).has(m)).sort();
