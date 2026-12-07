@@ -1,7 +1,6 @@
 import { HOURS_PER_DAY, MS_PER_HOUR, solanaTokenRef } from '../../db/prices.js';
 import { ownerBalance, solanaRpcUrl, tokenSupply } from '../transport/solana.js';
 import type { SourceContext, SourceValue } from '../types.js';
-import { toFiniteNumber } from '../units.js';
 import { text } from './chain.js';
 import type { AdapterDef } from './registry.js';
 
@@ -183,10 +182,15 @@ export function dailyMeanChainPrice(hours: Map<number, number>, fromMs: number, 
  * The burn flow per completed UTC day (`unit: tokens`, or `usd` at the mean of the day's 24 chain prices of the mint's
  * ref, read from `prices`: a day with fewer than 24 is not priced and gets no usd row, Phase 3 R2) from the fall in the
  * mint's supply: the stored readings of `params.supply_metric` (written by `solana.token_supply` on this mint) plus one
- * read now. Days before the first stored reading come from `params.history` (DefiLlama's daily holders revenue, Mike
- * 2026-10-16: the one-time year of history, since Solana cannot read a past supply), converted to tokens at the day's
- * price; once on-chain readings cover a day, the chain wins. Days: the run's `--backfill-days`, else `params.days` (7).
+ * read now. A day not wholly covered by the readings has no row (Solana cannot read a past supply; the DefiLlama
+ * `history` param was removed in R6, RET-22, and is refused at validation). Days: the run's `--backfill-days`, else
+ * `params.days` (7).
  */
+/** R6 (RET-22): the DefiLlama `history` param is gone; a config that still passes it fails to load. */
+function validateSupplyBurnDaily(p: Record<string, unknown>): string[] {
+  return p.history !== undefined ? ['history was removed in R6 (RET-22): DefiLlama is not read'] : [];
+}
+
 async function supplyBurnDaily(ctx: SourceContext, params: Record<string, unknown>): Promise<SourceValue> {
   const mint = ctx.contract(text(params, 'mint', 'token'));
   const unit = text(params, 'unit', 'tokens');
@@ -208,70 +212,37 @@ async function supplyBurnDaily(ctx: SourceContext, params: Record<string, unknow
   const ref = solanaTokenRef(mint);
   const price = dailyMeanChainPrice(await ctx.chainHourPrices(ref, windowStart, todayStart), windowStart, todayStart);
 
-  // The history: days that began before the first on-chain reading (the day it lands in included, so the series has no
-  // gap where the two meet), from the named DefiLlama series (USD per day). Read only while such a day is in the window.
-  const history = new Map<string, number>();
-  const h = params.history as { slug?: unknown; data_type?: unknown } | undefined;
-  if (h !== undefined && windowStart < firstReadingMs) {
-    if (typeof h.slug !== 'string' || typeof h.data_type !== 'string') throw new Error('params.history needs slug and data_type');
-    const body = (await ctx.http.getJson(`https://api.llama.fi/summary/fees/${encodeURIComponent(h.slug)}?dataType=${encodeURIComponent(h.data_type)}`)) as { totalDataChart?: unknown };
-    if (!Array.isArray(body?.totalDataChart)) throw new Error(`defillama ${h.slug} ${h.data_type}: no totalDataChart`);
-    for (const row of body.totalDataChart as unknown[]) {
-      if (!Array.isArray(row)) continue;
-      const t = toFiniteNumber(row[0]);
-      const v = toFiniteNumber(row[1]);
-      if (t === null || v === null) continue;
-      const dayMs = Math.floor((t * 1000) / MS_PER_DAY) * MS_PER_DAY;
-      if (dayMs < firstReadingMs) history.set(new Date(dayMs).toISOString().slice(0, 10), v);
-    }
-  }
-
   // Chain days carry the supply drop in tokens as `amount` (spec §4; no hourly buckets: a supply reading has no
-  // transfers to place in hours). History days are DefiLlama dollars and carry none (never converted, decision 1).
+  // transfers to place in hours).
   const points: { day: string; value: number; amount?: number }[] = [];
   let fromChain = 0;
-  let fromHistory = 0;
-  let unpricedChain = 0;
   const unpriced: string[] = [];
   for (let ms = windowStart; ms < todayStart; ms += MS_PER_DAY) {
     const day = new Date(ms).toISOString().slice(0, 10);
-    const p = price.get(day);
     const tokens = onchain.get(day);
-    if (tokens !== undefined) {
-      if (unit === 'tokens') points.push({ day, value: tokens, amount: tokens });
-      else if (p !== undefined) points.push({ day, value: tokens * p, amount: tokens });
-      else {
-        unpriced.push(day);
-        unpricedChain++;
-        continue;
-      }
-      fromChain++;
-      continue;
-    }
-    const usd = history.get(day);
-    if (usd === undefined) continue;
-    if (unit === 'usd') points.push({ day, value: usd });
-    else if (p !== undefined && p > 0) points.push({ day, value: usd / p });
+    if (tokens === undefined) continue;
+    const p = price.get(day);
+    if (unit === 'tokens') points.push({ day, value: tokens, amount: tokens });
+    else if (p !== undefined) points.push({ day, value: tokens * p, amount: tokens });
     else {
       unpriced.push(day);
       continue;
     }
-    fromHistory++;
+    fromChain++;
   }
   // On-chain days none of which has its 24 chain hours: the read fails (the prices are missing), it never stores nothing.
-  if (fromChain === 0 && unpricedChain > 0) {
+  if (fromChain === 0 && unpriced.length > 0) {
     throw new Error(`no on-chain day has its 24 chain prices of ${ref} (${unpriced.join(', ')}); no day was priced`);
   }
   // Two days of readings must give a completed day: a series that stays empty means the readings stopped being stored.
   if (fromChain === 0 && Date.parse(ctx.nowIso) - firstReadingMs > 2 * MS_PER_DAY) {
     throw new Error(`no completed day from ${readings.length} supply readings since ${new Date(firstReadingMs).toISOString()}`);
   }
-  const hist = fromHistory > 0 ? `; ${fromHistory} days from DefiLlama ${String(h?.slug)} ${String(h?.data_type)} (before the first on-chain reading)` : '';
   const miss = unpriced.length > 0 ? `; no price (fewer than 24 chain hours of ${ref}) for ${unpriced.join(', ')}` : '';
   return {
     kind: 'daily_series',
     points,
-    detail: `solana supply drop of ${mint} (${unit}): ${fromChain} days from ${readings.length} getTokenSupply readings${hist}${miss}; supply now ${now.amount.toFixed(0)} at slot ${now.slot}`,
+    detail: `solana supply drop of ${mint} (${unit}): ${fromChain} days from ${readings.length} getTokenSupply readings${miss}; supply now ${now.amount.toFixed(0)} at slot ${now.slot}`,
     token: { tokenRef: ref, symbol: text(params, 'mint', 'token') === 'token' ? ctx.asset.symbol : text(params, 'mint', 'token'), decimals: null, coingeckoId: null },
   };
 }
@@ -293,5 +264,5 @@ export const solanaAdapters: AdapterDef[] = [
     validateParams: validateOwnersBalance,
     run: ownersBalance,
   },
-  { name: 'solana.supply_burn_daily', needsRpc: false, run: supplyBurnDaily, computedFrom: ['solana.token_supply'] },
+  { name: 'solana.supply_burn_daily', needsRpc: false, validateParams: validateSupplyBurnDaily, run: supplyBurnDaily, computedFrom: ['solana.token_supply'] },
 ];

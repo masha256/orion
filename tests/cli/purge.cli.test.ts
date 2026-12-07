@@ -107,9 +107,27 @@ describe('orion data purge', () => {
       expect(await code('purg', '--metric', 'unlocks_next_year', '--source-type', 'constant', ...yes)).toBe('purge_live_source');
       expect(await code('purg', '--metric', 'unlocks_next_year', '--source-type', 'defillama', ...yes)).toBe('invalid_source_type');
       expect(await code('purg', ...yes)).toBe('purge_no_metric');
+      expect(await code('purg', '--until', '2026-10-02', ...yes)).toBe('purge_no_metric');
+      expect(await code('purg', '--metric', 'unlocks_next_year', '--source-type', 'constant', '--until', '2026-10-32', ...yes)).toBe('invalid_until');
       expect(await code('ghost', '--metric', 'x', ...yes)).toBe('asset_not_found');
     }
     expect(await obsCount()).toBe(1);
     expect(() => readdirSync(join(h, 'purged'))).toThrow();
+  });
+
+  it('cli: --until names the day in the header and purges the live rung only up to it', async () => {
+    const h = home();
+    await seed('unlocks_next_year', 'constant', '2026-10-01T00:00:00Z', 1000);
+    await seed('unlocks_next_year', 'constant', '2026-10-02T00:00:00Z', 1000);
+    const r = await orion(h, 'data', 'purge', 'purg', '--metric', 'unlocks_next_year', '--source-type', 'constant', '--until', '2026-10-01');
+    expect(r.exit).toEqual([]);
+    expect(r.out.split('\n')).toEqual([
+      'PURG purge (dry run), source type constant, observed on or before 2026-10-01:',
+      '  unlocks_next_year (configured): 1 observation(s), 0 superseded, 2026-10-01 to 2026-10-01, value sum 1000; latest_levels 0, watch_state 0, fetch_cursors 0',
+      `dry run: nothing deleted; --yes deletes and exports to ${join(h, 'purged')}`,
+    ]);
+    const y = await orion(h, 'data', 'purge', 'purg', '--metric', 'unlocks_next_year', '--source-type', 'constant', '--until', '2026-10-01', '--yes', '--json');
+    expect(JSON.parse(y.out)).toMatchObject({ applied: true, perMetric: [{ observations: 1, lastDay: '2026-10-01' }] });
+    expect(await obsCount()).toBe(1);
   });
 });

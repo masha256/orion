@@ -199,6 +199,71 @@ describe('purgeMetrics', () => {
     expect(await counts(db())).toMatchObject({ latestLevels: 1, watchState: 1, fetchCursors: 1 });
   });
 
+  it('--until purges only rows on or before the day', async () => {
+    const d1 = await seed(db(), 'unlocks_next_year', 'third_party', '2026-09-01T00:00:00Z', 100);
+    const d2 = await seed(db(), 'unlocks_next_year', 'third_party', '2026-09-02T23:59:59.999Z', 200);
+    const after = await seed(db(), 'unlocks_next_year', 'third_party', '2026-09-03T00:00:00Z', 300);
+    const orphanIn = await seed(db(), 'flow_usd.llama_fees', 'third_party', '2026-09-02T00:00:00Z', 10);
+    const orphanAfter = await seed(db(), 'flow_usd.llama_fees', 'third_party', '2026-09-05T00:00:00Z', 20);
+    const exportDir = join(scratch(), 'purged');
+    const opts = { metrics: ['unlocks_next_year'], sourceType: 'third_party' as const, until: '2026-09-02', exportDir, now: NOW };
+    const dry = await purgeMetrics(db(), loaded(), { ...opts, apply: false });
+    expect(dry.perMetric).toEqual([{
+      metric: 'unlocks_next_year', configured: true, observations: 2, superseded: 0, firstDay: '2026-09-01', lastDay: '2026-09-02',
+      valueSum: 300, latestLevels: 0, watchState: 0, fetchCursors: 0,
+    }]);
+    const r = await purgeMetrics(db(), loaded(), { ...opts, apply: true });
+    expect(r.perMetric).toEqual(dry.perMetric);
+    const exported = JSON.parse(readFileSync(r.exportFile!, 'utf8')) as { observations: { id: number }[] };
+    expect(exported.observations.map((o) => Number(o.id))).toEqual([d1, d2]);
+    // An orphan purged with --until keeps its later rows, so it is not gone: its side state would stay too.
+    const o = await purgeMetrics(db(), loaded(), { metrics: ['flow_usd.llama_fees'], until: '2026-09-02', apply: true, exportDir, now: NOW });
+    expect(o.perMetric[0]).toMatchObject({ observations: 1, lastDay: '2026-09-02', latestLevels: 0, watchState: 0, fetchCursors: 0 });
+    expect((await db().all<{ id: number }>('SELECT id FROM observations ORDER BY id')).map((x) => Number(x.id))).toEqual([after, orphanAfter]);
+    expect(orphanIn).toBeLessThan(orphanAfter);
+    // A malformed or impossible day, or no metric, is refused before anything is read.
+    for (const until of ['2026-9-2', '2026-02-30', '2026-09-02T00:00:00Z', '']) {
+      expect(await errCode(purgeMetrics(db(), loaded(), { ...opts, until, apply: true }))).toBe('invalid_until');
+    }
+    expect(await errCode(purgeMetrics(db(), loaded(), { ...opts, metrics: [], apply: false }))).toBe('purge_no_metric');
+  });
+
+  it('--until allows the current source type', async () => {
+    // unlocks_next_year's live source is a constant: with a day bound its constant rows up to that day may go.
+    const c1 = await seed(db(), 'unlocks_next_year', 'constant', '2026-10-01T00:00:00Z', 1000);
+    const c2 = await seed(db(), 'unlocks_next_year', 'constant', '2026-10-02T12:00:00Z', 1000);
+    const live = await seed(db(), 'unlocks_next_year', 'constant', '2026-10-03T00:00:00Z', 1000);
+    const other = await seed(db(), 'unlocks_next_year', 'disclosure', '2026-10-01T00:00:00Z', 900);
+    await seedSide(db(), 'unlocks_next_year');
+    const r = await purgeMetrics(db(), loaded(), { metrics: ['unlocks_next_year'], sourceType: 'constant', until: '2026-10-02', apply: true, exportDir: join(scratch(), 'purged'), now: NOW });
+    expect(r.applied).toBe(true);
+    expect(r.exportFile).not.toBeNull();
+    expect(r.perMetric).toEqual([{
+      // c1 is superseded by the kept disclosure of the same instant: a deleted row may point at a kept one.
+      metric: 'unlocks_next_year', configured: true, observations: 2, superseded: 1, firstDay: '2026-10-01', lastDay: '2026-10-02',
+      valueSum: 2000, latestLevels: 0, watchState: 0, fetchCursors: 0,
+    }]);
+    const left = (await db().all<{ id: number }>('SELECT id FROM observations ORDER BY id')).map((x) => Number(x.id));
+    expect(left).toEqual([live, other]);
+    expect(left).not.toContain(c1);
+    expect(left).not.toContain(c2);
+    // A configured metric's side state belongs to its live source and stays.
+    expect(await counts(db())).toMatchObject({ latestLevels: 1, watchState: 1 });
+    // --until does not lift the other refusals: a configured metric still needs --source-type.
+    expect(await errCode(purgeMetrics(db(), loaded(), { metrics: ['unlocks_next_year'], until: '2026-10-02', apply: false, exportDir: scratch(), now: NOW }))).toBe('purge_configured_metric');
+  });
+
+  it('without --until the current source type is still refused', async () => {
+    await seed(db(), 'unlocks_next_year', 'constant', '2026-10-01T00:00:00Z', 1000);
+    const before = await counts(db());
+    const exportDir = join(scratch(), 'purged');
+    for (const apply of [false, true]) {
+      expect(await errCode(purgeMetrics(db(), loaded(), { metrics: ['unlocks_next_year'], sourceType: 'constant', apply, exportDir, now: NOW }))).toBe('purge_live_source');
+    }
+    expect(await counts(db())).toEqual(before);
+    expect(() => readdirSync(exportDir)).toThrow();
+  });
+
   it('open anomaly on the metric: purge_open_anomaly', async () => {
     await seedOrphan(db());
     await raiseAnomaly(db(), {

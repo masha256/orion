@@ -96,9 +96,10 @@ function backfillTokenLines(r: BackfillTokensResult): string[] {
   ];
 }
 
-function purgeLines(r: PurgeResult, sourceType: string | undefined, exportDir: string): string[] {
+function purgeLines(r: PurgeResult, sourceType: string | undefined, until: string | undefined, exportDir: string): string[] {
   return [
-    `${r.asset.toUpperCase()} purge${r.applied ? '' : ' (dry run)'}, ${sourceType === undefined ? 'all source types' : `source type ${sourceType}`}:`,
+    `${r.asset.toUpperCase()} purge${r.applied ? '' : ' (dry run)'}, ${sourceType === undefined ? 'all source types' : `source type ${sourceType}`}` +
+      `${until === undefined ? '' : `, observed on or before ${until}`}:`,
     ...r.perMetric.flatMap((m) => [
       `  ${m.metric} (${m.configured ? 'configured' : 'not configured'}): ${m.observations} observation(s), ${m.superseded} superseded, ` +
         `${m.firstDay === null ? 'no rows' : `${m.firstDay} to ${m.lastDay}`}, value sum ${m.valueSum}; ` +
@@ -345,20 +346,24 @@ export function registerData(program: Command, ctx: CliContext): void {
     .command('purge <asset>')
     .description(
       'delete the stored history of a metric no longer configured, or of a configured metric only the rows of a retired source type (--source-type); ' +
-        'a dry run unless --yes, which first writes every row it deletes to $ORION_HOME/purged. Refused for the current source\'s type, an open anomaly, or a kept row pointing at a deleted one',
+        'a dry run unless --yes, which first writes every row it deletes to $ORION_HOME/purged. Refused for the current source\'s type (unless --until), an open anomaly, or a kept row pointing at a deleted one',
     )
     .option('--metric <key>', 'metric to purge (repeatable)', collect, [])
-    .option('--source-type <type>', 'purge only rows of this source type (required for a configured metric; never its current one)')
+    .option('--source-type <type>', 'purge only rows of this source type (required for a configured metric; its current one only with --until)')
+    .option('--until <day>', 'purge only rows observed on or before this UTC day (YYYY-MM-DD); then a configured metric\'s current source type may be purged')
     .option('--yes', 'delete, after writing the export')
     .option('--json', 'JSON output')
-    .action(async (assetId: string, opts: { metric: string[]; sourceType?: string; yes?: boolean; json?: boolean }) =>
+    .action(async (assetId: string, opts: { metric: string[]; sourceType?: string; until?: string; yes?: boolean; json?: boolean }) =>
       await guarded(ctx, opts.json, async () => {
         const loaded = loadAsset(ctx.configRoot, assetId);
         const exportDir = join(ctx.home, 'purged');
         const result = await withDb(ctx, async (db) =>
-          await purgeMetrics(db, loaded, { metrics: opts.metric, sourceType: opts.sourceType as SourceType | undefined, apply: opts.yes === true, exportDir, now: ctx.now() }),
+          await purgeMetrics(db, loaded, {
+            metrics: opts.metric, sourceType: opts.sourceType as SourceType | undefined, ...(opts.until !== undefined ? { until: opts.until } : {}),
+            apply: opts.yes === true, exportDir, now: ctx.now(),
+          }),
         );
-        output(ctx, opts.json, result, () => purgeLines(result, opts.sourceType, exportDir));
+        output(ctx, opts.json, result, () => purgeLines(result, opts.sourceType, opts.until, exportDir));
       }),
     );
 

@@ -100,7 +100,7 @@ metrics:
     cadence: daily
     staleness_days: 4
     critical: true
-    source: { type: adapter, name: solana.supply_burn_daily, params: { mint: token, unit: usd, supply_metric: total_supply, days: 7, history: { slug: pump, data_type: dailyHoldersRevenue } } }
+    source: { type: adapter, name: solana.supply_burn_daily, params: { mint: token, unit: usd, supply_metric: total_supply, days: 7 } }
 
   # The same burns in PUMP.
   flow_tokens.buyback:
@@ -109,7 +109,7 @@ metrics:
     cadence: daily
     staleness_days: 4
     monitor_only: true
-    source: { type: adapter, name: solana.supply_burn_daily, params: { mint: token, unit: tokens, supply_metric: total_supply, days: 7, history: { slug: pump, data_type: dailyHoldersRevenue } } }
+    source: { type: adapter, name: solana.supply_burn_daily, params: { mint: token, unit: tokens, supply_metric: total_supply, days: 7 } }
 
   # Report-only: PUMP the two burn wallets hold. Near zero while they burn what they buy; a build-up means bought PUMP
   # is being held rather than burned.

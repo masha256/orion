@@ -30,9 +30,9 @@ const LOADED = { config, hash: 'test', prices };
 /** price_usd (Task 6b): the PumpSwap vaults at PRICE (5M USDC / 1B PUMP), checked by the Meteora active bin (~0.1% over). */
 const PUMP_ACCOUNTS = pumpLiveAccounts({ pump: 1_000_000_000, usdc: 5_000_000, binUsdc: PRICE * 1.001 }).accounts;
 const MINT = config.contracts.token;
-/** 1B PUMP burned a day on chain; DefiLlama's history at 4M USD a day. */
+/** 1B PUMP burned a day on chain; DefiLlama's revenue line (flow_usd.llama_revenue) at 8M USD a day. */
 const BURN_PER_DAY = 1e9;
-const HISTORY_USD = 4_000_000;
+const LLAMA_REVENUE_USD = 8_000_000;
 /** The Token Custodian and the five dormant vaults it funded: PUMP held by owner (task-4-values.md, 2026-11-20). */
 const RESERVED: Record<string, number> = {
   [config.contracts.token_custodian]: 229_261_858_182.1,
@@ -52,8 +52,8 @@ function world(supplyNow: number) {
   };
   const http = fakeHttp({
     'https://api.coingecko.com/api/v3/coins/markets': [{ id: 'pump-fun', symbol: 'pump', current_price: PRICE, market_cap: 2.3e9, circulating_supply: 462.8e9, total_supply: supplyNow }],
-    'https://api.llama.fi/summary/fees/pump?dataType=dailyHoldersRevenue': llama(HISTORY_USD),
-    'https://api.llama.fi/summary/fees/pump?dataType=dailyRevenue': llama(HISTORY_USD * 2),
+    // No dailyHoldersRevenue route: the burn's DefiLlama history is gone (R6, RET-22), so a read of it would throw.
+    'https://api.llama.fi/summary/fees/pump?dataType=dailyRevenue': llama(LLAMA_REVENUE_USD),
     [SOL]: (_u: string, body?: unknown) => {
       const b = body as { method: string; params: unknown[] };
       if (b.method === 'getTokenSupply') return { jsonrpc: '2.0', id: 1, result: { context: { slot: 1 }, value: { amount: BigInt(Math.round(supplyNow * 1e6)).toString(), decimals: 6 } } };
@@ -129,7 +129,7 @@ describe('assets/pump.yaml', () => {
     const OWNERS = ['token_custodian', 'dormant_a', 'dormant_b', 'dormant_c', 'dormant_d', 'dormant_e'];
     expect(config.metrics.circulating_supply.source).toEqual({ type: 'adapter', name: 'solana.supply_less_owners', params: { mint: 'token', subtract: OWNERS } });
     expect(config.metrics.reserved_balance).toMatchObject({ monitor_only: true, watch: { change_pct: 1 }, source: { type: 'adapter', name: 'solana.owners_balance', params: { mint: 'token', owners: OWNERS } } });
-    // DefiLlama only for the pre-reading history and the revenue line (Mike, 2026-10-16); the unlocks are a cited schedule
+    // DefiLlama only for the revenue line (the burn's pre-reading history went in R6, RET-22); the unlocks are a cited schedule
     // (Phase 3 R1: the Blockworks filing, compiled by Blockworks, not the issuer).
     expect(Object.entries(config.metrics).filter(([, d]) => d.source?.type === 'defillama').map(([k]) => k)).toEqual(['flow_usd.llama_revenue']);
     expect(config.metrics.unlocks_next_year.source).toMatchObject({
@@ -137,6 +137,7 @@ describe('assets/pump.yaml', () => {
       params: { citation: { url: 'https://blockworks.com/token-transparency/filing/pump' }, schedules: [{ label: 'team', tokens: 150e9 }, { label: 'investors', tokens: 97.5e9 }] },
     });
     expect(config.metrics['flow_usd.llama_revenue'].monitor_only).toBe(true);
+    for (const m of ['flow_usd.buyback', 'flow_tokens.buyback']) expect((config.metrics[m].source as { params: Record<string, unknown> }).params.history, m).toBeUndefined();
     expect(config.income_statement!.dilution).toEqual([expect.objectContaining({ id: 'unlocks', metric: 'unlocks_next_year' })]);
     for (const key of ['dominance_share', 'dominance_share_1y', 'revenue_run_rate_usd']) expect(config.metrics[key], key).toBeUndefined(); // valuation-only: left with the valuation layer (Phase 1)
     // A deliberate edit of assets/pump.yaml moves it; update the pin on purpose.
@@ -147,7 +148,8 @@ describe('assets/pump.yaml', () => {
     // Re-pinned (Phase 3 R2 Task 1): the production hash (loadAsset) now includes the asset's prices.yaml entries.
     // Re-pinned (Phase 3 R2 Task 6b): price_usd reads price.token with its prices.yaml check; entriesFor reads refs (R11).
     // Re-pinned (Phase 3 R3 Task 4): circulating_supply on chain (contracts, the new source, the N5 checks); no CoinGecko field loads.
-    expect(loadAsset(ROOT, 'pump').hash).toBe('e5f4f6ac7f473c0028a1aa837f93f0397c0a2b8d06f71ee80268191c7934a2f1');
+    // Re-pinned (Phase 3 R6 Task 7, RET-270): the burn adapters' DefiLlama `history` param removed.
+    expect(loadAsset(ROOT, 'pump').hash).toBe('528e63e1e43542f2dd204b41f5400682466b209c8ca48a82cec49b097d0e5bfc');
   });
 
   it('v2 block shape: an income_statement with the plan line ids', () => {
@@ -178,15 +180,19 @@ describe('assets/pump.yaml', () => {
     expect(plan.derived).toEqual([]);
   });
 
-  it('first fetch: a year of DefiLlama history converted at the day\'s mean chain price; then on-chain days replace it as readings accrue', async () => {
+  it('first fetch: no burn day before the first supply reading (the read fails, never a zero), and no DefiLlama burn read (R6, RET-22)', async () => {
     const supplyNow = 827.6e9;
     const w = world(supplyNow);
     await seedPumpPrices(w.db);
-    await fetchAsset(w.db, { config, hash: 'backfill' }, NOW, w.deps, { backfillDays: 362 });
+    const r = await fetchAsset(w.db, { config, hash: 'backfill' }, NOW, w.deps, { backfillDays: 362 });
+    const burn = r.sources.filter((s) => s.sourceId === 'adapter:solana.supply_burn_daily');
+    expect(burn.length).toBeGreaterThan(0);
+    // One reading (this run's) covers no whole day: the burn read fails loudly rather than writing a zero or a third-party day.
+    expect(burn.map((s) => [s.status, s.error])).toEqual([['failed', 'flow_usd.buyback: the series has no days; flow_tokens.buyback: the series has no days']]);
     const rows = async (m: string) => await listActiveObservations(w.db, 'pump', m);
-    expect((await rows('flow_usd.buyback')).filter((o) => o.periodDays === 1)).toHaveLength(362);
-    expect((await rows('flow_usd.buyback')).every((o) => o.value === HISTORY_USD)).toBe(true);
-    expect((await rows('flow_tokens.buyback')).at(-1)!.value).toBeCloseTo(HISTORY_USD / PRICE, 0);
+    expect((await rows('flow_usd.buyback')).filter((o) => o.periodDays === 1)).toEqual([]);
+    expect((await rows('flow_tokens.buyback')).filter((o) => o.periodDays === 1)).toEqual([]);
+    expect(w.http.calls.filter((c) => c.url.includes('dailyHoldersRevenue'))).toEqual([]);
     expect(await rows('revenue_run_rate_usd')).toEqual([]); // no derived run rate any more (it fed only the valuation)
     expect((await rows('total_supply')).at(-1)!.value).toBeCloseTo(supplyNow, 3);
     // The keyed Solana URL never lands in a stored detail.
@@ -208,7 +214,7 @@ describe('assets/pump.yaml', () => {
     expect(w.http.calls.filter((c) => new URL(c.url).host === 'defillama-datasets.llama.fi').map((c) => c.url)).toEqual([]); // Phase 3 R1
     const rows = async (m: string) => await listActiveObservations(w.db, 'pump', m);
     expect((await rows('price_usd')).at(-1)!.value).toBe(PRICE); // the vault reserves x USDC/USD (Task 6b), no CoinGecko
-    // The last 7 completed days are on-chain: 1B PUMP a day at 0.005 = 5M USD, superseding DefiLlama's 4M.
+    // The last 7 completed days are on-chain: 1B PUMP a day at 0.005 = 5M USD.
     const last7 = (await rows('flow_usd.buyback')).filter((o) => o.periodDays === 1).slice(-7);
     expect(last7.map((o) => Math.round(o.value))).toEqual(Array(7).fill(5_000_000));
     expect(last7.every((o) => o.source === 'api')).toBe(true);

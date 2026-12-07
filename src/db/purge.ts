@@ -15,7 +15,9 @@ import { SUPPLY_LEVEL_METRIC, supplyNotRebuildable } from './supplyLevels.js';
  * by default; applying writes every row it deletes to one JSON file first, then deletes, in one transaction that holds
  * the asset's run lock. Refused, with nothing written (spec Review Focus):
  * - a configured metric without a source type (`purge_configured_metric`), or with its current source's type
- *   (`purge_live_source`): the live series is never purged;
+ *   (`purge_live_source`): the live series is never purged, unless `until` bounds the rows to the days on or before
+ *   it (Phase 3 R6 plan decision 5: PUMP's DefiLlama-filled burn rows carry the live rung, contract_state, so only a
+ *   day bound tells them apart);
  * - a metric with an open anomaly (`purge_open_anomaly`): its triage still needs the rows;
  * - a kept row whose `superseded_by` points at a row to delete (`purge_dangling_reference`);
  * - (Ruling R38) a `market_data` purge of `price_usd` / `diem_price_usd` while a targeted row has no replacement: no
@@ -76,6 +78,11 @@ export interface PurgeResult {
 export interface PurgeOptions {
   metrics: string[];
   sourceType?: SourceType;
+  /**
+   * A UTC day (YYYY-MM-DD): only rows observed on or before it (`observed_at` < the next day's 00:00Z) are purged, and a
+   * configured metric's current source type is then allowed (R6). Needs at least one metric, as every purge does.
+   */
+  until?: string;
   apply: boolean;
   /** `$ORION_HOME/purged` from the CLI. Created mode 700; the export file is mode 600. */
   exportDir: string;
@@ -100,14 +107,15 @@ export async function purgeMetrics(db: OrionDb, loaded: LoadedAsset, opts: Purge
   }
   // The config-only refusals first, before any lock: a refused --yes gives the dry run's code even while a refresh holds
   // the lock, and writes nothing (taking the lock would abandon orphaned agent runs). Re-checked inside the transaction.
-  checkConfigured(loaded, metrics, opts.sourceType);
+  const untilEnd = untilEndIso(opts.until);
+  checkConfigured(loaded, metrics, opts.sourceType, untilEnd !== null);
   if (!opts.apply) {
-    const plans = await planPurge(db, loaded, metrics, opts.sourceType);
+    const plans = await planPurge(db, loaded, metrics, opts.sourceType, untilEnd);
     return { asset, perMetric: plans.map((p) => p.count), exportFile: null, exportSha256: null, applied: false };
   }
   return await withRunLock(db, asset, lockHolder('orion data purge'), opts.now, async () =>
     await db.tx(async (t) => {
-      const plans = await planPurge(t, loaded, metrics, opts.sourceType);
+      const plans = await planPurge(t, loaded, metrics, opts.sourceType, untilEnd);
       const ids = plans.flatMap((p) => p.ids);
       const gone = plans.filter((p) => p.gone).map((p) => p.count.metric);
       const rows = await exportRows(t, asset, ids, gone);
@@ -237,8 +245,21 @@ const NAMES_METRIC = "right(scan_key, length($2) + 1) = '>' || $2";
 
 const n = (v: unknown): number => Number(v ?? 0);
 
-/** The refusals that read only the asset config (no DB): a configured metric without a source type, or on its live one. */
-function checkConfigured(loaded: LoadedAsset, metrics: string[], sourceType: SourceType | undefined): void {
+/** `until` (YYYY-MM-DD) as the exclusive end instant (the next day's 00:00Z, ISO); null when absent. */
+function untilEndIso(until: string | undefined): string | null {
+  if (until === undefined) return null;
+  const ms = /^\d{4}-\d{2}-\d{2}$/.test(until) ? Date.parse(`${until}T00:00:00.000Z`) : Number.NaN;
+  if (Number.isNaN(ms) || new Date(ms).toISOString().slice(0, 10) !== until) {
+    throw new OrionError('invalid_until', `--until must be a UTC day YYYY-MM-DD, got ${JSON.stringify(until)}`);
+  }
+  return new Date(ms + 86_400_000).toISOString();
+}
+
+/**
+ * The refusals that read only the asset config (no DB): a configured metric without a source type, or on its live one
+ * (allowed when `bounded`: an `until` day limits the rows).
+ */
+function checkConfigured(loaded: LoadedAsset, metrics: string[], sourceType: SourceType | undefined, bounded: boolean): void {
   const { config } = loaded;
   const asset = config.id;
   for (const metric of metrics) {
@@ -251,22 +272,22 @@ function checkConfigured(loaded: LoadedAsset, metrics: string[], sourceType: Sou
       );
     }
     const live = sourceTypeOf(def, config.metrics);
-    if (live === null || live === sourceType) {
+    if (live === null || (live === sourceType && !bounded)) {
       throw new OrionError(
         'purge_live_source',
         live === null
           ? `metric "${metric}"'s current source has no known source type, so its rows cannot be told apart from a retired source's`
-          : `metric "${metric}"'s current source is ${live}: its ${live} rows are the live series and are never purged`,
+          : `metric "${metric}"'s current source is ${live}: its ${live} rows are the live series and are never purged without --until <day>`,
       );
     }
   }
 }
 
 /** Every refusal and every count, reading only. Throws on the first refused metric, so one refusal refuses the request. */
-async function planPurge(db: Db, loaded: LoadedAsset, metrics: string[], sourceType: SourceType | undefined): Promise<MetricPlan[]> {
+async function planPurge(db: Db, loaded: LoadedAsset, metrics: string[], sourceType: SourceType | undefined, untilEnd: string | null): Promise<MetricPlan[]> {
   const { config } = loaded;
   const asset = config.id;
-  checkConfigured(loaded, metrics, sourceType);
+  checkConfigured(loaded, metrics, sourceType, untilEnd !== null);
   for (const metric of metrics) {
     const open = await db.all<{ id: number }>("SELECT id FROM anomalies WHERE asset_id = $1 AND metric_key = $2 AND status = 'open' ORDER BY id", [asset, metric]);
     if (open.length > 0) {
@@ -277,8 +298,9 @@ async function planPurge(db: Db, loaded: LoadedAsset, metrics: string[], sourceT
   for (const metric of metrics) {
     const configured = config.metrics[metric] !== undefined;
     const ids = (await db.all<{ id: number }>(
-      'SELECT id FROM observations WHERE asset_id = $1 AND metric_key = $2 AND ($3::text IS NULL OR source_type = $3) ORDER BY id',
-      [asset, metric, sourceType ?? null],
+      `SELECT id FROM observations WHERE asset_id = $1 AND metric_key = $2 AND ($3::text IS NULL OR source_type = $3)
+          AND ($4::timestamptz IS NULL OR observed_at < $4::timestamptz) ORDER BY id`,
+      [asset, metric, sourceType ?? null, untilEnd],
     )).map((r) => n(r.id));
     const s = await db.one<{ superseded: number; first_day: string | null; last_day: string | null; value_sum: number }>(
       `SELECT count(superseded_by)::bigint AS superseded,

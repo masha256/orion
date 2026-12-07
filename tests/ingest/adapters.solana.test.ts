@@ -10,8 +10,8 @@ import { sourceCtx } from '../helpers/sourceCtx.js';
 import { ADAPTER_SOURCE_TYPES } from '../../src/report/sourceTypes.js';
 import { ADAPTER_ORIGINS } from '../../src/provenance/origin.js';
 
-// Shapes read live on 2026-10-16 from Alchemy's Solana RPC (getTokenSupply, getTokenAccountsByOwner jsonParsed) and
-// DefiLlama's summary/fees totalDataChart. The burns are priced from the stored chain prices (Phase 3 R2 Task 6a).
+// Shapes read live on 2026-10-16 from Alchemy's Solana RPC (getTokenSupply, getTokenAccountsByOwner jsonParsed). The
+// burns are priced from the stored chain prices (Phase 3 R2 Task 6a); no DefiLlama read since R6 (RET-22).
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 const MINT = 'pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn';
 const KEYED = 'https://solana-mainnet.g.alchemy.com/v2/sol_SECRETKEY';
@@ -134,19 +134,10 @@ function chainHours(p: (hourMs: number) => number | null) {
 }
 const dayOf = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 
-/** DefiLlama dailyHoldersRevenue: `usd` every day from 400 days back (timestamps at 00:00 UTC, seconds). */
-function llama(usd: number) {
-  const totalDataChart: [number, number][] = [];
-  for (let t = Math.floor(T(NOW) / DAY) * DAY - 400 * DAY; t < T(NOW); t += DAY) totalDataChart.push([t / 1000, usd]);
-  return { totalDataChart };
-}
+/** Only the keyed Solana RPC answers: any other URL (DefiLlama, CoinGecko) throws in fakeHttp. */
+const routes = (supplyNow: number) => ({ [KEYED]: supplyReply(raw(supplyNow)) });
 
-const routes = (supplyNow: number, history = 1_000_000) => ({
-  [KEYED]: supplyReply(raw(supplyNow)),
-  'https://api.llama.fi/summary/fees/pump?dataType=dailyHoldersRevenue': llama(history),
-});
-
-const params = (unit: 'usd' | 'tokens') => ({ mint: 'token', unit, supply_metric: 'total_supply', days: 7, history: { slug: 'pump', data_type: 'dailyHoldersRevenue' } });
+const params = (unit: 'usd' | 'tokens') => ({ mint: 'token', unit, supply_metric: 'total_supply', days: 7 });
 
 function burnRun(unit: 'usd' | 'tokens', obs: Observation[], supplyNow: number, extra: { backfillDays?: number; price?: (hourMs: number) => number | null } = {}) {
   const http = fakeHttp(routes(supplyNow));
@@ -166,8 +157,8 @@ describe('solana.supply_burn_daily', () => {
     for (const a of solanaAdapters) expect(a.needsRpc).toBe(false);
   });
 
-  it('prices each on-chain day at the mean of its 24 chain prices, no CoinGecko request; the days before the first reading from DefiLlama', async () => {
-    // Daily readings at 06:00 from 10-12: 1B PUMP burned a day. 10-12 starts before the first reading, so it is DefiLlama's.
+  it('prices each on-chain day at the mean of its 24 chain prices, no CoinGecko or DefiLlama request', async () => {
+    // Daily readings at 06:00 from 10-12: 1B PUMP burned a day. 10-12 starts before the first reading: no row.
     const obs = stored([['2026-10-12T06:00:00.000Z', 900e9], ['2026-10-13T06:00:00.000Z', 899e9], ['2026-10-14T06:00:00.000Z', 898e9], ['2026-10-15T06:00:00.000Z', 897e9]]);
     // 10-14: hours 0-11 at 0.005 and 12-23 at 0.007, a mean of 0.006; every other hour 0.005.
     const price = (h: number) => (dayOf(h) === '2026-10-14' ? (new Date(h).getUTCHours() < 12 ? 0.005 : 0.007) : 0.005);
@@ -176,15 +167,15 @@ describe('solana.supply_burn_daily', () => {
     expect(v.kind).toBe('daily_series');
     if (v.kind !== 'daily_series') return;
     expect(v.points.map((p) => [p.day, Math.round(p.value)])).toEqual([
-      ['2026-10-09', 1_000_000], ['2026-10-10', 1_000_000], ['2026-10-11', 1_000_000], ['2026-10-12', 1_000_000], // DefiLlama
       ['2026-10-13', 5_000_000], ['2026-10-14', 6_000_000], ['2026-10-15', 5_000_000], // 1B PUMP x the day's price
     ]);
-    expect(v.detail).toContain('3 days from 5 getTokenSupply readings; 4 days from DefiLlama pump dailyHoldersRevenue');
+    expect(v.detail).toContain('3 days from 5 getTokenSupply readings; supply now');
+    expect(v.detail).not.toMatch(/llama/i);
     expect(v.detail).not.toContain('SECRETKEY');
     expect(v.token).toEqual({ tokenRef: PUMP_REF, symbol: 'PUMP', decimals: null, coingeckoId: null });
     // The chain prices of the window's whole days were read from `prices` for the PUMP ref; no market_chart (no CoinGecko at all).
     expect(prices.asked).toEqual([[PUMP_REF, T('2026-10-09T00:00:00Z'), T('2026-10-16T00:00:00Z')]]);
-    expect(http.calls.filter((c) => c.url.includes('coingecko'))).toEqual([]);
+    expect(http.calls.map((c) => c.url)).toEqual([KEYED]);
   });
 
   it('refuses a day with fewer than 24 chain prices: no USD row for it (the token row keeps it: unit tokens needs no price)', async () => {
@@ -192,35 +183,42 @@ describe('solana.supply_burn_daily', () => {
     const gap = T('2026-10-14T17:00:00Z');
     const v = await burnRun('usd', obs, 896e9, { price: (h) => (h === gap ? null : 0.005) }).result;
     if (v.kind !== 'daily_series') throw new Error(v.kind);
-    expect(v.points.map((p) => p.day)).toEqual(['2026-10-09', '2026-10-10', '2026-10-11', '2026-10-12', '2026-10-13', '2026-10-15']);
+    expect(v.points.map((p) => p.day)).toEqual(['2026-10-13', '2026-10-15']);
     expect(v.detail).toContain(`no price (fewer than 24 chain hours of ${PUMP_REF}) for 2026-10-14`);
     const t = await burnRun('tokens', obs, 896e9, { price: (h) => (h === gap ? null : 0.005) }).result;
     if (t.kind !== 'daily_series') throw new Error(t.kind);
     expect(t.points.find((p) => p.day === '2026-10-14')).toMatchObject({ value: expect.closeTo(1e9, 0), amount: expect.closeTo(1e9, 0) });
   });
 
-  it('converts the DefiLlama days to tokens at the day\'s mean chain price (unit: tokens)', async () => {
-    const { result } = burnRun('tokens', stored([['2026-10-15T06:00:00.000Z', 897e9]]), 896e9);
-    const v = await result;
-    if (v.kind !== 'daily_series') throw new Error(v.kind);
-    // One reading yesterday: no whole on-chain day yet, so all 7 days are history, 1M USD / 0.005.
-    expect(v.points).toHaveLength(7);
-    expect(v.points.every((p) => Math.round(p.value) === 200_000_000)).toBe(true);
+  it('a history param is refused at validation', () => {
+    const validate = getAdapter('solana.supply_burn_daily').validateParams!;
+    expect(validate(params('usd'))).toEqual([]);
+    expect(validate({ ...params('usd'), history: { slug: 'pump', data_type: 'dailyHoldersRevenue' } })).toEqual(['history was removed in R6 (RET-22): DefiLlama is not read']);
+    // PUMP's own config passes none (it would fail to load otherwise).
+    for (const m of ['flow_usd.buyback', 'flow_tokens.buyback']) {
+      const src = pump.metrics[m].source as { params?: Record<string, unknown> };
+      expect(src.params).toBeDefined();
+      expect(src.params!.history).toBeUndefined();
+    }
   });
 
-  it('reads the year of history on a backfill, and stops calling DefiLlama once the chain covers the window', async () => {
-    const back = burnRun('usd', stored([['2026-10-15T06:00:00.000Z', 897e9]]), 896e9, { backfillDays: 362 });
-    const v = await back.result;
-    if (v.kind !== 'daily_series') throw new Error(v.kind);
-    expect(v.points).toHaveLength(362);
-
-    const rows: [string, number][] = [];
-    for (let d = 10; d >= 1; d--) rows.push([new Date(T(NOW) - d * DAY).toISOString(), 900e9 - (10 - d) * 1e9]);
-    const routine = burnRun('usd', stored(rows), 891e9);
-    const r = await routine.result;
+  it('days before the first reading are absent', async () => {
+    // A backfill of 362 days with readings only from 10-12 06:00: the whole days 10-13..10-15, nothing earlier, and no
+    // request but the one getTokenSupply (fakeHttp throws on any other URL).
+    const obs = stored([['2026-10-12T06:00:00.000Z', 900e9], ['2026-10-13T06:00:00.000Z', 899e9], ['2026-10-14T06:00:00.000Z', 898e9], ['2026-10-15T06:00:00.000Z', 897e9]]);
+    for (const unit of ['usd', 'tokens'] as const) {
+      const back = burnRun(unit, obs, 896e9, { backfillDays: 362 });
+      const v = await back.result;
+      if (v.kind !== 'daily_series') throw new Error(v.kind);
+      expect(v.points.map((p) => p.day)).toEqual(['2026-10-13', '2026-10-14', '2026-10-15']);
+      expect(back.http.calls.map((c) => c.url)).toEqual([KEYED]);
+    }
+    // One reading yesterday: no whole day yet, so no row at all (never a zero, never a third-party figure).
+    const one = burnRun('tokens', stored([['2026-10-15T06:00:00.000Z', 897e9]]), 896e9);
+    const r = await one.result;
     if (r.kind !== 'daily_series') throw new Error(r.kind);
-    expect(r.points).toHaveLength(7);
-    expect(routine.http.calls.some((c) => c.url.includes('llama.fi'))).toBe(false);
+    expect(r.points).toEqual([]);
+    expect(one.http.calls.map((c) => c.url)).toEqual([KEYED]);
   });
 
   it('ignores stored readings of another mint, and fails when on-chain days exist but none has its 24 chain prices', async () => {

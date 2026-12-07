@@ -54,8 +54,8 @@ metrics:
   total_supply: { type: level, unit: tokens, staleness_days: 7, critical: true, source: { type: adapter, name: solana.token_supply, params: { mint: token } } }
   staked_supply: { type: level, unit: tokens, staleness_days: 7 }
   emission_rate_annual: { type: schedule, unit: tokens_per_year, staleness_days: 400 }
-  flow_usd.buyback: { type: flow, unit: usd, staleness_days: 4, source: { type: adapter, name: solana.supply_burn_daily, params: { mint: token, unit: usd, supply_metric: total_supply, days: 7, history: { slug: pump, data_type: dailyHoldersRevenue } } } }
-  flow_tokens.buyback: { type: flow, unit: tokens, staleness_days: 4, monitor_only: true, source: { type: adapter, name: solana.supply_burn_daily, params: { mint: token, unit: tokens, supply_metric: total_supply, days: 7, history: { slug: pump, data_type: dailyHoldersRevenue } } } }
+  flow_usd.buyback: { type: flow, unit: usd, staleness_days: 4, source: { type: adapter, name: solana.supply_burn_daily, params: { mint: token, unit: usd, supply_metric: total_supply, days: 7 } } }
+  flow_tokens.buyback: { type: flow, unit: tokens, staleness_days: 4, monitor_only: true, source: { type: adapter, name: solana.supply_burn_daily, params: { mint: token, unit: tokens, supply_metric: total_supply, days: 7 } } }
 `;
 
 const load = (yaml: string): LoadedAsset => {
