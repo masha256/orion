@@ -83,7 +83,7 @@ Baseline suite: 161 files passed / 1 skipped, 2285 tests passed.
 
 ---
 
-### Task 1: Solana ingest reader, day boundaries, fixtures
+### Task 1: Solana ingest reader, day boundaries, fixtures — RET-264
 
 **Files:**
 - Create: `src/ingest/solana/reader.ts`, `src/ingest/solana/boundary.ts`, `tests/ingest/solana.reader.test.ts`,
@@ -116,7 +116,7 @@ Baseline suite: 161 files passed / 1 skipped, 2285 tests passed.
 - [ ] **Step 2: Implement.** Run: pass; typecheck.
 - [ ] **Step 3: Commit** `feat(solana): ingest reader with day boundaries and rate limit (<T1 ID>)`.
 
-### Task 2: SOL/USD ref and the price read budget
+### Task 2: SOL/USD ref and the price read budget — RET-265
 
 **Files:**
 - Modify: `prices.yaml`, `src/prices/offchainMethods.ts` (`MAX_PRIMARY_TX` 8 → 32; `vaultReserves` error text says
@@ -143,7 +143,7 @@ Baseline suite: 161 files passed / 1 skipped, 2285 tests passed.
 - [ ] **Step 2: Implement.** Run: pass. `git diff --stat tests/report/golden tests/agent/golden` empty.
 - [ ] **Step 3: Commit** `feat(prices): SOL/USD ref (Raydium v4, Meteora check); Solana read budget 32 (<T2 ID>)`.
 
-### Task 3: pump decoders and `pump.curve_fees_daily`
+### Task 3: pump decoders and `pump.curve_fees_daily` — RET-266
 
 **Files:**
 - Create: `src/ingest/solana/pumpDecode.ts`, `src/ingest/adapters/pump.ts`, `tests/ingest/adapters.pump.test.ts`
@@ -177,7 +177,7 @@ Baseline suite: 161 files passed / 1 skipped, 2285 tests passed.
 - [ ] **Step 2: Implement.** Run: pass; typecheck.
 - [ ] **Step 3: Commit** `feat(pump): curve_fees_daily from BuybackVault counters (<T3 ID>)`.
 
-### Task 4: `pump.pumpswap_fees_daily` (two metrics)
+### Task 4: `pump.pumpswap_fees_daily` (two metrics) — RET-267
 
 **Files:**
 - Modify: `src/ingest/adapters/pump.ts`, `src/report/sourceTypes.ts` (`'pump.pumpswap_fees_daily': 'log_scan'`),
@@ -203,7 +203,7 @@ Baseline suite: 161 files passed / 1 skipped, 2285 tests passed.
 - [ ] **Step 2: Implement.** Run: pass.
 - [ ] **Step 3: Commit** `feat(pump): pumpswap_fees_daily from ClaimProtocolFees events (<T4 ID>)`.
 
-### Task 5: `pump.mayhem_fees_daily` and `pump.terminal_fees_daily`
+### Task 5: `pump.mayhem_fees_daily` and `pump.terminal_fees_daily` — RET-268
 
 **Files:**
 - Modify: `src/ingest/adapters/pump.ts`, `src/report/sourceTypes.ts` (`mayhem`: `log_scan`, `terminal`:
@@ -227,7 +227,7 @@ Baseline suite: 161 files passed / 1 skipped, 2285 tests passed.
 - [ ] **Step 2: Implement.** Run: pass.
 - [ ] **Step 3: Commit** `feat(pump): mayhem and terminal fee lines (<T5 ID>)`.
 
-### Task 6: `pump.app_fees_daily`
+### Task 6: `pump.app_fees_daily` — RET-269
 
 **Files:**
 - Modify: `src/ingest/adapters/pump.ts`, `src/report/sourceTypes.ts` (`log_scan`), `tests/ingest/adapters.pump.test.ts`
@@ -244,7 +244,7 @@ Baseline suite: 161 files passed / 1 skipped, 2285 tests passed.
 - [ ] **Step 2: Implement.** Run: pass.
 - [ ] **Step 3: Commit** `feat(pump): app_fees_daily from fee-wallet USDC sweeps (<T6 ID>)`.
 
-### Task 7: Burn adapter without history; `data purge --until`
+### Task 7: Burn adapter without history; `data purge --until` — RET-270
 
 **Files:**
 - Modify: `src/ingest/adapters/solana.ts` (remove the `history` block and its detail text; `validateParams` for
@@ -263,7 +263,7 @@ Baseline suite: 161 files passed / 1 skipped, 2285 tests passed.
 - [ ] **Step 2: Implement.** Run both files: pass.
 - [ ] **Step 3: Commit** `feat(r6): burn adapter drops DefiLlama history; purge --until (<T7 ID>)`.
 
-### Task 8: PUMP config, income statement and the re-pins
+### Task 8: PUMP config, income statement and the re-pins — RET-271
 
 **Files:**
 - Modify: `assets/pump.yaml`, `src/report/parity.ts` (pump pairs), `tests/assets/pump.ingest.test.ts`,
@@ -297,7 +297,7 @@ Baseline suite: 161 files passed / 1 skipped, 2285 tests passed.
   `orion asset validate pump` → ok.
 - [ ] **Step 4: Commit** `feat(pump): revenue first-party from Solana fee drains; DefiLlama retired (<T8 ID>)`.
 
-### Task 9: Backfill runner, acceptance tool, release docs
+### Task 9: Backfill runner, acceptance tool, release docs — RET-272
 
 **Files:**
 - Create: `tools/phase3-proof/r6-backfill.sh`, `tools/phase3-proof/r6_check.py`, `tools/phase3-proof/r6_acceptance.py`,
@@ -324,7 +324,7 @@ Baseline suite: 161 files passed / 1 skipped, 2285 tests passed.
 - [ ] **Step 3: Full suite + typecheck green.**
 - [ ] **Step 4: Commit** `tools/docs(r6): backfill runner, acceptance, release notes (<T9 ID>)`.
 
-### Task 10: Proof on a prod copy and the sign-off table (controller)
+### Task 10: Proof on a prod copy and the sign-off table (controller) — RET-273
 
 Controller steps only (prod, network, DEV-REF pulls): implementers skip.
 
