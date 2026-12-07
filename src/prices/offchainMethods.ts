@@ -335,7 +335,7 @@ async function solanaHour(deps: PriceDeps, sol: SolanaPriceTransport, e: PriceEn
   if (check.kind === 'meteora_dlmm') {
     if (checkUsdc === null) read = { usd: null, reason: 'quote_missing', detail: { method: check.kind } };
     else {
-      // A check that cannot be read (an RPC error, an LbPair that is not PUMP/USDC) leaves the check unread: the primary
+      // A check that cannot be read (an RPC error, an LbPair that is not token/USDC) leaves the check unread: the primary
       // still prices and the chain goes on (a check is never the reason an hour has no price).
       try {
         const reserves = await dlmmReserves(deps, sol, check.pair, mint);
@@ -579,7 +579,7 @@ export async function livePriceOffchain(deps: PriceDeps, entry: PriceEntry): Pro
     const accounts = await deps.solana.getMultipleAccounts(keys);
     const base = tokenAccountAmount(accounts[0], m.base_vault, mint);
     const quote = tokenAccountAmount(accounts[1], m.quote_vault, USDC_MINT);
-    if (!(base.raw > 0n && quote.raw > 0n)) throw new Error(`PumpSwap vaults ${m.base_vault}/${m.quote_vault}: a reserve is zero`);
+    if (!(base.raw > 0n && quote.raw > 0n)) throw new Error(`pool vaults ${m.base_vault}/${m.quote_vault}: a reserve is zero`);
     const inUsdc = ui(quote.raw, quote.decimals) / ui(base.raw, base.decimals);
     primary = { usd: inUsdc * usdc, source: methodSource(m), detail: { level: 'vault_reserves', base_raw: base.raw.toString(), quote_raw: quote.raw.toString(), in_usdc: inUsdc, usdc_usd: usdc, ...at } };
     if (check.kind === 'meteora_dlmm') {
