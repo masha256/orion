@@ -1340,10 +1340,16 @@ before prod.
 **Timing of the history step.** As R4/R5: outside the env's backfill gate (prod 02:45-20:45 UTC allowed, stage
 04:45-22:45 UTC) and the RPC quiet windows 16:30-17:15 and 05:00-06:30 PT (00:30-01:15 and 13:00-14:30 UTC in winter).
 The revenue backfill is ~380k calls over all six lines (spec section 7; the script's per-day estimates add up to ~440k),
-about 13-15 h at 8/s. One job per line, and before queueing each
-one `r6-backfill.sh` checks that its estimate ends before the next closed window (`fit`). The app fee's ~46 days (~7 h)
-fit prod only from 02:45 UTC to 13:00 UTC. A STOP there is a timing stop: rerun the script after the named time. Lines
-already complete queue nothing, and a line's stored days are skipped.
+about 13-15 h at 8/s, so it spans more than one allowed window. Each line goes in growing windows (ruling R24):
+`--backfill-days` 7, 14, 21, ... up to the line's span, one job per step, each waited for. Each step reads ~7 new days
+plus yesterday and **holds the daemon's single worker for <~1.5 h** (app fee ~1.25 h at 8/s), so `levels` runs between
+steps. Before queueing each step `r6-backfill.sh` checks that its estimate ends before the next closed window (`fit`); a
+STOP there is a timing stop: rerun the script after the named time. **Resumability is per step (~7 days), not per day:**
+a job stores its days only when it ends, so a killed step loses its own days, and a failed day (e.g. a missing Mayhem
+sweep) fails its whole step: the runner STOPs naming the job, line and step and queues nothing after it. A rerun queues
+the line again from 7 days; the completed steps cost only signature paging (stored days are skipped), lines already
+complete queue nothing. The script also STOPs before queueing while a pump backfill job is already queued or running
+(`jobs`).
 
 **Per-env block** (`<env>` = `stage`, then `prod`; paste every output into the thread):
 
@@ -1357,8 +1363,9 @@ already complete queue nothing, and a line's stored days are skipped.
      --from 2026-11-30 --to 2026-12-01 --refs solana:mainnet/pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn`. Over sql-ro
      the script checks that 2026-11-30T06:00Z now has a chain price instead of the old `read_budget_spent`, and that
      every SOL day 2026-10-17 -> yesterday has its 24 hours.
-   - One `job run-now backfill pump --metrics <m> --backfill-days <days since 2026-10-17>` per revenue line that
-     misses a day, cheapest first (an explicit backfill reads every missing day: ruling R22).
+   - Per revenue line that misses a day, cheapest first: `job run-now backfill pump --metrics <m> --backfill-days <n>`
+     for n = 7, 14, 21, ... up to the line's span (ruling R24; an explicit backfill reads every missing day of its
+     window, ruling R22, and skips stored ones), each job waited for. A failed step STOPs the script naming it.
    - The burn pair from 2026-11-29 (the 11-30 USD row).
    - The sql-ro check: one active one-day row per day from each line's `started` (curve, Mayhem, Terminal 10-17;
      app 10-20; PumpSwap 11-26; burn pair 10-17) to yesterday.
@@ -1367,7 +1374,8 @@ already complete queue nothing, and a line's stored days are skipped.
      (ruling R13; `--expect-purge` re-pins). The flow is dry runs, `Type yes:`, then `--yes` == dry run, and the export
      files + sha256 go to `~/r6-<env>/exports.txt` (keep them). The burn pair's first row is then 2026-10-18T00:00Z.
 
-   `echo yes | ...` works once the dry-run lines were read. A STOP leaves nothing purged; fix and rerun (it resumes).
+   `echo yes | ...` works once the dry-run lines were read. A STOP leaves nothing purged; fix and rerun (it resumes
+   per step: the line restarts at its 7-day step, completed steps page their signatures only).
 4. **Gate**: `report yield <a> --day D` for the 13 into `after/`, then `$T/tools/phase3-proof/flatdiff.py
    before/<a>.json after/<a>.json --allow $T/tools/phase3-proof/r6-allowlist.json --asset <a>`: the 12 others exit 0 with
    no entry; PUMP within the signed entries. A path outside them stops the block (Mike decides; no widening on the spot).

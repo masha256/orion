@@ -9,15 +9,20 @@ yet"); 2 is a bad call. Configuration written here, not counts: PUMP's six reven
 (2026-11-29: the 11-30 USD row the PUMP price hole 2026-11-30T06:00Z left out, spec M12), the purge targets
 (`flow_usd.llama_revenue` whole; the burn pair's `contract_state` rows observed on or before 2026-10-17, ruling R13:
 363 live rows each on prod, daily rows sit at the end of their day, so the first row left is 2026-10-18T00:00Z), the
-SOL and PUMP price refs, and an estimate of each line's RPC calls per backfilled day (the `fit` check). The timing
+SOL and PUMP price refs, and an estimate of each line's RPC calls per backfilled day (the `fit` check). Each line is
+backfilled in growing windows (ruling R24): `--backfill-days` 7, 14, 21, ... up to the line's span (the days from its
+`started` to yesterday; the last step exact), one job per step, each waited for; the adapters skip stored days (plan
+decision 3), so a step reads ~7 new days + yesterday and stores them when it ends. The timing
 rules (backfill gate, RPC quiet windows, LEAD_MIN) are r4_check.py's, imported. Stdlib only.
 
     r6_check.py sql <name>                          print a named sql-ro query (days, purge_rows, purge_anomalies,
                                                     burn_left, sol_hours, pump_hole)
     r6_check.py window <env> <now-iso>              r4_check.py's: no start inside the backfill gate or an RPC quiet
                                                     window, nor LEAD_MIN minutes before one opens
-    r6_check.py fit <env> <now-iso> <days> <m>      metric m's job (its missing days x calls per day at R6_RATE calls/s,
-                                                    default 8) ends before the next closed window opens
+    r6_check.py steps <now-iso> <m>                 print metric m's --backfill-days steps: 7 14 ... <its span>
+    r6_check.py fit <env> <now-iso> <days> <m> <n>  metric m's step n (its missing days not in the previous step's
+                                                    window, plus yesterday, x calls per day at R6_RATE calls/s, default
+                                                    8) ends before the next closed window opens
     r6_check.py sol-missing <sol_hours> <now-iso>   SOL days 2026-10-16 -> yesterday with fewer than 24 chain hours
                                                     (exit 3: none)
     r6_check.py pump-hole <pump_hole>               PUMP's 2026-11-30T06:00Z hour still unpriced (exit 3: priced)
@@ -30,7 +35,8 @@ rules (backfill gate, RPC quiet windows, LEAD_MIN) are r4_check.py's, imported. 
     r6_check.py backfill-days <now-iso> [<since>]   print --backfill-days: the days <since> (default 2026-10-17) ->
                                                     yesterday
     r6_check.py queued <out> <rc> <pump|prices>     print `<job id> <slot>` of the queued backfill job
-    r6_check.py job <jobs> <id>                     exit 0 done (prints what it wrote), 3 not yet, 1 STOP
+    r6_check.py idle <jobs>                         no pump backfill job is queued or running (a `jobs` result)
+    r6_check.py job <jobs> <id> [<label>]           exit 0 done (prints what it wrote), 3 not yet, 1 STOP
     r6_check.py verify <days> <now-iso>             exactly one active one-day row per metric per day, its started ->
                                                     yesterday (burn pair: 2026-10-17 ->), none outside; basis counts
     r6_check.py parts <rows> <keep-burn 0|1>        print the purge parts still to do (`llama`, `burn`; exit 3: none)
@@ -125,6 +131,24 @@ def backfill_days(now, since=SINCE):
     return (now.date() - datetime.date.fromisoformat(since)).days
 
 
+STEP_DAYS = 7  # ruling R24: one job per ~7 new days (<~1.5 h even for the app fee), so each stores its days and ends
+
+
+def steps(now, m):
+    """Metric m's --backfill-days steps (ruling R24): 7, 14, 21, ... up to its span (started .. yesterday), the last exact."""
+    span = backfill_days(now, REVENUE[revenue_metric(m)])
+    if not 1 <= span <= 400:
+        raise Stop(f"{m}: span {span} day(s) outside 1..400 (BACKFILL_MAX_DAYS)")
+    return list(range(STEP_DAYS, span, STEP_DAYS)) + [span]
+
+
+def step_window(now, m, n):
+    """The closed days an explicit `--backfill-days n` covers for m: the last n days to yesterday, none before started."""
+    y = yesterday(now)
+    first = (datetime.date.fromisoformat(y) - datetime.timedelta(days=n - 1)).isoformat()
+    return day_range(max(first, REVENUE[m]), y)
+
+
 # ---- prices --------------------------------------------------------------------------------------------------------
 
 def sol_days(path):
@@ -208,15 +232,17 @@ def revenue_metric(m):
 def c_plan(days, now_text, m):
     now = instant(now_text)
     miss = missing(days, now, revenue_metric(m))
-    bd = backfill_days(now)
-    if not 1 <= bd <= 400:
-        raise Stop(f"--backfill-days {bd} outside 1..400 (BACKFILL_MAX_DAYS)")
+    st = steps(now, m)
     if not miss:
         print(f"plan ok ({m}: nothing missing {REVENUE[m]}..{yesterday(now)}, no job)")
         return 3
-    print(f"plan ok ({m}: missing {span(miss)}; --backfill-days {bd} = {SINCE}..{yesterday(now)}, one job: an explicit "
-          "backfill reads every missing day, ruling R22)")
+    print(f"plan ok ({m}: missing {span(miss)}; --backfill-days {' '.join(map(str, st))} ({REVENUE[m]}..{yesterday(now)}, "
+          "one job per ~7-day step, ruling R24; stored days are skipped)")
     return 0
+
+
+def c_steps(now_text, m):
+    print(" ".join(map(str, steps(instant(now_text), m))))
 
 
 def c_burn_plan(days, now_text):
@@ -230,11 +256,18 @@ def c_burn_plan(days, now_text):
     return 0
 
 
-def c_fit(env, now_text, days, m):
-    """The job's estimated run (missing days x calls per day / rate) must end before the next closed window opens: a
-    multi-hour job started late would hold the daemon's one worker into the nightly (no job is pre-empted)."""
+def c_fit(env, now_text, days, m, n):
+    """Step n's estimated run must end before the next closed window opens: a job started late would hold the daemon's
+    one worker into the nightly (no job is pre-empted). The step reads the days of its window that are not in the
+    previous step's window and are not stored (the previous steps stored theirs), plus yesterday (always re-read)."""
     now = instant(now_text)
-    miss = missing(days, now, revenue_metric(m))
+    st = steps(now, m)
+    if not n.isdigit() or int(n) not in st:
+        raise Stop(f"--backfill-days {n} is not a step of {m} ({', '.join(map(str, st))})")
+    n = int(n)
+    prev = max([k for k in st if k < n], default=0)
+    new = set(step_window(now, m, n)) - (set(step_window(now, m, prev)) if prev else set())
+    miss = sorted((new & set(missing(days, now, m))) | {yesterday(now)})
     try:
         rate = float(os.environ.get("R6_RATE", DEFAULT_RATE))
     except ValueError:
@@ -247,9 +280,11 @@ def c_fit(env, now_text, days, m):
     fmt = lambda t: f"{t:%Y-%m-%d %H:%M} UTC"
     for name, s, e in sorted(r4_check.closed_windows(env, now), key=lambda w: w[1]):
         if now < s < end:
-            raise Stop(f"{m}: {len(miss)} day(s) x ~{CALLS_PER_DAY[m]} calls at {rate:g}/s = {hours}, past the {name} from "
-                       f"{fmt(s)}: start right after {fmt(e)} (rerun: stored days are skipped), or fewer days at a time")
-    print(f"fit ok ({m}: {len(miss)} day(s) x ~{CALLS_PER_DAY[m]} calls at {rate:g}/s = {hours}, ends ~{fmt(end)})")
+            raise Stop(f"{m} --backfill-days {n}: {len(miss)} day(s) x ~{CALLS_PER_DAY[m]} calls at {rate:g}/s = {hours}, past "
+                       f"the {name} from {fmt(s)}: rerun this script after {fmt(e)} (the steps done are stored: the rerun "
+                       "queues them again from 7 days and they page signatures only)")
+    print(f"fit ok ({m} --backfill-days {n}: {len(miss)} day(s) x ~{CALLS_PER_DAY[m]} calls at {rate:g}/s = {hours}, "
+          f"ends ~{fmt(end)})")
 
 
 def c_backfill_days(now_text, since=SINCE):
@@ -271,7 +306,20 @@ def c_queued(out, rc, what):
     print(f"{r['id']} {r['slot']}")
 
 
-def c_job(jobs, job_id):
+def c_idle(jobs):
+    """The duplicate guard: no pump backfill job queued or running (a rerun after an ssh drop mid-wait would otherwise
+    queue a second job behind the first)."""
+    js = load(jobs)
+    if not isinstance(js, list):
+        raise Stop(f"{jobs}: not a job list")
+    for j in js:
+        if j.get("kind") == "backfill" and j.get("assetId") == ASSET and j.get("status") in ("queued", "running"):
+            raise Stop(f"{ASSET} backfill job {j.get('id')} is already {j['status']} (slot {j.get('slot')}): wait for it to "
+                       "end (`jobs`, `logs`), then rerun this script (stored days are skipped)")
+    print(f"no {ASSET} backfill job queued or running")
+
+
+def c_job(jobs, job_id, label=None):
     js = load(jobs)
     if not isinstance(js, list):
         raise Stop(f"{jobs}: not a job list")
@@ -282,7 +330,9 @@ def c_job(jobs, job_id):
     if st in ("queued", "running"):
         return 3
     if st != "done":
-        raise Stop(f"backfill job {job_id} {st}: {j.get('lastError')} (rerun this script: stored days are skipped)")
+        what = f"backfill job {job_id} ({label})" if label else f"backfill job {job_id}"
+        raise Stop(f"{what} {st}: {j.get('lastError')} (this step stored none of its days; the completed steps are stored: "
+                   "fix the cause, then rerun this script, which queues the line again from 7 days)")
     res = j.get("result") if isinstance(j.get("result"), dict) else {}
     if "written" in res or "fetchLines" in res:
         written = res.get("written") or {}
@@ -498,10 +548,10 @@ def c_sql(name):
 
 
 CMDS = {
-    "sql": (c_sql, 1, 1), "window": (r4_check.c_window, 2, 2), "fit": (c_fit, 4, 4), "sol-missing": (c_sol_missing, 2, 2),
+    "sql": (c_sql, 1, 1), "window": (r4_check.c_window, 2, 2), "fit": (c_fit, 5, 5), "sol-missing": (c_sol_missing, 2, 2),
     "pump-hole": (c_pump_hole, 1, 1), "prices": (c_prices, 3, 3), "today": (c_today, 1, 1), "plan": (c_plan, 3, 3),
     "burn-plan": (c_burn_plan, 2, 2), "backfill-days": (c_backfill_days, 1, 2), "queued": (c_queued, 3, 3),
-    "job": (c_job, 2, 2), "verify": (c_verify, 2, 2), "parts": (c_parts, 2, 2), "purge-ready": (c_purge_ready, 4, 5),
+    "job": (c_job, 2, 3), "idle": (c_idle, 1, 1), "steps": (c_steps, 2, 2), "verify": (c_verify, 2, 2), "parts": (c_parts, 2, 2), "purge-ready": (c_purge_ready, 4, 5),
     "purge-count": (c_purge_count, 2, 3), "purge-dry": (c_purge_dry, 5, 5), "same-purge": (c_same_purge, 4, 4),
     "zero-purge": (c_zero_purge, 2, 3), "burn-left": (c_burn_left, 1, 1),
 }

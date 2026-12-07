@@ -276,7 +276,10 @@ Status at the R6 build (`ret-22-pump-revenue`, Task 9 RET-272; history step `too
   and Perps: the `other` revenue line (`not_measured`). Creator and LP fees stay `not_measured` costs.
 - **Curve backfill days rest on the sole-sweeper scan** (`basis: sweeper_scan`, ruling R6). A second sweeper before
   11-04 would undercount those days. The live check covers only each run's own span.
-- **Explicit backfills lift the scan-day cap** (ruling R22): one job per line, resumable (stored days skipped). To redo
-  a stored day, purge it first.
+- **Explicit backfills lift the scan-day cap** (ruling R22), and the R6 runner queues each line in growing ~7-day steps
+  (ruling R24: `--backfill-days` 7, 14, ... up to the line's span, each job <~1.5 h of the single worker). A job stores
+  its days only when it ends, so resumability is per step (~7 days), not per day: a failed day fails its step and the
+  runner STOPs naming it; a rerun restarts the line at 7 days and pages the done steps' signatures only (stored days
+  skipped). To redo a stored day, purge it first.
 - **Purge export files, per env: CARRIED to R8** (as R4/R5): R6 adds two per env (llama, burn pair). Each export now
   records its `--until` bound.

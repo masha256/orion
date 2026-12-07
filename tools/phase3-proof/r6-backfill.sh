@@ -7,11 +7,18 @@
 #      yesterday has fewer than 24 chain hours, then `--from 2026-11-30 --to 2026-12-01 --refs <PUMP>` while PUMP's
 #      2026-11-30T06:00Z hour is unpriced (the read-budget hole, spec M12); each waited for; then sql-ro checks that every
 #      SOL day 2026-10-17 -> yesterday has 24 hours and the PUMP hour is priced;
-#   2. one `job run-now backfill pump --metrics <m> --backfill-days <days 2026-10-17 -> yesterday>` per revenue metric
-#      that misses a day, cheapest first (mayhem, terminal, pumpswap sol, pumpswap usdc, curve, app), each waited for; an
-#      explicit backfill reads every missing day of its window in one job (ruling R22) and skips stored days (plan
-#      decision 3), so a rerun resumes; before each job `fit` checks that its estimated run ends before the next closed
-#      window (a long job would hold the daemon's one worker into the nightly);
+#   2. per revenue metric that misses a day, cheapest first (mayhem, terminal, pumpswap sol, pumpswap usdc, curve, app),
+#      growing windows (ruling R24): `job run-now backfill pump --metrics <m> --backfill-days <n>` for n = 7, 14, 21, ...
+#      up to the line's span (its `started` -> yesterday; the last step exact), each job waited for before the next.
+#      An explicit backfill reads every missing day of its window (ruling R22) and skips stored days (plan decision 3),
+#      so each step reads ~7 new days + yesterday and stores them when the job ends; a job stores nothing until it ends.
+#      Resumability is per step (~7 days): a killed or failed step loses only its own days; a rerun queues the line
+#      again from 7 days, and the completed steps cost only their signature paging. A failed day (e.g. a missing Mayhem
+#      sweep) fails its whole step and the runner STOPs naming the job and step; the days after it in later steps are
+#      not read until the cause is fixed. Each step holds the daemon's single worker for <~1.5 h (app fee: 8 days x
+#      ~4.5k calls at 8/s), so the hourly levels job runs between steps. Before each step `window` and `fit` check that
+#      its estimated run ends before the next closed window opens, and before each job `idle` refuses when a pump
+#      backfill job is already queued or running (`jobs`: e.g. a job still running after an ssh drop);
 #   3. `job run-now backfill pump --metrics flow_usd.buyback,flow_tokens.buyback --backfill-days <days 2026-11-29 ->
 #      yesterday>` when the burn pair misses a day there (the 11-30 USD row);
 #   4. verify over sql-ro: exactly one active one-day row per day per metric from its `started` (burn pair: 2026-10-17)
@@ -22,16 +29,17 @@
 #      each, default 363), one typed `yes`, each part's --yes == its dry run (export file and sha256 printed and kept in
 #      exports.txt), none left; the burn pair's first row is then 2026-10-18T00:00Z.
 #   tools/phase3-proof/r6-backfill.sh <stage|prod> [--expect-purge <n>] [--keep-burn-history] [--fake <dir>]
-# Rerunnable at every step: complete prices queue no prices job, a line with every day stored queues no job, a part
-# already purged is skipped (nothing to purge at all: only the checks run).
+# Rerunnable at every step: complete prices queue no prices job, a line with every day stored queues no job, a line
+# with a missing day is queued again from its 7-day step (stored days skipped), a part already purged is skipped
+# (nothing to purge at all: only the checks run).
 # Every check prints `ok` or `STOP: <reason>`; the first STOP exits 1, and nothing is purged after a STOP. Checks:
 # tools/phase3-proof/r6_check.py. Work dir ~/r6-<env>/ (sql-ro results, queue and jobs reads, purge JSON, exports.txt).
 #
 # Remote calls, the `sql-ro` quoting and `--fake <dir>` are r3-lib.sh's (sourced): no ssh in fake mode; each call
 # `R <verb> <args...>` reads <dir>/<slug>[.<n>].json by its slug rule (a sql-ro call's slug is `sql-ro_<query name>`,
 # r6_check.py QUERIES), calls are logged to ~/r6-<env>/.fake/r6-backfill/calls.log, no sleep. R6_NOW (an ISO
-# instant) fixes "now"; R6_POLLS caps the polls of each job (default 720, one a minute: 12 h); R6_RATE (calls/s,
-# default 8) is the `fit` estimate's pace.
+# instant) fixes "now"; R6_POLLS caps the polls of each job (default 240, one a minute: 4 h, a step plus a wait behind
+# levels); R6_RATE (calls/s, default 8) is the `fit` estimate's pace.
 set -u
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -61,9 +69,9 @@ case "$ENV" in stage|prod) ;; *) stop "$USAGE" ;; esac
 W=~/r6-$ENV
 mkdir -p "$W" || stop "cannot make $W"
 if [ -n "$FAKE" ]; then FS=$W/.fake/$SCRIPT; rm -rf "$FS"; mkdir -p "$FS" || stop "cannot make $FS"; fi
-# A revenue job runs from minutes (Terminal) to hours (curve, app fee: ~50 days x 2.4k-4.2k getTransaction at <= 8/s);
-# it may also wait behind the hourly levels job. Poll `jobs` every 60 s.
-NAP=60; POLLS=${R6_POLLS:-720}; [ -n "$FAKE" ] && NAP=0
+# A revenue step runs from minutes (Terminal) to ~1.3 h (app fee: ~8 days x ~4.5k getTransaction at <= 8/s); it may
+# also wait behind the hourly levels job. Poll `jobs` every 60 s.
+NAP=60; POLLS=${R6_POLLS:-240}; [ -n "$FAKE" ] && NAP=0
 
 now_iso() { if [ -n "${R6_NOW:-}" ]; then echo "$R6_NOW"; else date -u +%Y-%m-%dT%H:%M:%SZ; fi; }
 
@@ -74,10 +82,13 @@ R() {
   ssh -n -i ~/.ssh/orion-"$ENV"_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes orion-"$ENV"@192.168.0.12 "$@"
 }
 
-# run_job <prices|pump> <label> <args...>: queue one job (`R <args...>`), wait for it; a STOP exits.
+# run_job <prices|pump> <label> <args...>: refuse while a pump backfill job is queued or running (`jobs`), queue one
+# job (`R <args...>`), wait for it; a STOP exits.
 run_job() {
   local what=$1 label=$2 q id slot rc i
   shift 2
+  R jobs > "$W/active.json" || stop "jobs exit $?"
+  $CHECK idle "$W/active.json" || exit 1
   R "$@" > "$W/queued.json"; rc=$?
   q=$($CHECK queued "$W/queued.json" $rc "$what") || { echo "$q"; exit 1; }
   id=${q%% *}; slot=${q#* }
@@ -85,11 +96,11 @@ run_job() {
   rc=3
   for i in $(seq 1 "$POLLS"); do
     R jobs --since "$slot" > "$W/jobs.json" || stop "jobs exit $?"
-    $CHECK job "$W/jobs.json" "$id"; rc=$?
+    $CHECK job "$W/jobs.json" "$id" "$label"; rc=$?
     [ $rc -eq 3 ] || break
     [ "$i" -lt "$POLLS" ] && sleep $NAP
   done
-  [ $rc -eq 3 ] && stop "job $id ($label) not finished after $POLLS polls (still queued or running: see \`jobs\` and \`logs\`; rerun this script once it ends: stored days are skipped; nothing was purged)"
+  [ $rc -eq 3 ] && stop "job $id ($label) not finished after $POLLS polls (still queued or running: see \`jobs\` and \`logs\`; rerun this script once it ends: the stored steps are skipped; nothing was purged)"
   [ $rc -eq 0 ] || exit 1
 }
 
@@ -116,16 +127,18 @@ Q sol_hours > "$W/sol-hours.json" || stop "sql-ro sol_hours exit $?"
 Q pump_hole > "$W/pump-hole.json" || stop "sql-ro pump_hole exit $?"
 $CHECK prices "$W/sol-hours.json" "$W/pump-hole.json" "$(now_iso)" || exit 1
 
-say "2 revenue backfill (sql-ro days, then one job per line that misses a day)"
+say "2 revenue backfill (sql-ro days, then per line that misses a day one job per ~7-day step, ruling R24)"
 Q days > "$W/days-0.json" || stop "sql-ro days exit $?"
 for m in $REVENUE; do
   $CHECK plan "$W/days-0.json" "$(now_iso)" "$m"; rc=$?
   [ $rc -eq 0 ] || [ $rc -eq 3 ] || exit 1
   [ $rc -eq 3 ] && continue
-  $CHECK window "$ENV" "$(now_iso)" || exit 1
-  $CHECK fit "$ENV" "$(now_iso)" "$W/days-0.json" "$m" || exit 1
-  BD=$($CHECK backfill-days "$(now_iso)") || { echo "$BD"; exit 1; }
-  run_job pump "$m" job run-now backfill pump --metrics "$m" --backfill-days "$BD"
+  STEPS=$($CHECK steps "$(now_iso)" "$m") || { echo "$STEPS"; exit 1; }
+  for n in $STEPS; do
+    $CHECK window "$ENV" "$(now_iso)" || exit 1
+    $CHECK fit "$ENV" "$(now_iso)" "$W/days-0.json" "$m" "$n" || exit 1
+    run_job pump "$m --backfill-days $n of ${STEPS%% *}..${STEPS##* }" job run-now backfill pump --metrics "$m" --backfill-days "$n"
+  done
 done
 
 say "3 burn refill (2026-11-29 -> yesterday)"

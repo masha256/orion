@@ -24,7 +24,7 @@ fetches, the runs, the purge and backfill rehearsals) are the controller's; this
 | `r5_acceptance.py <report json> <dl-devref json> <rows json> [--window FROM..TO] [--json]` | DEV-ONLY, offline (saved files only): per day 2026-09-29 -> D and per window (the report window, 7-day blocks back from D, each `--window`), `trading` (af_fee_inflow / 0.99) + `burned_fees` (hype_burned) + reserve accrual (the report's reserve_yield windowSum / daysMeasured per day) vs DefiLlama holders revenue, and fee buys vs inflow (the direct share). Reports the DefiLlama gap, never fails on it; exit 1 only when af_fee_inflow misses a day of 2026-09-29..D. `--print-sql` prints the sql-ro export the rows file is. |
 | `r5-allowlist.json` | The R5 gate, SKELETON: HYPE only, every entry a `todo` placeholder (inert); Task 7 (controller) fills exact paths and values from the prod-copy proof. The 12 other assets have no entry. |
 | `test_r5.py`, `fixtures/r5/` | All of the above: the acceptance tables and its one failure (a missing inflow day), the backfill script in `--fake` mode (happy path in order backfill -> verify -> purge, every STOP, nothing purged after one), and the skeleton allowlist. `python3 -m unittest tools/phase3-proof/test_r5.py`; `fixtures/r5/generate.py` rewrites the acceptance fixtures. |
-| `r6-backfill.sh <stage\|prod> [--expect-purge <n>] [--keep-burn-history] [--fake <dir>]`, `r6_check.py` | Phase 3 R6's history step on an env already on the R6 release: refuses the backfill gate and the RPC quiet windows (r4_check.py's rule); SOL prices `job run-now backfill-prices --from 2026-10-16 --to <today> --refs <SOL>` (when a day lacks its 24 chain hours) and PUMP `--from 2026-11-30 --to 2026-12-01` (while the 11-30T06:00Z hour is unpriced), each waited for and checked over sql-ro; one `job run-now backfill pump --metrics <m> --backfill-days <days 2026-10-17 -> yesterday>` per revenue line that misses a day, cheapest first (mayhem, terminal, pumpswap sol, pumpswap usdc, curve, app), each checked to `fit` before the next closed window; the burn pair's refill from 2026-11-29; the sql-ro check of one active one-day row per day from each line's `started` to yesterday; then the purges: `flow_usd.llama_revenue` (all) and, unless `--keep-burn-history`, the burn pair's `contract_state` rows `--until 2026-10-17` (exactly `--expect-purge` live rows each, default 363), dry runs, one typed `yes`, `--yes` == dry run, exports printed, none left, first burn row 2026-10-18T00:00Z. Sources r3-lib.sh. |
+| `r6-backfill.sh <stage\|prod> [--expect-purge <n>] [--keep-burn-history] [--fake <dir>]`, `r6_check.py` | Phase 3 R6's history step on an env already on the R6 release: refuses the backfill gate and the RPC quiet windows (r4_check.py's rule); SOL prices `job run-now backfill-prices --from 2026-10-16 --to <today> --refs <SOL>` (when a day lacks its 24 chain hours) and PUMP `--from 2026-11-30 --to 2026-12-01` (while the 11-30T06:00Z hour is unpriced), each waited for and checked over sql-ro; per revenue line that misses a day, cheapest first (mayhem, terminal, pumpswap sol, pumpswap usdc, curve, app), `job run-now backfill pump --metrics <m> --backfill-days <n>` for n = 7, 14, 21, ... up to the line's span (ruling R24: one job per ~7-day step, each waited for, each checked to `fit` before the next closed window; resumable per step), refusing while a pump backfill job is already queued or running (`jobs`); the burn pair's refill from 2026-11-29; the sql-ro check of one active one-day row per day from each line's `started` to yesterday; then the purges: `flow_usd.llama_revenue` (all) and, unless `--keep-burn-history`, the burn pair's `contract_state` rows `--until 2026-10-17` (exactly `--expect-purge` live rows each, default 363), dry runs, one typed `yes`, `--yes` == dry run, exports printed, none left, first burn row 2026-10-18T00:00Z. Sources r3-lib.sh. |
 | `r6_acceptance.py <rows json> <dl-devref json> <FROM..TO> [--usdc-scan <json>] [--json]` | DEV-ONLY, offline (saved files only): per day and over the window, PUMP's six lines vs the scoping figures (curve, Mayhem reserved drop, Terminal SOL; app USDC and sweeps; PumpSwap as reference only) and DefiLlama's children, coverage of DefiLlama's parent total, the burn vs the buyback halves; the PumpSwap USDC line vs a fresh AT8Sy scan when given. Reports every gap, never fails on one; exit 1 only when a line (or `flow_usd.buyback`) misses a day on or after its `started`. `--print-sql` prints the sql-ro export the rows file is. |
 | `r6-allowlist.json` | The R6 gate, SKELETON: PUMP only, every entry a `todo` placeholder (inert); Task 10 (controller) fills exact paths and values from the prod-copy proof. The 12 other assets have no entry. |
 | `test_r6.py` | All of the above, on synthetic inputs built in the test: the acceptance tables and their one failure (a missing line-day), the checks (queries, `--backfill-days`, `started` days against assets/pump.yaml), the backfill script in `--fake` mode (happy path in order prices -> lines -> burn -> verify -> purge, `--keep-burn-history`, reruns, every STOP, nothing purged after one), and the skeleton allowlist. `python3 -m unittest tools/phase3-proof/test_r6.py` |
@@ -249,14 +249,27 @@ that dry run, nothing purged). The order matters:
    `valid_from`, plan decision 6) first, then checks over sql-ro that every day 2026-10-17 -> yesterday has 24 hours. The
    PUMP refill 2026-11-30..12-01 fills the hour the old 8-transaction read budget dropped (spec M12). The script checks
    over sql-ro that `2026-11-30T06:00Z` now has a chain price instead of `read_budget_spent`.
-2. **One job per revenue line.** An explicit `--backfill-days` run lifts the planner's `max_scan_days` cap to the
-   window (ruling R22, `SourceContext.explicitBackfill`). One job therefore reads every missing day of its line. Routine
-   runs and a first run's default window stay capped. Stored days are skipped (plan decision 3), so a killed or failed
-   job resumes on a rerun. Before each job, `fit` checks that the estimate (missing days x calls per day / `R6_RATE`,
-   default 8/s) ends before the next closed window. The daemon has one worker and never pre-empts a job, so a long job
-   started late would hold up the nightly. The per-day call estimates are curve ~3k, app fee ~4.5k, Mayhem ~1.1k,
-   PumpSwap ~1-1.2k each, Terminal ~0.2k. At 8/s the app fee's ~46 days take ~7 h, which fits prod only between 02:45
-   and 13:00 UTC, so start that run in the morning.
+2. **Each revenue line in ~7-day steps** (ruling R24). An explicit `--backfill-days` run lifts the planner's
+   `max_scan_days` cap to the window (ruling R22, `SourceContext.explicitBackfill`); routine runs and a first run's
+   default window stay capped. The script queues each line in growing windows, `--backfill-days` 7, 14, 21, ... up to
+   the line's span (its `started` to yesterday, the last step exact: curve 7 ... 49, 52 on 12-08), and waits for each
+   job before the next. Stored days are skipped (plan decision 3), so each step reads its ~7 new days plus yesterday
+   (always re-read).
+   - **A job stores nothing until it ends**: an adapter returns its whole series at the end, and one bad day fails it.
+     So resumability is **per step (~7 days), not per day**. A killed step (daemon restart, deploy drain) loses only its
+     own days. A failed day (e.g. a missing Mayhem sweep, a recipient rotation) fails its whole step, and the runner
+     STOPs naming the job, the line and the step (`--backfill-days <n> of 7..<span>`) with the job's error; the steps
+     after it are not queued. Fix the cause, then rerun: the rerun queues the line again from 7 days, and the steps
+     already done cost only their signature paging (their days are stored and skipped).
+   - **Each step holds the daemon's single worker for <~1.5 h** (the app fee's 8 days x ~4.5k calls at 8/s ~ 1.25 h),
+     so the hourly `levels` job runs between steps; the job's poll budget is `R6_POLLS` (default 240 one-minute polls).
+   - Before each step `fit` checks that its estimate (the step's missing days not in the previous step's window, plus
+     yesterday, x calls per day / `R6_RATE`, default 8/s) ends before the next closed window opens: the daemon never
+     pre-empts a job, so a step started late would hold up the nightly. A STOP there is a timing stop: rerun after the
+     named time. The per-day call estimates are curve ~3k, app fee ~4.5k, Mayhem ~1.1k, PumpSwap ~1-1.2k each,
+     Terminal ~0.2k.
+   - Before each job, the script reads `jobs` and STOPs if a pump backfill job is already queued or running (e.g. one
+     left running after an ssh drop mid-wait): wait for it to end, then rerun.
 3. **Burn refill.** `flow_usd.buyback,flow_tokens.buyback` from 2026-11-29 refill the 11-30 USD row.
 4. **Verify**, then **purge**: `flow_usd.llama_revenue` (all rows, 552 on prod at 12-06; the count is read live) and the
    burn pair's DefiLlama-filled days, `--source-type contract_state --until 2026-10-17` (ruling R13). A daily row sits at
@@ -288,7 +301,8 @@ this rows export: the yield report holds window sums, not days.
   Scoping's AKJRX-based USDC figures are undercounts (R16), so the acceptance tool prints them as reference only.
 - **Mayhem is the reserved recipients' drop, not the agent's inflow** (ruling R18). The agent nets the drop less the
   sweep tx's fee. A closed WSOL ATA's rent is not fees, so acceptance allows whole rents (0.00203928 SOL each) of
-  difference.
+  difference. Its scoping drops are exact to the lamport (the sweep fixtures: 12-03 723.692717337, 12-04 895.67332225,
+  12-05 758.679885741); a day held only as a rounded figure would be marked rounded, with no rent reading.
 - **Burn vs buyback halves:** at scoping the 12-05 burn was ~$366k against ~$292k of curve + PumpSwap + Terminal
   buyback halves (+25%). Reported per day and window, an open item.
 - About 13% of DefiLlama's total is not measured (USDC/other-quote curve fees, graduation, Perps: the `other` line).

@@ -4,7 +4,9 @@ skeleton Task 10 fills from the prod-copy proof: PUMP only). Synthetic inputs, b
 
     python3 -m unittest tools/phase3-proof/test_r6.py
 """
+import contextlib
 import datetime
+import io
 import json
 import os
 import shutil
@@ -13,6 +15,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -38,7 +41,24 @@ def day_range(a, b):
     return out
 
 
-WANT = {m: day_range(r6_check.FIRST_DAY[m], YESTERDAY) for m in r6_check.METRICS}
+def want(yesterday):
+    return {m: day_range(r6_check.FIRST_DAY[m], yesterday) for m in r6_check.METRICS}
+
+
+def day_of(now, n=0):
+    return (datetime.date.fromisoformat(now[:10]) + datetime.timedelta(days=n)).isoformat()
+
+
+WANT = want(YESTERDAY)
+
+
+def steps(span):
+    """R24: --backfill-days 7, 14, 21, ... up to the line's span, the last step exact."""
+    return list(range(7, span, 7)) + [span]
+
+
+def span_of(m, now=NOW):
+    return (datetime.date.fromisoformat(now[:10]) - datetime.date.fromisoformat(r6_check.REVENUE[m])).days
 
 
 def slug(*words):
@@ -120,7 +140,7 @@ class Acceptance(unittest.TestCase):
         self.assertIn("curve+mayhem+app 929,399 vs pump.fun+Mobile App 950,000 (-2.17%)", out)
         self.assertIn("curve 6,839.180 vs 6,839.180 (+0.00%)", out)
         self.assertIn("mayhem 758.680 vs 758.680 (+0.00%, +0.00 ATA rents)", out)
-        self.assertIn("mayhem 895.674 vs 895.670 (+0.00%, +2.00 ATA rents)", out)
+        self.assertIn("mayhem 895.677 vs 895.673 (+0.00%, +2.00 ATA rents)", out)
         self.assertIn("terminal 443.687 vs 443.687 (+0.00%)", out)
         self.assertIn("app 169,613 vs 169,613 (+0.00%), sweeps 400 vs 400", out)
         self.assertIn("vs scoping 174,300 (REFERENCE ONLY: AKJRX scan, misses USDC-only claims, R16)", out)
@@ -137,6 +157,34 @@ class Acceptance(unittest.TestCase):
         self.assertAlmostEqual(w["lines"]["app"], 150000.0 * 2 + 169612.781983)
         self.assertAlmostEqual(w["burnVsHalves"], w["burn"] / w["halves"] - 1)
         self.assertEqual(r["missing"], [])
+
+    def test_mayhem_scoping_is_the_fixtures_reserved_drop_to_the_lamport(self):
+        # Ruling R18: the reserved recipients' drop (= the agent's inflow + the sweep tx's fee), read from the sweep
+        # fixtures (tests/fixtures/pump/tx/mayhem_sweep_at_<d+1>T00Z.json: fees of day d).
+        fx = HERE.parent.parent / "tests" / "fixtures" / "pump" / "tx"
+        for d in ("2026-12-03", "2026-12-04", "2026-12-05"):
+            doc = json.loads((fx / f"mayhem_sweep_at_{day_of(d, 1)}T00Z.json").read_text())
+            meta = doc.get("result", doc)["meta"]
+            drop = -sum(b - a for a, b in zip(meta["preBalances"], meta["postBalances"]) if b < a)
+            self.assertEqual(round(r6_acceptance.SCOPING["mayhem"][d] * 1e9), drop, d)
+            self.assertNotIn(d, r6_acceptance.MAYHEM_ROUNDED)
+        self.assertEqual(r6_acceptance.SCOPING["mayhem"]["2026-12-03"], 723.692717337)
+
+    def test_a_rounded_mayhem_figure_has_no_rent_reading(self):
+        with mock.patch.dict(r6_acceptance.SCOPING["mayhem"], {"2026-12-04": 895.67}), \
+                mock.patch.object(r6_acceptance, "MAYHEM_ROUNDED", frozenset({"2026-12-04"})):
+            r = r6_acceptance.compare(r6_acceptance.rows_days(acc_rows(), "r"), r6_acceptance.dl_days(acc_dl(), "dl"),
+                                      "2026-12-03", "2026-12-05")
+            by = {x["day"]: x["scoping"]["mayhem"] for x in r["days"]}
+            self.assertTrue(by["2026-12-04"]["rounded"])
+            self.assertNotIn("rents", by["2026-12-04"])
+            self.assertFalse(by["2026-12-03"]["rounded"])
+            self.assertIn("rents", by["2026-12-03"])
+            buf = io.StringIO()
+            with contextlib.redirect_stdout(buf):
+                r6_acceptance.print_text(r)
+        self.assertIn("mayhem 895.674 vs 895.670 (+0.00%, rounded scoping figure: no rent reading)", buf.getvalue())
+        self.assertIn("mayhem 723.693 vs 723.693 (+0.00%, +0.00 ATA rents)", buf.getvalue())
 
     def test_usdc_against_a_fresh_at8sy_scan(self):
         d = self.tmp()
@@ -223,6 +271,40 @@ class Checks(unittest.TestCase):
         self.assertEqual(len(WANT["flow_usd.curve_fees"]), 52)
         self.assertEqual(r6_check.backfill_days(now, "2026-11-29"), 9)
 
+    def test_steps_grow_by_seven_days_to_the_lines_span(self):
+        now = r6_check.instant(NOW)
+        self.assertEqual(r6_check.steps(now, "flow_usd.curve_fees"), [7, 14, 21, 28, 35, 42, 49, 52])
+        self.assertEqual(r6_check.steps(now, "flow_usd.app_fees"), [7, 14, 21, 28, 35, 42, 49])
+        self.assertEqual(r6_check.steps(now, "flow_usd.pumpswap_fees_usdc"), [7, 12])
+        # A 46-day line: the app fee (started 2026-10-20) on 2026-12-05.
+        self.assertEqual(r6_check.steps(r6_check.instant("2026-12-05T15:00:00Z"), "flow_usd.app_fees"), [7, 14, 21, 28, 35, 42, 46])
+        self.assertEqual(r6_check.steps(r6_check.instant("2026-11-30T15:00:00Z"), "flow_usd.pumpswap_fees_sol"), [4])
+        for m in REVENUE:
+            self.assertEqual(r6_check.steps(now, m), steps(span_of(m)))
+
+    def test_fit_estimates_one_step_and_yesterday(self):
+        d = Path(tempfile.mkdtemp(prefix="r6-fit-"))
+        self.addCleanup(shutil.rmtree, d)
+        # Stored: the last 3 nights. Step 7 reads 12-01..12-04 + yesterday (5 days), step 14 the 7 days before + yesterday.
+        (d / "days.json").write_text(json.dumps(Backfill.days_rows({"flow_usd.app_fees": WANT["flow_usd.app_fees"][-3:]})))
+        run = lambda n, now=NOW: subprocess.run([sys.executable, str(HERE / "r6_check.py"), "fit", "prod", now, str(d / "days.json"),
+                                                 "flow_usd.app_fees", str(n)], capture_output=True, text=True,
+                                                env=dict(os.environ, R6_RATE="8"))
+        p = run(7)
+        self.assertEqual(p.returncode, 0, p.stdout)
+        self.assertIn("fit ok (flow_usd.app_fees --backfill-days 7: 5 day(s) x ~4500 calls at 8/s = ~0.8 h", p.stdout)
+        p = run(14)
+        self.assertIn("fit ok (flow_usd.app_fees --backfill-days 14: 8 day(s) x ~4500 calls at 8/s = ~1.2 h", p.stdout)
+        p = run(49)  # 42 -> 49: 10-20 .. 10-26
+        self.assertIn("--backfill-days 49: 8 day(s)", p.stdout)
+        # 8 days x 4500 calls at 8/s = 1.25 h: from 19:45 UTC it would run past prod's backfill gate (20:45 UTC).
+        p = run(14, "2026-12-08T19:45:00Z")
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertIn("STOP: flow_usd.app_fees --backfill-days 14: 8 day(s) x ~4500 calls at 8/s = ~1.2 h, past the backfill gate", p.stdout)
+        p = run(10)
+        self.assertEqual(p.returncode, 1, p.stdout)
+        self.assertIn("is not a step of flow_usd.app_fees (7, 14, 21, 28, 35, 42, 49)", p.stdout)
+
     def test_started_days_match_pump_yaml(self):
         y = (HERE.parent.parent / "assets" / "pump.yaml").read_text()
         for m, started in r6_check.REVENUE.items():
@@ -266,8 +348,8 @@ class Backfill(unittest.TestCase):
                          for m in r6_check.METRICS for d in sorted(stored.get(m, []))]}
 
     @staticmethod
-    def sol_rows(short=()):
-        return {"rows": [{"day": d, "n": 20 if d in short else 24} for d in day_range("2026-10-16", YESTERDAY)]}
+    def sol_rows(short=(), y=YESTERDAY):
+        return {"rows": [{"day": d, "n": 20 if d in short else 24} for d in day_range("2026-10-16", y)]}
 
     def job(self, call, job_id, status="done", polls=1, result=None, error=None, kind_asset: "str | None" = "pump"):
         """One queued job: its run-now reply and its `jobs --since` replies (`polls` running, then `status`)."""
@@ -286,27 +368,39 @@ class Backfill(unittest.TestCase):
                  "lastDay": last, "valueSum": 1.0e6, "latestLevels": 0, "watchState": 0, "fetchCursors": 0 if configured else 1}
                 for m in metrics]
 
+    @staticmethod
+    def step_call(m, n):
+        return ("job", "run-now", "backfill", "pump", "--metrics", m, "--backfill-days", str(n))
+
+    def step_id(self, m, n):
+        return 1000 + 100 * REVENUE.index(m) + n
+
     def world(self, before=None, after=None, llama=552, burn=363, burn_superseded=0, anomalies=(), purged=False,
-              sol_short=("2026-10-16",), sol_short_after=(), hole=True, hole_after=False):
+              sol_short=("2026-10-16",), sol_short_after=(), hole=True, hole_after=False, now=NOW, active=()):
         """A fake prod on the R6 release: prices to fill, revenue lines with their last three nights only, the burn pair
-        without the 11-30 USD row, the DefiLlama rows to purge."""
+        without the 11-30 USD row, the DefiLlama rows to purge; `active`: the `jobs` list the duplicate guard reads."""
+        y, today = day_of(now, -1), day_of(now)
+        w = want(y)
         if before is None:
-            before = {m: [d for d in WANT[m] if d >= "2026-12-05"] for m in REVENUE}
-            before["flow_usd.buyback"] = [d for d in WANT["flow_usd.buyback"] if d != "2026-11-30"]
-            before["flow_tokens.buyback"] = WANT["flow_tokens.buyback"]
-        after = after if after is not None else WANT
-        self.put("sql-ro_sol_hours.1", self.sol_rows(sol_short))
-        self.put("sql-ro_sol_hours.2", self.sol_rows(sol_short_after))
+            before = {m: [d for d in w[m] if d >= day_of(now, -3)] for m in REVENUE}
+            before["flow_usd.buyback"] = [d for d in w["flow_usd.buyback"] if d != "2026-11-30"]
+            before["flow_tokens.buyback"] = w["flow_tokens.buyback"]
+        after = after if after is not None else w
+        self.put("sql-ro_sol_hours.1", self.sol_rows(sol_short, y))
+        self.put("sql-ro_sol_hours.2", self.sol_rows(sol_short_after, y))
         self.put("sql-ro_pump_hole.1", {"rows": [{"n": 0 if hole else 1}]})
         self.put("sql-ro_pump_hole.2", {"rows": [{"n": 0 if hole_after else 1}]})
-        self.job(("job", "run-now", "backfill-prices", "--from", "2026-10-16", "--to", TODAY, "--refs", SOL), 401, kind_asset=None,
+        self.put("jobs", list(active))
+        self.job(("job", "run-now", "backfill-prices", "--from", "2026-10-16", "--to", today, "--refs", SOL), 401, kind_asset=None,
                  result={"op": "prices", "written": {SOL: 1260}})
         self.job(("job", "run-now", "backfill-prices", "--from", "2026-11-30", "--to", "2026-12-01", "--refs", PUMP), 402,
                  kind_asset=None, result={"op": "prices", "written": {PUMP: 1}})
-        for i, m in enumerate(REVENUE):
-            self.job(("job", "run-now", "backfill", "pump", "--metrics", m, "--backfill-days", "52"), 501 + i, polls=2,
-                     result={"fetchLines": [f"{m}: ok"], "written": {m: len(WANT[m]) - 3}})
-        self.job(("job", "run-now", "backfill", "pump", "--metrics", ",".join(BURN), "--backfill-days", "9"), 601,
+        for m in REVENUE:
+            for n in steps(span_of(m, now)):
+                self.job(self.step_call(m, n), self.step_id(m, n), polls=1,
+                         result={"fetchLines": [f"{m}: ok"], "written": {m: min(7, n)}})
+        self.job(("job", "run-now", "backfill", "pump", "--metrics", ",".join(BURN), "--backfill-days",
+                  str(r6_check.backfill_days(r6_check.instant(now), "2026-11-29"))), 601,
                  result={"fetchLines": [], "written": {"flow_usd.buyback": 1}})
         self.put("sql-ro_days.1", self.days_rows(before))
         self.put("sql-ro_days.2", self.days_rows(after))
@@ -361,7 +455,7 @@ class Backfill(unittest.TestCase):
         self.assertEqual(jobs, [
             f"job run-now backfill-prices --from 2026-10-16 --to {TODAY} --refs {SOL}",
             f"job run-now backfill-prices --from 2026-11-30 --to 2026-12-01 --refs {PUMP}",
-            *[f"job run-now backfill pump --metrics {m} --backfill-days 52" for m in REVENUE],
+            *[f"job run-now backfill pump --metrics {m} --backfill-days {n}" for m in REVENUE for n in steps(span_of(m))],
             f"job run-now backfill pump --metrics {','.join(BURN)} --backfill-days 9",
         ])
         self.assertEqual(REVENUE[:2], ["flow_usd.mayhem_fees", "flow_usd.terminal_fees"])  # cheapest first
@@ -375,8 +469,15 @@ class Backfill(unittest.TestCase):
         self.assertLess(max(i for i, c in enumerate(calls) if c.startswith("jobs --since")), calls.index(purges[0]))
         self.assertLess(max(i for i, c in enumerate(calls) if c == "sql-ro days"), calls.index(purges[0]))
         self.assertEqual(calls[-1], "sql-ro burn_left")
-        self.assertIn("plan ok (flow_usd.mayhem_fees: missing 2026-10-17..2026-12-04 (49); --backfill-days 52", out)
-        self.assertIn("plan ok (flow_usd.pumpswap_fees_sol: missing 2026-11-26..2026-12-04 (9)", out)
+        self.assertIn("plan ok (flow_usd.mayhem_fees: missing 2026-10-17..2026-12-04 (49); --backfill-days 7 14 21 28 35 42 49 52 "
+                      "(2026-10-17..2026-12-07, one job per ~7-day step, ruling R24; stored days are skipped)", out)
+        self.assertIn("plan ok (flow_usd.pumpswap_fees_sol: missing 2026-11-26..2026-12-04 (9); --backfill-days 7 12 (2026-11-26", out)
+        self.assertIn("queued job 1007 (flow_usd.mayhem_fees --backfill-days 7 of 7..52", out)
+        self.assertIn("fit ok (flow_usd.curve_fees --backfill-days 52: 4 day(s)", out)  # 10-17..10-19 + yesterday
+        # The duplicate guard reads `jobs` before every queued job.
+        for j in jobs:
+            i = calls.index(j)
+            self.assertEqual(calls[i - 1], "jobs", j)
         self.assertIn("burn plan ok (flow_usd.buyback missing 2026-11-30; --backfill-days 9 = 2026-11-29..2026-12-07)", out)
         self.assertIn("prices ok (SOL 24 chain hours on every day 2026-10-17..2026-12-07, 2026-10-16 24; PUMP 2026-11-30T06:00:00Z priced)", out)
         self.assertIn("verify ok (8 metrics", out)
@@ -394,7 +495,8 @@ class Backfill(unittest.TestCase):
         self.world()
         self.stops("purge not confirmed", answer="no\n")
         self.assertFalse(any(c.endswith("--yes") for c in self.calls()))
-        self.assertEqual(len([c for c in self.calls() if c.startswith("job run-now")]), 9)  # the backfills still ran
+        self.assertEqual(len([c for c in self.calls() if c.startswith("job run-now")]),
+                         3 + sum(len(steps(span_of(m))) for m in REVENUE))  # the backfills still ran
 
     def test_keep_burn_history_purges_llama_only(self):
         self.world()
@@ -422,7 +524,70 @@ class Backfill(unittest.TestCase):
         rc, out = self.run_script()
         self.assertEqual(rc, 0, out)
         self.assertEqual([c for c in self.calls() if c.startswith("job run-now")],
-                         ["job run-now backfill pump --metrics flow_usd.app_fees --backfill-days 52"])
+                         [f"job run-now backfill pump --metrics flow_usd.app_fees --backfill-days {n}" for n in (7, 14, 21, 28, 35, 42, 49)])
+
+    def test_a_46_day_line_is_queued_in_7_day_steps(self):
+        now = "2026-12-05T15:00:00Z"  # the app fee (started 2026-10-20): 46 days 10-20..12-04
+        w = want("2026-12-04")
+        before = {m: w[m] for m in r6_check.METRICS}
+        before["flow_usd.app_fees"] = []
+        self.world(before=before, hole=False, sol_short=(), now=now)
+        rc, out = self.run_script(now=now)
+        self.assertEqual(rc, 0, out)
+        calls = self.calls()
+        jobs = [c for c in calls if c.startswith("job run-now")]
+        self.assertEqual(jobs, [f"job run-now backfill pump --metrics flow_usd.app_fees --backfill-days {n}"
+                                for n in (7, 14, 21, 28, 35, 42, 46)])
+        # Each step waited for (its `jobs --since` reads end with done) before the next is queued.
+        for a, b in zip(jobs, jobs[1:]):
+            between = calls[calls.index(a) + 1:calls.index(b)]
+            self.assertTrue(any(c.startswith("jobs --since") for c in between), between)
+        self.assertIn("fit ok (flow_usd.app_fees --backfill-days 7: 7 day(s)", out)
+        self.assertIn("fit ok (flow_usd.app_fees --backfill-days 46: 5 day(s)", out)  # 10-20..10-23 + yesterday
+        self.assertIn("verify ok", out)
+
+    def test_a_rerun_after_a_kill_requeues_from_the_smallest_window(self):
+        m = "flow_usd.mayhem_fees"
+        self.world()
+        self.job(self.step_call(m, 21), self.step_id(m, 21), status="failed",
+                 error="pump: no Mayhem SweepFees in [B(2026-11-18), +60 s) (agent Gygj9QQb...)")
+        out = self.stops(f"backfill job {self.step_id(m, 21)} ({m} --backfill-days 21 of 7..52) failed: pump: no Mayhem SweepFees")
+        self.assertIn("completed steps are stored", out)
+        jobs = [c for c in self.calls() if c.startswith("job run-now")]
+        self.assertEqual(jobs[2:], [f"job run-now backfill pump --metrics {m} --backfill-days {n}" for n in (7, 14, 21)])
+        self.no_purge()
+        # The rerun: steps 7 and 14 stored their days (12-01..12-04, 11-24..11-30); it queues from 7 again.
+        mid = {k: list(v) for k, v in {**{x: [d for d in WANT[x] if d >= "2026-12-05"] for x in REVENUE}}.items()}
+        mid[m] = [d for d in WANT[m] if d >= "2026-11-24"]
+        mid["flow_usd.buyback"] = [d for d in WANT["flow_usd.buyback"] if d != "2026-11-30"]
+        mid["flow_tokens.buyback"] = WANT["flow_tokens.buyback"]
+        self.world(before=mid, hole=False, sol_short=())
+        rc, out = self.run_script()
+        self.assertEqual(rc, 0, out)
+        jobs = [c for c in self.calls() if c.startswith("job run-now backfill pump --metrics flow_usd.mayhem")]
+        self.assertEqual(jobs, [f"job run-now backfill pump --metrics {m} --backfill-days {n}" for n in steps(52)])
+        self.assertIn(f"fit ok ({m} --backfill-days 7: 1 day(s)", out)  # stored steps: yesterday only (+ paging)
+        self.assertIn(f"fit ok ({m} --backfill-days 14: 1 day(s)", out)
+        self.assertIn(f"fit ok ({m} --backfill-days 21: 8 day(s)", out)
+
+    def test_a_pump_backfill_job_already_queued_or_running_stops(self):
+        for st in ("queued", "running"):
+            self.world(hole=False, sol_short=(), active=[
+                {"id": 77, "kind": "backfill", "assetId": "pump", "slot": "2026-12-08T14:00:00.000Z", "status": st},
+            ])
+            self.stops(f"pump backfill job 77 is already {st} (slot 2026-12-08T14:00:00.000Z)")
+            self.assertFalse(any(c.startswith("job run-now") for c in self.calls()), self.calls())
+            self.no_purge()
+        # Finished pump jobs, a queued prices backfill and a running levels job do not block.
+        self.world(hole=False, sol_short=(), active=[
+            {"id": 70, "kind": "backfill", "assetId": "pump", "slot": "2026-12-08T10:00:00.000Z", "status": "done"},
+            {"id": 71, "kind": "backfill", "assetId": "pump", "slot": "2026-12-08T11:00:00.000Z", "status": "failed"},
+            {"id": 72, "kind": "backfill", "assetId": None, "slot": "2026-12-08T12:00:00.000Z", "status": "queued"},
+            {"id": 73, "kind": "levels", "assetId": None, "slot": "2026-12-08T14:00:00.000Z", "status": "running"},
+        ])
+        rc, out = self.run_script()
+        self.assertEqual(rc, 0, out)
+        self.assertIn("no pump backfill job queued or running", out)
 
     def test_the_expected_burn_count_differs(self):
         self.world(burn=362)
@@ -441,6 +606,14 @@ class Backfill(unittest.TestCase):
                                                              "exportFile": None, "exportSha256": None, "applied": False})
         self.stops("purge dry run would delete 364 flow_usd.buyback rows, sql-ro counted 363")
         self.assertFalse(any(c.endswith("--yes") for c in self.calls()))
+
+    def test_a_llama_dry_run_that_differs_from_sql_ro_stops(self):
+        self.world()
+        self.put(slug("data", "purge", "pump", "--metrics", LLAMA), {"asset": "pump", "perMetric": self.pm([LLAMA], 551, 132),
+                                                                     "exportFile": None, "exportSha256": None, "applied": False})
+        self.stops("purge dry run would delete 551 flow_usd.llama_revenue rows, sql-ro counted 552")
+        self.assertFalse(any(c.endswith("--yes") for c in self.calls()))
+        self.assertNotIn("Purge all", self.run_script()[1])
 
     def test_the_old_release_refuses(self):
         self.world(before=WANT, hole=False)
@@ -468,15 +641,21 @@ class Backfill(unittest.TestCase):
 
     def test_a_failed_job_stops_before_any_purge(self):
         self.world()
-        self.job(("job", "run-now", "backfill", "pump", "--metrics", "flow_usd.curve_fees", "--backfill-days", "52"), 505,
-                 status="failed", error="pump: Global buyback_fee_recipients differ from config (rotation?)")
-        self.stops("backfill job 505 failed: pump: Global buyback_fee_recipients differ from config")
-        self.assertNotIn("job run-now backfill pump --metrics flow_usd.app_fees --backfill-days 52", self.calls())
+        c = "flow_usd.curve_fees"
+        self.job(self.step_call(c, 28), self.step_id(c, 28), status="failed",
+                 error="pump: Global buyback_fee_recipients differ from config (rotation?)")
+        self.stops(f"backfill job {self.step_id(c, 28)} (flow_usd.curve_fees --backfill-days 28 of 7..52) failed: pump: Global "
+                   "buyback_fee_recipients differ from config")
+        self.assertNotIn(f"job run-now backfill pump --metrics {c} --backfill-days 35", self.calls())
+        self.assertFalse(any("flow_usd.app_fees" in x for x in self.calls() if x.startswith("job run-now")))
         self.no_purge()
 
     def test_a_job_that_never_ends_stops_after_the_polls(self):
         self.world()
-        self.stops("not finished after 2 polls", polls="2")
+        m = "flow_usd.mayhem_fees"
+        self.job(self.step_call(m, 7), self.step_id(m, 7), polls=2)  # still running at the 2nd poll
+        self.stops(f"job {self.step_id(m, 7)} ({m} --backfill-days 7 of 7..52) not finished after 2 polls", polls="2")
+        self.assertNotIn("job run-now " + " ".join(self.step_call(m, 14)[2:]), self.calls())
         self.no_purge()
 
     def test_a_missing_or_doubled_day_at_verify_stops(self):
@@ -493,19 +672,22 @@ class Backfill(unittest.TestCase):
         self.world(after=after)
         self.stops("flow_usd.pumpswap_fees_usdc rows outside 2026-11-26..2026-12-07: 2026-11-25")
 
-    def test_a_job_that_would_run_into_a_closed_window_is_not_queued(self):
-        # At 8 calls/s the app fee's 46 missing days (~7.2 h) would run past prod's backfill gate (20:45 UTC).
-        self.world()
-        self.stops("flow_usd.app_fees: 46 day(s) x ~4500 calls at 8/s = ~7.2 h, past the backfill gate", rate="8")
-        self.assertIn("job run-now backfill pump --metrics flow_usd.curve_fees --backfill-days 52", self.calls())
-        self.assertNotIn("job run-now backfill pump --metrics flow_usd.app_fees --backfill-days 52", self.calls())
+    def test_a_step_that_would_run_into_a_closed_window_is_not_queued(self):
+        # At 8 calls/s from 19:45 UTC an app-fee step (7 days + yesterday x 4500 calls = 1.25 h) would run past prod's
+        # backfill gate (20:45 UTC); every curve step (<= 8 days x 3000 = 50 min) fits.
+        now = "2026-12-08T19:45:00Z"
+        self.world(now=now)
+        out = self.stops("flow_usd.app_fees --backfill-days 14: 8 day(s) x ~4500 calls at 8/s = ~1.2 h, past the backfill gate",
+                         rate="8", now=now)
+        self.assertIn("fit ok (flow_usd.app_fees --backfill-days 7: 5 day(s)", out)
+        jobs = [c for c in self.calls() if c.startswith("job run-now backfill pump")]
+        self.assertIn("job run-now backfill pump --metrics flow_usd.curve_fees --backfill-days 52", jobs)
+        self.assertEqual([c for c in jobs if "app_fees" in c], ["job run-now backfill pump --metrics flow_usd.app_fees --backfill-days 7"])
         self.no_purge()
-        # The same job at 03:00 UTC (after the gate) fits before the 13:00 UTC quiet window.
-        (self.tmp / "days.json").write_text(json.dumps(self.days_rows({"flow_usd.app_fees": WANT["flow_usd.app_fees"][-3:]})))
-        p = subprocess.run([sys.executable, str(HERE / "r6_check.py"), "fit", "prod", "2026-12-08T03:00:00Z", str(self.tmp / "days.json"),
-                            "flow_usd.app_fees"], capture_output=True, text=True, env=dict(os.environ, R6_RATE="8"))
-        self.assertEqual(p.returncode, 0, p.stdout)
-        self.assertIn("fit ok (flow_usd.app_fees: 46 day(s) x ~4500 calls at 8/s = ~7.2 h, ends ~2026-12-08 10:11 UTC)", p.stdout)
+        # Every step at 15:00 UTC at 8/s fits (the largest, app fee, 1.25 h).
+        self.world()
+        rc, out = self.run_script(rate="8")
+        self.assertEqual(rc, 0, out)
 
     def test_inside_the_gate_or_a_quiet_window_nothing_is_called(self):
         self.world()

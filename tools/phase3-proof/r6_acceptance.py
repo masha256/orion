@@ -14,8 +14,11 @@ Per day d of FROM..TO:
   terminal, app (flow_usd.curve_fees, flow_usd.pumpswap_fees_sol, flow_usd.pumpswap_fees_usdc, flow_usd.mayhem_fees,
   flow_usd.terminal_fees, flow_usd.app_fees); orion(d) = their sum;
 - against the scoping figures (spec M4-M8, SCOPING below): curve SOL (both halves, the exact scan); Mayhem SOL against
-  the reserved recipients' DROP (ruling R18: e.g. 12-03 723.692717337; the agent's inflow is that less the sweep tx's
-  fee, and a closed WSOL ATA's rent, 0.00203928 SOL each, is not fees: a difference of whole rents is expected);
+  the reserved recipients' DROP (ruling R18), exact to the lamport from the sweep fixtures
+  (tests/fixtures/pump/tx/mayhem_sweep_at_<d+1>T00Z.json: 12-03 723.692717337, 12-04 895.67332225, 12-05 758.679885741;
+  the agent's inflow is that less the sweep tx's fee), the difference also in closed WSOL ATAs' rents (0.00203928 SOL
+  each, not fees: a difference of whole rents is expected); a day whose figure is only rounded (MAYHEM_ROUNDED) is
+  printed as such with no rent reading, rounding being up to +-2.45 rents;
   Terminal SOL (12-05 443.687447851); app fee USDC and sweep count (12-05 169,612.781983 / 400, the count parsed from
   the row's source detail when it lists it). PumpSwap: scoping scanned the WSOL ATA AKJRX, which misses USDC-only
   claims (ruling R16), so its USD figures are printed as REFERENCE ONLY; the USDC line is compared against a fresh scan
@@ -59,10 +62,12 @@ ATA_RENT_SOL = 0.00203928
 # The scoping figures (spec section 2, M4-M8; ruling R18 for Mayhem): SOL for curve / mayhem / terminal, USDC for app.
 SCOPING = {
     "curve": {"2026-12-03": 7410.47, "2026-12-04": 7210.08, "2026-12-05": 6839.18},
-    "mayhem": {"2026-12-03": 723.692717337, "2026-12-04": 895.67, "2026-12-05": 758.68},
+    # The reserved recipients' drop to the lamport (the sweep fixtures; ruling R18).
+    "mayhem": {"2026-12-03": 723.692717337, "2026-12-04": 895.67332225, "2026-12-05": 758.679885741},
     "terminal": {"2026-12-04": 352.98, "2026-12-05": 443.687447851},
     "app": {"2026-12-05": 169612.781983},
 }
+MAYHEM_ROUNDED = frozenset()  # Mayhem scoping days held only to 0.01 SOL: compared, but no rent reading
 SCOPING_APP_SWEEPS = {"2026-12-05": 400}
 # PumpSwap protocol fee x2, USD, from the AKJRX (WSOL ATA) scan: undercounts USDC-only claims (R16). Reference only.
 SCOPING_PUMPSWAP_REF = {"2026-12-03": 230000.0, "2026-12-04": 194300.0, "2026-12-05": 174300.0}
@@ -229,8 +234,10 @@ def compare(rows, dl, lo, hi, scan=None):
             scoping["app"] = {"scoping": s, "orion": val["app"], "diff": None if val["app"] is None else val["app"] - s,
                               "rel": rel(val["app"], s), "sweeps": line["app"]["sweeps"] if line["app"] else None,
                               "scopingSweeps": SCOPING_APP_SWEEPS.get(d)}
-        if "mayhem" in scoping and scoping["mayhem"]["diff"] is not None:
-            scoping["mayhem"]["rents"] = scoping["mayhem"]["diff"] / ATA_RENT_SOL
+        if "mayhem" in scoping:
+            scoping["mayhem"]["rounded"] = d in MAYHEM_ROUNDED
+            if not scoping["mayhem"]["rounded"] and scoping["mayhem"]["diff"] is not None:
+                scoping["mayhem"]["rents"] = scoping["mayhem"]["diff"] / ATA_RENT_SOL
         usdc = scan.get(d)
         days.append({
             "day": d, "values": val, "amounts": amt, "orion": orion, "dl": ref["total"] if ref else None,
@@ -304,6 +311,11 @@ def main(argv):
     if a.json:
         print(json.dumps(r, indent=1))
         return 1 if r["missing"] else 0
+    return print_text(r)
+
+
+def print_text(r):
+    """The text report of compare()'s result; returns the exit code (1: a missing line-day)."""
     print(f"DEV-ONLY R6 acceptance {r['from']}..{r['to']}: PUMP's six lines vs the scoping figures and DefiLlama's "
           "children (DEV-REF); every gap is reported, never failed")
     print(f"{'day':10}  {'curve':>10}  {'ps_sol':>9}  {'ps_usdc':>9}  {'mayhem':>9}  {'terminal':>9}  {'app':>9}  {'orion':>10}  "
@@ -330,7 +342,11 @@ def main(argv):
             for k in ("curve", "mayhem", "terminal"):
                 if k in s:
                     e = s[k]
-                    extra = f", {e['rents']:+.2f} ATA rents" if k == "mayhem" and e.get("rents") is not None else ""
+                    extra = ""
+                    if k == "mayhem" and e.get("rounded"):
+                        extra = ", rounded scoping figure: no rent reading"
+                    elif k == "mayhem" and e.get("rents") is not None:
+                        extra = f", {e['rents']:+.2f} ATA rents"
                     parts.append(f"{k} {sol(e['orion'])} vs {sol(e['scoping'])} ({pct(e['rel'])}{extra})")
             if "app" in s:
                 e = s["app"]
