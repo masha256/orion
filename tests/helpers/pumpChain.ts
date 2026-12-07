@@ -4,7 +4,7 @@ import { loadAsset } from '../../src/config/load.js';
 import type { AssetConfig } from '../../src/config/schema.js';
 import { getAdapter } from '../../src/ingest/adapters/registry.js';
 import { accountKeysOf, type SolanaFullTx } from '../../src/ingest/solana/reader.js';
-import { decodeAmmGlobalConfig, decodeBuybackVault, decodeGlobal, SOL_MINT } from '../../src/ingest/solana/pumpDecode.js';
+import { decodeAmmGlobalConfig, decodeBuybackVault, decodeGlobal, SOL_MINT, USDC_MINT } from '../../src/ingest/solana/pumpDecode.js';
 import type { SourceContext } from '../../src/ingest/types.js';
 import { fakeHttp, type FakeHttp } from './fakeHttp.js';
 import { sourceCtx } from './sourceCtx.js';
@@ -485,4 +485,61 @@ export function terminalAsset(params: Record<string, unknown>, contracts: Record
 export function terminalRun(chain: Chain, o: RunOpts = {}) {
   const params = o.params ?? terminalParams();
   return adapterRun('pump.terminal_fees_daily', terminalAsset(params, o.contracts), chain, params, o);
+}
+
+// ---- pump.app_fees_daily -----------------------------------------------------------------------------------------------
+
+// The app fee (scoping; fixtures app_fee/): the fee wallet KfHbT5 sweeps USDC into the USDC token account 4iWr1P (~400 a
+// day), which also takes non-fee inflows (the 5,000,000 USDC top-up) and pays out (~3.8k txs a day).
+export const APP_FEE_WALLET = 'KfHbT5Jrr5SV3CDkQVCLiSNWyVv5DmuVaCzbAHrzMFQ';
+export const APP_SCAN = '4iWr1Pc2cjnPxTUwbfSUZRGX9ffMAZwqpWyorfca2faN';
+export const APP_FEE_METRIC = 'flow_usd.app_fees';
+export const APP_FEE_SAMPLE = json('app_fee/sample_2026-12-05.json') as SolanaFullTx[];
+export const APP_FEE_EXPECTED = json('app_fee/expected.json') as {
+  sample_fee_sweeps: number; sample_fee_usdc_raw: number; sample_payouts: number;
+  sample_excluded_inflows: { sig: string; usdc_raw: number; signers: string[] }[];
+  full_day_2026_12_05: { fee_sweeps: number; fee_usdc: number };
+};
+export const appFeeParams = (): Record<string, unknown> => ({ fee_wallet: 'app_fee_wallet', scan_account: 'app_fee_usdc_account', valid_from: '2026-10-19T20:17:00Z', days: 3 });
+
+/** An SPL token account's data (165 bytes): mint, owner, amount. */
+export function tokenAccountData(mint: string, owner = 'BNrYNyQZhdGRs8Rvi98WGTjhxab2wFTdGtVjW72RGyh4', amount = 0n): Buffer {
+  const d = Buffer.alloc(165);
+  b58decode(mint).copy(d, 0);
+  b58decode(owner).copy(d, 32);
+  d.writeBigUInt64LE(amount, 64);
+  d.writeUInt8(1, 108); // state: initialized
+  return d;
+}
+
+/** A tx on the scan account's history: a fixture or synthetic body, optionally moved (slot, signature). */
+export interface AppFeeRow { body: unknown; slot?: number; sig?: string; pos?: number; err?: unknown }
+
+/** The txs on 4iWr1P's history, and the scan account's read (USDC token account unless `account` says otherwise). */
+export function appFeeChain(rows: AppFeeRow[], opts: { account?: Buffer | null } = {}): Chain {
+  const c = new Chain();
+  rows.forEach((r, n) => {
+    const body = clone(r.body) as SolanaFullTx;
+    if (r.slot !== undefined) body.slot = r.slot;
+    if (r.sig !== undefined) body.transaction.signatures[0] = r.sig;
+    c.add(APP_SCAN, { signature: body.transaction.signatures[0]!, slot: body.slot, pos: r.pos ?? n + 1, err: r.err ?? body.meta?.err ?? null }, body);
+  });
+  c.reads = [{ slot: HEAD - 300, data: new Map([[APP_SCAN, opts.account === undefined ? tokenAccountData(USDC_MINT) : opts.account]]) }];
+  return c;
+}
+
+/** The 32 real 12-05 txs, each at its own slot. */
+export const appFeeSampleRows = (): AppFeeRow[] => APP_FEE_SAMPLE.map((body) => ({ body }));
+
+export function appFeeAsset(params: Record<string, unknown>, contracts: Record<string, string> = {}): AssetConfig {
+  return {
+    ...pumpBase,
+    contracts: { ...pumpBase.contracts, app_fee_wallet: APP_FEE_WALLET, app_fee_usdc_account: APP_SCAN, ...contracts },
+    metrics: { ...pumpBase.metrics, [APP_FEE_METRIC]: flowMetric('pump.app_fees_daily', params) },
+  } as unknown as AssetConfig;
+}
+
+export function appFeeRun(chain: Chain, o: RunOpts = {}) {
+  const params = o.params ?? appFeeParams();
+  return adapterRun('pump.app_fees_daily', appFeeAsset(params, o.contracts), chain, params, o);
 }

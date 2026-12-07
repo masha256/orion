@@ -19,6 +19,9 @@ import { ADAPTER_ORIGINS } from '../../src/provenance/origin.js';
 import { ADAPTER_SOURCE_TYPES } from '../../src/report/sourceTypes.js';
 import type { FakeHttp } from '../helpers/fakeHttp.js';
 import {
+  APP_FEE_EXPECTED, APP_FEE_METRIC, APP_FEE_SAMPLE, APP_FEE_WALLET, APP_SCAN, appFeeChain, appFeeParams, appFeeRun, appFeeSampleRows, tokenAccountData, type AppFeeRow,
+} from '../helpers/pumpChain.js';
+import {
   AGENT, agentTrade, CASHBACK, FEE_WALLET, MAYHEM_METRIC, mayhemChain, mayhemParams, mayhemRun, mayhemSweep, RESERVED, RESERVED_NAMES, sweepRow, TERMINAL_BUYBACK,
   TERMINAL_EXPECTED, TERMINAL_METRIC, TERMINAL_SWEEPS, terminalChain, terminalParams, terminalRun, TREASURY,
 } from '../helpers/pumpChain.js';
@@ -1052,5 +1055,156 @@ describe('pump.terminal_fees_daily', () => {
     const { price_ref: _omit, ...noRef } = terminalParams();
     expect(v(noRef)).toContain(`price_ref must be ${SOL_REF} (the SOL ref: the series is in SOL)`);
     expect(v({ ...terminalParams(), max_scan_days: 401 })).toContain('max_scan_days: an integer 1..400, not 401');
+  });
+});
+
+// ---- pump.app_fees_daily ---------------------------------------------------------------------------------------------
+
+/** Day 12-05 alone, as Terminal's. */
+const appFeeSettled = (chain: Chain, o: RunOpts = {}) => {
+  const r = appFeeRun(chain, { ...DAY5, ...o });
+  return { ...r, result: settle(r.result) };
+};
+const sigOf = (t: SolanaFullTx) => t.transaction.signatures[0]!;
+/** The sample's fee-wallet-signed sweeps (the first signer is KfHbT5). */
+const APP_SWEEPS = APP_FEE_SAMPLE.filter((t) => accountKeysOf(t)[0] === APP_FEE_WALLET);
+/** A real sweep moved to `slot` under `sig`. */
+const movedSweep = (sig: string, slot: number, i = 0): AppFeeRow => ({ body: APP_SWEEPS[i]!, slot, sig });
+
+describe('pump.app_fees_daily', () => {
+  it('is registered on the log_scan rung (rows onchain by the rung), usdNative, and reads no EVM chain', () => {
+    const a = getAdapter('pump.app_fees_daily');
+    expect(adapterNames()).toContain('pump.app_fees_daily');
+    expect(ADAPTER_SOURCE_TYPES['pump.app_fees_daily']).toBe('log_scan');
+    expect(ADAPTER_ORIGINS['pump.app_fees_daily']).toBeUndefined();
+    expect(a.needsRpc).toBe(false);
+    expect(a.usdNative!(appFeeParams())).toBe(true);
+    expect(chainOfSource(pumpBase, { type: 'adapter', name: 'pump.app_fees_daily', params: appFeeParams() })).toBe('solana:mainnet');
+  });
+
+  it('trimmed 12-05 fixture sums to its README figure (25 sweeps = 12,593.923405 USDC, exact raw)', async () => {
+    expect(APP_SWEEPS).toHaveLength(APP_FEE_EXPECTED.sample_fee_sweeps);
+    const r = appFeeSettled(appFeeChain(appFeeSampleRows()));
+    const v = (await r.result) as Series;
+    expect(v.points.map((p) => p.day)).toEqual(['2026-12-05']);
+    const p = v.points[0]!;
+    expect(APP_FEE_EXPECTED.sample_fee_usdc_raw).toBe(12_593_923_405);
+    expect(p.slice).toMatchObject({ basis: 'fee_wallet_sweeps', mint: USDC_MINT, fee_raw: APP_FEE_EXPECTED.sample_fee_usdc_raw, sweeps: 25 });
+    expect(p.value).toBe(12_593.923405);
+    expect(p.amount).toBeUndefined();
+    expect(v.token).toEqual(USD_TOKEN);
+    expect(v.warnings).toBeUndefined();
+    expect(r.storedAsked).toEqual([APP_FEE_METRIC]);
+    expect(r.priceAsked).toEqual([]);
+    // Every tx of the day read once; the scan account read once (its mint), before any signature page.
+    const methods = methodsOf(r.http);
+    expect(methods.filter((m) => m === 'getTransaction')).toHaveLength(32);
+    expect(methods.filter((m) => m === 'getMultipleAccounts')).toHaveLength(1);
+    expect(methods.indexOf('getMultipleAccounts')).toBeLessThan(methods.indexOf('getSignaturesForAddress'));
+    expect(v.detail).toMatch(/1 day: 25 sweeps by KfHbT5Jrr5SV3CDkQVCLiSNWyVv5DmuVaCzbAHrzMFQ/);
+    expect(v.detail).not.toContain('SECRETKEY');
+  });
+
+  it('counts only fee-wallet-signed USDC inflows (Review Focus 3): the 5,000,000 USDC top-up and the payouts are excluded, listed', async () => {
+    const v = (await appFeeSettled(appFeeChain(appFeeSampleRows())).result) as Series;
+    const p = v.points[0]!;
+    const excluded = [...APP_FEE_EXPECTED.sample_excluded_inflows].sort((a, b) => a.usdc_raw - b.usdc_raw).reverse();
+    expect(excluded.map((e) => e.usdc_raw)).toEqual([5_000_000_000_000, 1000]);
+    expect(p.slice).toEqual({
+      basis: 'fee_wallet_sweeps', mint: USDC_MINT, fee_raw: 12_593_923_405, sweeps: 25, payouts: APP_FEE_EXPECTED.sample_payouts, other_txs: 0,
+      excluded_inflow_raw: 5_000_000_001_000, excluded_inflow_txs: 2,
+      // Oldest first: the top-up (slot 477854955) before the 1000-raw inflow (477911350).
+      excluded_inflows: excluded.map((e) => ({ signature: e.sig, signers: e.signers, usdc_raw: e.usdc_raw })),
+      boundary_slots: [B('2026-12-05'), B('2026-12-06')],
+    });
+    expect(APP_FEE_EXPECTED.sample_payouts).toBe(5);
+    expect(p.value).toBe(12_593.923405);
+  });
+
+  it('a fee-wallet-signed tx that lowers the scan account is a payout, never a negative sweep; no change is other', async () => {
+    const amountOf = (t: SolanaFullTx, side: 'preTokenBalances' | 'postTokenBalances') => t.meta![side]!.find((b) => b.accountIndex === accountKeysOf(t).indexOf(APP_SCAN))!.uiTokenAmount as { amount: string };
+    const out = clone(APP_SWEEPS[0]!);
+    amountOf(out, 'postTokenBalances').amount = (BigInt(amountOf(out, 'preTokenBalances').amount) - 7n).toString();
+    const flat = clone(APP_SWEEPS[1]!);
+    amountOf(flat, 'postTokenBalances').amount = amountOf(flat, 'preTokenBalances').amount;
+    const kept = APP_SWEEPS[2]!;
+    const v = (await appFeeSettled(appFeeChain([{ body: out }, { body: flat }, { body: kept }])).result) as Series;
+    const raw = Number(BigInt(amountOf(kept, 'postTokenBalances').amount) - BigInt(amountOf(kept, 'preTokenBalances').amount));
+    expect(v.points[0]!.slice).toMatchObject({ fee_raw: raw, sweeps: 1, payouts: 1, other_txs: 1, excluded_inflow_txs: 0, excluded_inflows: [] });
+    expect(v.points[0]!.value).toBe(raw / 1e6);
+  });
+
+  it('a day before valid_from is not written, never 0', async () => {
+    // valid_from 2026-10-19T20:17Z: on 10-21 (window 10-18..10-20) only 10-20 is read; 10-18 and 10-19 are not written.
+    const rows = [movedSweep('day19', B('2026-10-19') + 50), movedSweep('day20', B('2026-10-20') + 50, 1)];
+    const r = appFeeSettled(appFeeChain(rows), { now: '2026-10-21T03:00:00.000Z', stored: [] });
+    const v = (await r.result) as Series;
+    expect(v.points.map((p) => p.day)).toEqual(['2026-10-20']);
+    expect(v.points[0]!.slice).toMatchObject({ sweeps: 1 });
+    expect(v.detail).toMatch(/2 days before valid_from 2026-10-19T20:17:00Z not written/);
+    expect(r.http.calls.some((c) => JSON.stringify(c.body).includes('day19'))).toBe(false);
+    // Every day of the window before valid_from: fails before any request, nothing written.
+    const none = appFeeSettled(appFeeChain(rows), { now: '2026-10-20T03:00:00.000Z', stored: [] });
+    await expect(none.result).rejects.toThrow(/pump: no day of the window starts on or after valid_from 2026-10-19T20:17:00Z/);
+    expect(none.http.calls).toHaveLength(0);
+  });
+
+  it('a non-USDC scan account fails before any scan; so does a missing or non-token account', async () => {
+    const sol = appFeeSettled(appFeeChain(appFeeSampleRows(), { account: tokenAccountData(SOL_MINT) }));
+    await expect(sol.result).rejects.toThrow(new RegExp(`pump: scan_account app_fee_usdc_account ${APP_SCAN} is a token account of mint ${SOL_MINT}, not USDC ${USDC_MINT}`));
+    expect(methodsOf(sol.http)).toEqual(['getMultipleAccounts']);
+    await expect(appFeeSettled(appFeeChain(appFeeSampleRows(), { account: null })).result).rejects.toThrow(new RegExp(`pump: scan_account app_fee_usdc_account ${APP_SCAN}: no account`));
+    await expect(appFeeSettled(appFeeChain(appFeeSampleRows(), { account: Buffer.alloc(208) })).result).rejects.toThrow(/is not an SPL token account \(208 bytes, not 165\)/);
+  });
+
+  it('a tx whose scan-account balance is of another mint, or garbled, fails naming the tx', async () => {
+    const t = clone(APP_SWEEPS[0]!);
+    const i = accountKeysOf(t).indexOf(APP_SCAN);
+    t.meta!.postTokenBalances!.find((b) => b.accountIndex === i)!.mint = SOL_MINT;
+    await expect(appFeeSettled(appFeeChain([{ body: t }])).result).rejects.toThrow(new RegExp(`pump: app-fee transaction ${sigOf(t)}: the post token balance of ${APP_SCAN} is of mint ${SOL_MINT}, not USDC`));
+    const g = clone(APP_SWEEPS[0]!);
+    (g.meta!.preTokenBalances!.find((b) => b.accountIndex === i)!.uiTokenAmount as { amount: unknown }).amount = 12.5;
+    await expect(appFeeSettled(appFeeChain([{ body: g }])).result).rejects.toThrow(new RegExp(`pump: app-fee transaction ${sigOf(g)}: a pre token balance \\(account index ${i}\\) has no integer amount`));
+    const none = clone(APP_SWEEPS[0]!);
+    none.meta!.preTokenBalances = none.meta!.preTokenBalances!.filter((b) => b.accountIndex !== i);
+    await expect(appFeeSettled(appFeeChain([{ body: none }])).result).rejects.toThrow(new RegExp(`pump: app-fee transaction ${sigOf(none)} has no pre USDC balance of ${APP_SCAN}`));
+  });
+
+  it('a day with no fee-wallet sweep fails (the sweep path moved?), never 0', async () => {
+    const payoutsOnly = appFeeSampleRows().filter((r) => accountKeysOf(r.body as SolanaFullTx)[0] !== APP_FEE_WALLET);
+    await expect(appFeeSettled(appFeeChain(payoutsOnly)).result).rejects.toThrow(
+      new RegExp(`pump: no USDC sweep signed by ${APP_FEE_WALLET} into ${APP_SCAN} on 2026-12-05 \\(slots ${B('2026-12-05')}\\.\\.${B('2026-12-06')}; 7 txs read: 5 payouts, 2 excluded inflows, 0 other\\)`),
+    );
+  });
+
+  it('validates the txs it reads: outside the day, failed though its row said not; a failed row is not read', async () => {
+    const sig = sigOf(APP_SWEEPS[0]!);
+    const outside = appFeeChain(appFeeSampleRows());
+    (outside.txs.get(sig) as SolanaFullTx).slot = B('2026-12-06');
+    await expect(appFeeSettled(outside).result).rejects.toThrow(new RegExp(`pump: app-fee transaction ${sig} is at slot ${B('2026-12-06')}`));
+    const rows = appFeeSampleRows();
+    rows[0] = { ...rows[0]!, err: { InstructionError: [0, { Custom: 1 }] } };
+    const r = appFeeSettled(appFeeChain(rows));
+    expect(((await r.result) as Series).points[0]!.slice).toMatchObject({ sweeps: 24, fee_raw: 12_593_923_405 - 366_070_300 });
+    expect(r.http.calls.filter((c) => (c.body as { method: string }).method === 'getTransaction').map((c) => (c.body as { params: [string] }).params[0])).not.toContain(sig);
+  });
+
+  it('refuses max_scan_days 0 and a pump.fun host before any request', async () => {
+    const r = appFeeSettled(appFeeChain(appFeeSampleRows()), { params: { ...appFeeParams(), max_scan_days: 0 } });
+    await expect(r.result).rejects.toThrow(/max_scan_days: an integer 1\.\.400, not 0/);
+    expect(r.http.calls).toHaveLength(0);
+    const h = appFeeSettled(appFeeChain(appFeeSampleRows()), { env: { ORION_SOL_RPC_URL: 'https://rpc.pump.fun/x' } });
+    await expect(h.result).rejects.toThrow(/pump\.fun/);
+    expect(h.http.calls).toHaveLength(0);
+  });
+
+  it('validates its params', () => {
+    const v = getAdapter('pump.app_fees_daily').validateParams!;
+    expect(v(appFeeParams(), { prices: loadPrices(ROOT) })).toEqual([]);
+    for (const k of ['fee_wallet', 'scan_account']) expect(v({ ...appFeeParams(), [k]: 'Bad Name' })).toContain(`${k} must be a contract name`);
+    expect(v({ ...appFeeParams(), scan_account: 'app_fee_wallet' })).toContain('fee_wallet and scan_account must be two different contracts');
+    expect(v({ ...appFeeParams(), valid_from: '2026-10-19' })).toContain('valid_from must be an ISO instant like 2026-10-19T20:17:00Z');
+    expect(v({ ...appFeeParams(), price_ref: SOL_REF })).toContain('unknown param "price_ref"');
+    expect(v({ ...appFeeParams(), max_scan_days: 401 })).toContain('max_scan_days: an integer 1..400, not 401');
   });
 });

@@ -61,6 +61,8 @@ export const ADAPTER_SOURCE_TYPES: Readonly<Record<string, SourceType>> = {
   'pump.mayhem_fees_daily': 'log_scan',
   // Terminal's fees from wallet balances at the day boundaries and the fee wallet's sweeps.
   'pump.terminal_fees_daily': 'contract_state',
+  // The app fee from the fee wallet's USDC sweeps in one token account's transactions.
+  'pump.app_fees_daily': 'log_scan',
   'schedule.unlocks_next_year': 'disclosure',
   'solana.token_supply': 'contract_state',
   'solana.owner_balance': 'contract_state',

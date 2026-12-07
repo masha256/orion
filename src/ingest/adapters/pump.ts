@@ -1,5 +1,6 @@
 import { solanaTokenRef, USD_TOKEN, type TokenInfo } from '../../db/prices.js';
 import { base58ByteLength } from '../../prices/config.js';
+import { base58Encode } from '../../prices/offchainMethods.js';
 import { closedDays, dayStartMs } from '../solana/boundary.js';
 import { decodeAmmGlobalConfig, decodeBuybackVault, decodeGlobal, lamportBalances, parseClaimEvents, SOL_MINT, sweepBuybackAmounts, USDC_MINT } from '../solana/pumpDecode.js';
 import { accountKeysOf, solanaReader, type Boundary, type SolanaAccountData, type SolanaFullTx, type SolanaReader } from '../solana/reader.js';
@@ -326,9 +327,13 @@ function validateSwap(p: Record<string, unknown>, ctx?: AdapterValidateContext):
   if (!Array.isArray(p.recipients) || p.recipients.length !== 8 || !p.recipients.every(isName)) out.push('recipients must be a list of 8 contract names');
   else if (new Set(p.recipients).size !== p.recipients.length) out.push('recipients must not name a contract twice');
   if (p.mint !== 'sol' && p.mint !== 'usdc') out.push('mint must be sol or usdc');
-  const v = p.valid_from;
-  if (!(typeof v === 'string' && ISO_INSTANT.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === `${v.slice(0, 19)}.000Z`)) out.push('valid_from must be an ISO instant like 2026-11-25T21:10:00Z');
+  if (!isIsoInstant(p.valid_from)) out.push('valid_from must be an ISO instant like 2026-11-25T21:10:00Z');
   return out;
+}
+
+/** `YYYY-MM-DDTHH:MM:SSZ`, a real instant. */
+function isIsoInstant(v: unknown): v is string {
+  return typeof v === 'string' && ISO_INSTANT.test(v) && !Number.isNaN(Date.parse(v)) && new Date(v).toISOString() === `${v.slice(0, 19)}.000Z`;
 }
 
 /** The first UTC day that starts at or after `validFrom`. */
@@ -875,6 +880,155 @@ async function terminalFeesDaily(ctx: SourceContext, params: Record<string, unkn
   };
 }
 
+// ---- pump.app_fees_daily ---------------------------------------------------------------------------------------------
+
+const APP_FEE = 'pump.app_fees_daily';
+const USDC_DECIMALS = 6;
+/** An SPL token account (classic Token program): mint at bytes 0..32. */
+const SPL_TOKEN_ACCOUNT_SIZE = 165;
+/** The excluded inflows a day's slice lists one by one (all are counted and summed). */
+const LISTED_INFLOWS = 20;
+
+function validateAppFee(p: Record<string, unknown>, ctx?: AdapterValidateContext): string[] {
+  const out = commonParamIssues(p, ['fee_wallet', 'scan_account', 'valid_from'], ctx, { priceRef: false });
+  for (const k of ['fee_wallet', 'scan_account']) if (!isName(p[k])) out.push(`${k} must be a contract name`);
+  if (isName(p.fee_wallet) && p.fee_wallet === p.scan_account) out.push('fee_wallet and scan_account must be two different contracts');
+  if (!isIsoInstant(p.valid_from)) out.push('valid_from must be an ISO instant like 2026-10-19T20:17:00Z');
+  return out;
+}
+
+/** A USDC inflow into the scan account in a tx the fee wallet did not sign: not a fee (a type, so it is slice JSON). */
+type ExcludedInflow = { signature: string; signers: string[]; usdc_raw: number };
+
+/** One tx of the scan account's day: its USDC change there, and whether the fee wallet signed it. */
+type AppFeeTx = { kind: 'sweep'; raw: bigint } | { kind: 'inflow'; inflow: ExcludedInflow; raw: bigint } | { kind: 'payout' } | { kind: 'other' };
+
+/**
+ * The scan account's USDC balance on one side of a tx, from its token balances: every entry for its account index must
+ * be of USDC with an integer amount; none on that side fails (the account is neither created nor closed in a day).
+ */
+function scanUsdc(tx: SolanaFullTx, side: 'pre' | 'post', index: number, scan: string): bigint {
+  const sig = tx.transaction.signatures[0]!;
+  const list = side === 'pre' ? tx.meta?.preTokenBalances : tx.meta?.postTokenBalances;
+  if (!Array.isArray(list)) throw new Error(`pump: app-fee transaction ${sig}: its ${side} token balances are not a list`);
+  let found: bigint | undefined;
+  for (const b of list) {
+    if ((b as { accountIndex?: unknown }).accountIndex !== index) continue;
+    if (b.mint !== USDC_MINT) throw new Error(`pump: app-fee transaction ${sig}: the ${side} token balance of ${scan} is of mint ${String(b.mint)}, not USDC ${USDC_MINT}`);
+    const amount = (b.uiTokenAmount as { amount?: unknown } | undefined)?.amount;
+    if (!(typeof amount === 'string' && /^\d+$/.test(amount))) throw new Error(`pump: app-fee transaction ${sig}: a ${side} token balance (account index ${index}) has no integer amount (${JSON.stringify(amount)})`);
+    if (found !== undefined) throw new Error(`pump: app-fee transaction ${sig}: two ${side} token balances of ${scan}`);
+    found = BigInt(amount);
+  }
+  if (found === undefined) throw new Error(`pump: app-fee transaction ${sig} has no ${side} USDC balance of ${scan}`);
+  return found;
+}
+
+/** Classifies a checked tx of the scan account by the USDC it moved there and its signers. */
+function appFeeTx(tx: SolanaFullTx, scan: string, feeWallet: string): AppFeeTx {
+  const sig = tx.transaction.signatures[0]!;
+  const index = accountKeysOf(tx).indexOf(scan);
+  if (index < 0) throw new Error(`pump: app-fee transaction ${sig} does not hold the scan account ${scan}`);
+  const change = scanUsdc(tx, 'post', index, scan) - scanUsdc(tx, 'pre', index, scan);
+  if (change < 0n) return { kind: 'payout' };
+  if (change === 0n) return { kind: 'other' };
+  const signers = signersOf(tx);
+  if (signers.includes(feeWallet)) return { kind: 'sweep', raw: change };
+  return { kind: 'inflow', raw: change, inflow: { signature: sig, signers, usdc_raw: rawJson(change, `inflow in ${sig}`) } };
+}
+
+/**
+ * pump.fun's app fee per closed UTC day, in USDC at par (usdNative; scoping d-uncovered-fees.md). The fee wallet
+ * (`fee_wallet`, KfHbT5…: in ~1M txs a day, never scanned) sweeps the app's USDC fees into the USDC token account
+ * `scan_account` (4iWr1P…) about 400 times a day. Day d = Σ over 4iWr1P's successful txs in [B(d), B(d+1)) signed by the
+ * fee wallet of 4iWr1P's USDC increase (post − pre token balance). 4iWr1P's other txs are read too (~4.2k a day: each must
+ * be fetched to classify it) but are not fees: an inflow the fee wallet did not sign (e.g. the 5,000,000 USDC treasury
+ * top-up of 12-05) is excluded, counted, summed and listed (`excluded_inflows`, the first 20) in the slice; a decrease (the
+ * ~3.8k payouts a day) is counted (`payouts`), never valued. 4iWr1P's mint is checked (one account read: an SPL token
+ * account of USDC) before any scan, and so is every token balance of it a tx holds; a mismatch fails the read. Days that
+ * start before `valid_from` (4iWr1P's first tx, 2026-10-19 20:17Z) are not written; a day with no sweep by the fee wallet
+ * fails (sweeps run ~400 a day: none means the sweep path moved or the read broke), never 0.
+ *
+ * Acceptance target (T9's acceptance tool checks it live): day 2026-12-05 = 169,612.781983 USDC from 400 sweeps
+ * (scoping, every 4iWr1P tx of the day; app_fee/expected.json); excluded inflows 5,000,000.001 USDC, 3,803 payout txs.
+ */
+async function appFeesDaily(ctx: SourceContext, params: Record<string, unknown>): Promise<SourceValue> {
+  const issues = validateAppFee(params);
+  if (issues.length > 0) throw new Error(`params: ${issues.join('; ')}`);
+  const validFrom = params.valid_from as string;
+  const feeWallet = ctx.contract(params.fee_wallet as string);
+  const scanName = params.scan_account as string;
+  const scan = ctx.contract(scanName);
+  if (base58ByteLength(scan) !== 32) throw new Error(`pump: scan_account ${scanName} ${scan} is not a base58 32-byte Solana address`);
+
+  // 1. The days (R4, R10), none before valid_from: nothing to compute fails before any request.
+  const plan = await planScanDays(ctx, APP_FEE, params, { firstDay: firstDayFrom(validFrom) });
+  if (plan.todo.length === 0) throw new Error(`pump: no day of the window starts on or after valid_from ${validFrom}; nothing to compute`);
+  const reader = pumpReader(ctx, params);
+
+  // 2. The scan account is a USDC token account, before any scan.
+  const { slot, values } = await reader.accounts([scan]);
+  const acct = values[0];
+  if (!acct) throw new Error(`pump: scan_account ${scanName} ${scan}: no account`);
+  if (acct.data.length !== SPL_TOKEN_ACCOUNT_SIZE) throw new Error(`pump: scan_account ${scanName} ${scan} is not an SPL token account (${acct.data.length} bytes, not ${SPL_TOKEN_ACCOUNT_SIZE})`);
+  const mint = base58Encode(acct.data.subarray(0, 32));
+  if (mint !== USDC_MINT) throw new Error(`pump: scan_account ${scanName} ${scan} is a token account of mint ${mint}, not USDC ${USDC_MINT}`);
+
+  const boundary = boundaries(reader);
+  const points: DailyPoint[] = [];
+  const read: string[] = [];
+  for (const day of plan.todo) {
+    const b0 = await boundary(day);
+    const b1 = await boundary(addDays(day, 1));
+    // Oldest first; a failed row is not read. Fetched up to the reader's in-flight limit (R20), checked as each comes.
+    const rows = (await reader.signaturesBetween(scan, b0, b1)).filter((r) => r.err === null).reverse();
+    const txs = await mapConcurrent(rows, FETCH_CONCURRENCY, async (r) => appFeeTx(await windowTx(reader, r.signature, b0, b1, 'app-fee'), scan, feeWallet));
+    let feeRaw = 0n;
+    let sweeps = 0;
+    let payouts = 0;
+    let other = 0;
+    let inflowRaw = 0n;
+    const inflows: ExcludedInflow[] = [];
+    for (const t of txs) {
+      if (t.kind === 'sweep') {
+        feeRaw += t.raw;
+        sweeps++;
+      } else if (t.kind === 'inflow') {
+        inflowRaw += t.raw;
+        inflows.push(t.inflow);
+      } else if (t.kind === 'payout') payouts++;
+      else other++;
+    }
+    if (sweeps === 0) {
+      throw new Error(
+        `pump: no USDC sweep signed by ${feeWallet} into ${scan} on ${day} (slots ${b0.slot}..${b1.slot}; ${rows.length} txs read: ${payouts} payouts, ` +
+          `${inflows.length} excluded inflows, ${other} other); sweeps run ~400 a day: the sweep path moved or the read broke, never 0`,
+      );
+    }
+    points.push({
+      day, value: Number(feeRaw) / 10 ** USDC_DECIMALS,
+      slice: {
+        basis: 'fee_wallet_sweeps', mint: USDC_MINT, fee_raw: rawJson(feeRaw, `${day} sweeps`), sweeps, payouts, other_txs: other,
+        excluded_inflow_raw: rawJson(inflowRaw, `${day} excluded inflows`), excluded_inflow_txs: inflows.length, excluded_inflows: inflows.slice(0, LISTED_INFLOWS),
+        boundary_slots: [b0.slot, b1.slot],
+      },
+    });
+    read.push(`${day}: ${sweeps} sweeps, ${payouts} payouts, ${inflows.length} excluded inflows (${inflowRaw} raw)`);
+  }
+
+  const left = plan.remaining > 0 ? `; ${plan.remaining} missing day${plan.remaining === 1 ? '' : 's'} left for later runs (max_scan_days)` : '';
+  const early = plan.beforeFirst > 0 ? `; ${plan.beforeFirst} day${plan.beforeFirst === 1 ? '' : 's'} before valid_from ${validFrom} not written` : '';
+  return {
+    kind: 'daily_series',
+    points,
+    token: USD_TOKEN,
+    detail:
+      `pump app fees (USDC, ${points.length} day${points.length === 1 ? '' : 's'}: ${points.map((p) => (p.slice as { sweeps: number }).sweeps).reduce((a, b) => a + b, 0)} sweeps by ${feeWallet} into ${scan}): ` +
+      `days ${list(points.map((p) => p.day))}; already stored: ${list(plan.stored)}${left}${early}; ${list(read)}; ` +
+      `${scan} is a USDC token account (read at slot ${slot}); inflows not signed by ${feeWallet} and all outflows are not fees; ${reader.stats.requests} RPC requests`,
+  };
+}
+
 export const pumpAdapters: AdapterDef[] = [
   {
     name: CURVE,
@@ -926,5 +1080,18 @@ export const pumpAdapters: AdapterDef[] = [
       'in SOL, at the day\'s mean SOL price; a negative day is written and warned. Top-ups from other wallets are not visible and count as fees.',
     validateParams: validateTerminal,
     run: terminalFeesDaily,
+  },
+  {
+    name: APP_FEE,
+    needsRpc: false,
+    // USDC at par (plan decision 2).
+    usdNative: () => true,
+    paramsDoc:
+      'fee_wallet: contract name (the app fee wallet that signs the sweeps; never scanned), scan_account: contract name (the USDC token account the sweeps pay, a base58 ' +
+      '32-byte address; its mint is checked), valid_from: ISO instant of the scan account\'s first tx (days starting before it are not written), days? (3; a backfill\'s ' +
+      '--backfill-days instead), max_scan_days? (1..400, default 3), rpc_url_env? (ORION_SOL_RPC_URL). Per day: Σ the scan account\'s USDC increase in its txs ' +
+      'between day boundaries that the fee wallet signed, in dollars; other inflows (excluded, listed) and outflows (payouts, counted) are not fees; a day with no sweep fails.',
+    validateParams: validateAppFee,
+    run: appFeesDaily,
   },
 ];
