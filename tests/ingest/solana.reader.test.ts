@@ -33,6 +33,10 @@ interface Chain {
   transient?: Set<number>;
   times?: Map<number, number>;
   addr?: Record<string, AddrSig[]>;
+  /** slot -> the getBlockTime reads of it (1 = its first) that answer -32009; every other read answers its time. */
+  flaky?: Map<number, Set<number>>;
+  /** A node that answers `before` with the whole block of the cursor still in (it filters by slot <= the cursor's). */
+  sloppyBefore?: boolean;
 }
 
 /** A Solana node over the fake HTTP: getSlot, getBlockTime, getBlock and getSignaturesForAddress ordered by (slot, position). */
@@ -46,6 +50,7 @@ function chainHttp(c: Chain): FakeHttp {
     if (c.transient?.delete(s)) return err(-32009, `Slot ${s} was skipped, or missing in long-term storage`);
     return null;
   };
+  const reads = new Map<number, number>();
   const sigsIn = (address: string) => [...(c.addr?.[address] ?? [])].sort((a, b) => b.slot - a.slot || b.pos - a.pos);
   return fakeHttp({
     [URL_]: (_u: string, body?: unknown) => {
@@ -56,6 +61,9 @@ function chainHttp(c: Chain): FakeHttp {
         case 'getBlockTime': {
           const s = params[0] as number;
           if (s > head) return err(-32004, `Block not available for slot ${s}`);
+          const n = (reads.get(s) ?? 0) + 1;
+          reads.set(s, n);
+          if (c.flaky?.get(s)?.has(n)) return err(-32009, `Slot ${s} was skipped, or missing in long-term storage`);
           return hole(s) ?? ok(timeOf(s));
         }
         case 'getBlock': {
@@ -75,7 +83,7 @@ function chainHttp(c: Chain): FakeHttp {
               ? { slot: Number(opts.before.slice(5)), pos: 0 }
               : Object.values(c.addr ?? {}).flat().find((x) => x.signature === opts.before);
             if (!b) return err(-32602, 'Invalid param: unknown signature');
-            rows = rows.filter((x) => x.slot < b.slot || (x.slot === b.slot && x.pos < b.pos));
+            rows = rows.filter((x) => x.slot < b.slot || (x.slot === b.slot && (c.sloppyBefore === true || x.pos < b.pos)));
           }
           return ok(rows.slice(0, opts.limit).map((x) => ({ signature: x.signature, slot: x.slot, err: x.err, memo: null, blockTime: timeOf(x.slot), confirmationStatus: 'finalized' })));
         }
@@ -128,6 +136,29 @@ describe('solanaReader: exact UTC-day boundaries', () => {
     expect(await r.dayBoundary(DAY5)).toEqual({ slot: S0, signature: `first${S0}`, blockTime: T0 });
   });
 
+  it('a boundary block that answers -32009 once is asked again and stays the boundary (R9)', async () => {
+    // The reads of S0 the search and the reader make on a healthy node; the reader's own is the last one.
+    const healthy = chainHttp({});
+    await solanaReader(healthy, URL_, fakeClock()).dayBoundary(DAY5);
+    const readsOfS0 = calls(healthy, 'getBlockTime').filter((c) => (c.body as { params: [number] }).params[0] === S0).length;
+    expect(readsOfS0).toBeGreaterThan(0);
+    // The same node, but the reader's read of S0 answers -32009 once: re-asked, it answers the block's time.
+    const h = chainHttp({ flaky: new Map([[S0, new Set([readsOfS0])]]) });
+    const r = solanaReader(h, URL_, fakeClock());
+    expect(await r.dayBoundary(DAY5)).toEqual({ slot: S0, signature: `first${S0}`, blockTime: T0 });
+    expect(calls(h, 'getBlockTime').filter((c) => (c.body as { params: [number] }).params[0] === S0)).toHaveLength(readsOfS0 + 1);
+  });
+
+  it('a slot that answers -32009 twice counts as skipped', async () => {
+    // S0 is produced but the node keeps answering -32009 from the reader's read on; S0 + 1 is then the first block it
+    // sees at or after 00:00:00Z.
+    const healthy = chainHttp({});
+    await solanaReader(healthy, URL_, fakeClock()).dayBoundary(DAY5);
+    const readsOfS0 = calls(healthy, 'getBlockTime').filter((c) => (c.body as { params: [number] }).params[0] === S0).length;
+    const h = chainHttp({ flaky: new Map([[S0, new Set([readsOfS0, readsOfS0 + 1])]]) });
+    await expect(solanaReader(h, URL_, fakeClock()).dayBoundary(DAY5)).rejects.toThrow(/now answers as skipped/);
+  });
+
   it('fails when the day has no finalized block yet', async () => {
     const r = solanaReader(chainHttp({ head: S0 - 10 }), URL_, fakeClock());
     await expect(r.dayBoundary(DAY5)).rejects.toThrow(/no finalized block at or after 2026-12-05T00:00:00.000Z/);
@@ -174,6 +205,18 @@ describe('solanaReader: signatures between two boundaries', () => {
     const got = await r.signaturesBetween(A, await r.dayBoundary(DAY5), await r.dayBoundary(DAY6));
     expect(got.map(sigOf)).toEqual([`s${S0 + 9}_1`, `s${S0 + 5}_1`]);
     expect(calls(h, 'getSignaturesForAddress')).toHaveLength(1);
+  });
+
+  it('drops a row of the until boundary block a node returns after the cursor (slot < until.slot)', async () => {
+    // A node that answers `before` = the boundary block's first tx with that block's later txs still in: the guard drops them.
+    const list = [sig(S0 + 5, 1, 1), sig(S1 - 1, 1, 2), sig(S1, 1, 3), sig(S1, 2, 4), sig(S1 + 1, 1, 5)];
+    const h = chainHttp({ addr: { [A]: list }, sloppyBefore: true });
+    const r = solanaReader(h, URL_, fakeClock());
+    const until = await r.dayBoundary(DAY6);
+    const page = await h.postJson(URL_, { jsonrpc: '2.0', id: 1, method: 'getSignaturesForAddress', params: [A, { limit: 1000, commitment: 'finalized', before: until.signature }] });
+    expect((page as { result: { slot: number }[] }).result.filter((x) => x.slot === S1)).toHaveLength(2);
+    const got = await r.signaturesBetween(A, await r.dayBoundary(DAY5), until);
+    expect(got.map(sigOf)).toEqual([`s${S1 - 1}_1`, `s${S0 + 5}_1`]);
   });
 
   it('adjacent days share no signature', async () => {

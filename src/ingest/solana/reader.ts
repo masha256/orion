@@ -129,6 +129,9 @@ function isRateLimitedReply(reply: unknown): boolean {
   return typeof e === 'object' && e !== null && e.code === RATE_LIMITED_RPC_CODE;
 }
 
+/** "Slot N was skipped, or missing in long-term storage": re-asked once before it counts as skipped (R9). */
+const MISSING_IN_STORAGE_CODE = -32009;
+
 const isSkippedSlot = (err: unknown) => err instanceof SolanaRpcError && err.code !== null && SKIPPED_SLOT_CODES.has(err.code);
 
 export function solanaReader(http: HttpTransport, url: string, opts: SolanaReaderOptions = {}): SolanaReader {
@@ -136,6 +139,9 @@ export function solanaReader(http: HttpTransport, url: string, opts: SolanaReade
   const limiter = rateLimiter(opts.maxRps ?? 8, opts.maxInFlight ?? 4, sleep, opts.now ?? Date.now);
   const stats = { requests: 0 };
   // Every request, the composed slot search's included, is one limited POST; a 429 / -32429 waits outside the limiter.
+  // The HTTP transport retries an HTTP 429 itself (createHttpTransport: a few attempts, Retry-After honoured) before it
+  // throws, and those retries run inside each of this backoff's attempts: a 429 storm costs more requests and time than
+  // 1+2+4+8 s, but stays bounded and only on the failure path (accepted, R7). stats.requests counts this layer's POSTs.
   const limited: HttpTransport = {
     async getJson() {
       throw new Error('the Solana reader only posts JSON-RPC');
@@ -163,14 +169,21 @@ export function solanaReader(http: HttpTransport, url: string, opts: SolanaReade
   const price = solanaPriceTransport(limited, url);
   const call = (method: string, params: unknown[]) => solanaCall(limited, url, method, params);
 
-  /** A block's time; null when the slot produced no block. */
+  /**
+   * A block's time; null when the slot produced no block. A -32009 ("missing in long-term storage") can be a node's
+   * transient answer for a produced block, so it is asked once more before the slot counts as skipped (R9): a boundary
+   * taken one block late moves real balances.
+   */
   const blockTime = async (slot: number): Promise<number | null> => {
-    try {
-      const t = await call('getBlockTime', [slot]);
-      return typeof t === 'number' ? t : null;
-    } catch (err) {
-      if (isSkippedSlot(err)) return null;
-      throw err;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        const t = await call('getBlockTime', [slot]);
+        return typeof t === 'number' ? t : null;
+      } catch (err) {
+        if (attempt === 0 && err instanceof SolanaRpcError && err.code === MISSING_IN_STORAGE_CODE) continue;
+        if (isSkippedSlot(err)) return null;
+        throw err;
+      }
     }
   };
 
