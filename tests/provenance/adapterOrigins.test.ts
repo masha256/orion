@@ -297,8 +297,8 @@ const SAMPLES: Record<string, () => Promise<SourceValue>> = {
       citation: { url: 'https://blockworks.com/token-transparency/filing/pump', quote: 'then vest linearly over three years to July 2029' },
       schedules: [{ label: 'team', tokens: 150e9, linear: { start: '2026-07-12', years: 3 } }],
     }),
-  // No day left to compute (all three stored): the vault reads and the live sweeper check only (three requests).
-  'pump.curve_fees_daily': async () => curveRun(curveChain({ lamports: {} }), { stored: ['2026-12-04', '2026-12-05', '2026-12-06'] }).result,
+  // All three days stored: yesterday (12-06) alone is read again (R10), 8 vaults × 1 SOL of inflow.
+  'pump.curve_fees_daily': async () => curveRun(curveChain({ lamports: { '2026-12-06': 1e9, '2026-12-07': 2e9 } }), { stored: ['2026-12-04', '2026-12-05', '2026-12-06'] }).result,
   'solana.token_supply': async () => getAdapter('solana.token_supply').run(solCtx(), { mint: 'token' }),
   'solana.owner_balance': async () => getAdapter('solana.owner_balance').run(solCtx(), { mint: 'token', owner: 'burn_wallet_a' }),
   'solana.supply_less_owners': async () => getAdapter('solana.supply_less_owners').run(solCtx(), { mint: 'token', subtract: ['burn_wallet_a'] }),

@@ -17,7 +17,7 @@ import { ADAPTER_ORIGINS } from '../../src/provenance/origin.js';
 import { ADAPTER_SOURCE_TYPES } from '../../src/report/sourceTypes.js';
 import type { FakeHttp } from '../helpers/fakeHttp.js';
 import {
-  accountsRead, B, BUYBACK_WALLET, Chain, CLAIMS, clone, curveChain, curveRun, HEAD, METRIC, PARAMS, pumpBase, ROOT, snapData, snapTotal, SOL, SOL_REF,
+  accountsRead, B, b58decode, BUYBACK_WALLET, Chain, CLAIMS, clone, curveChain, curveRun, HEAD, METRIC, PARAMS, pumpBase, ROOT, snapData, snapTotal, SOL, SOL_REF,
   SWEEP_TX, SWEEPER, sweepEventLog, tx, txOf, vaultData, VAULT_NAMES, VAULTS, type CurveWorld, type RunOpts,
 } from '../helpers/pumpChain.js';
 
@@ -252,29 +252,58 @@ describe('pump.curve_fees_daily', () => {
     await expect(run(c, { stored: ['2026-12-04', '2026-12-05'] }).result).rejects.toThrow(new RegExp(`buyback_vault_6 ${VAULTS[5]}: no account`));
   });
 
-  it('routine run: computes only the window days the metric does not hold (R4)', async () => {
-    const c = curveChain({ lamports: { '2026-12-05': 2 * SOL, '2026-12-06': 3 * SOL } });
+  it('routine run: computes the window days the metric does not hold, and yesterday always (R4, R10)', async () => {
+    const c = curveChain({ lamports: { '2026-12-05': 2 * SOL, '2026-12-06': 3 * SOL, '2026-12-07': 3 * SOL } });
     const { result } = run(c, { stored: ['2026-12-04', '2026-12-06'] });
     const v = (await result) as Series;
-    expect(v.points.map((p) => p.day)).toEqual(['2026-12-05']);
+    expect(v.points.map((p) => p.day)).toEqual(['2026-12-05', '2026-12-06']);
     expect(v.points[0]!.amount).toBeCloseTo(8 * 1 * 2, 9); // 8 vaults × 1 SOL more, no sweep: 8 SOL × 10000/5000
-    expect(v.detail).toMatch(/already stored: 2026-12-04, 2026-12-06/);
+    expect(v.points[1]!.amount).toBe(0); // yesterday re-read although stored: no change, no sweep
+    expect(v.detail).toMatch(/already stored: 2026-12-04;/);
   });
 
-  it('a backfill skips stored days and computes the rest of its window (R4, decision 3)', async () => {
-    // --backfill-days 5: 12-02 .. 12-06; four stored, so only 12-03 is read.
-    const c = curveChain({ lamports: { '2026-12-03': 1 * SOL, '2026-12-04': 1.5 * SOL } });
+  it('every window day stored: yesterday alone is recomputed, so the series is never empty (R10)', async () => {
+    const all = run(curveChain(DAY6_WORLD), { stored: ['2026-12-04', '2026-12-05', '2026-12-06'] });
+    const v = (await all.result) as Series;
+    expect(v.points.map((p) => p.day)).toEqual(['2026-12-06']);
+    expect(v.points[0]!.amount).toBeCloseTo(6851.2, 9);
+    expect(v.detail).toMatch(/already stored: 2026-12-04, 2026-12-05;/);
+    expect(all.priceAsked).toEqual([{ ref: SOL_REF, fromMs: Date.parse('2026-12-06T00:00:00Z'), toMs: Date.parse('2026-12-07T00:00:00Z') }]);
+  });
+
+  it('a backfill skips stored days and computes the rest of its window, plus yesterday (R4, R10, decision 3)', async () => {
+    // --backfill-days 5: 12-02 .. 12-06; four stored, so 12-03 and yesterday are read.
+    const c = curveChain({ lamports: { '2026-12-03': 1 * SOL, '2026-12-04': 1.5 * SOL, '2026-12-06': 2 * SOL, '2026-12-07': 2 * SOL } });
     const { result, priceAsked } = run(c, { stored: ['2026-12-02', '2026-12-04', '2026-12-05', '2026-12-06'], backfillDays: 5 });
     const v = (await result) as Series;
-    expect(v.points.map((p) => p.day)).toEqual(['2026-12-03']);
+    expect(v.points.map((p) => p.day)).toEqual(['2026-12-03', '2026-12-06']);
     expect(v.points[0]!.amount).toBeCloseTo(8 * 0.5 * 2, 9);
-    expect(priceAsked).toEqual([{ ref: SOL_REF, fromMs: Date.parse('2026-12-03T00:00:00Z'), toMs: Date.parse('2026-12-04T00:00:00Z') }]);
-    // Every day stored: nothing is read but the sweeper check, and no day is written.
-    const all = run(curveChain({ lamports: {} }), { stored: ['2026-12-04', '2026-12-05', '2026-12-06'] });
-    const none = (await all.result) as Series;
-    expect(none.points).toEqual([]);
-    expect(none.detail).toMatch(/no day to compute/);
-    expect(methodsOf(all.http).filter((m) => m !== 'getMultipleAccounts' && m !== 'getSignaturesForAddress')).toEqual([]);
+    expect(priceAsked).toEqual([{ ref: SOL_REF, fromMs: Date.parse('2026-12-03T00:00:00Z'), toMs: Date.parse('2026-12-07T00:00:00Z') }]);
+  });
+
+  /** Vault balances at every boundary from `from` to 12-07 (one SOL more each day), for the capped backfills. */
+  const everyDay = (from: string): CurveWorld => {
+    const lamports: Record<string, number> = {};
+    for (let d = from, k = 1; d <= '2026-12-07'; d = new Date(Date.parse(`${d}T00:00:00Z`) + 86_400_000).toISOString().slice(0, 10), k++) lamports[d] = k * SOL;
+    return { lamports };
+  };
+
+  it('a first run of 90 days computes at most max_scan_days (default 3): the oldest missing and yesterday (R10)', async () => {
+    const { result } = run(curveChain(everyDay('2026-09-08')), { backfillDays: 90 });
+    const v = (await result) as Series;
+    expect(v.points.map((p) => p.day)).toEqual(['2026-09-08', '2026-09-09', '2026-12-06']);
+    expect(v.detail).toMatch(/87 missing days left for later runs/);
+  });
+
+  it('max_scan_days raises the cap (10: nine oldest missing and yesterday)', async () => {
+    const { result } = run(curveChain(everyDay('2026-09-08')), { backfillDays: 90, params: { ...PARAMS, max_scan_days: 10 } });
+    const v = (await result) as Series;
+    expect(v.points).toHaveLength(10);
+    expect(v.points.map((p) => p.day).slice(0, 9)).toEqual(['2026-09-08', '2026-09-09', '2026-09-10', '2026-09-11', '2026-09-12', '2026-09-13', '2026-09-14', '2026-09-15', '2026-09-16']);
+    expect(v.points.at(-1)!.day).toBe('2026-12-06');
+    // max_scan_days 1: yesterday only, never dropped by the cap.
+    const one = (await run(curveChain(everyDay('2026-09-08')), { backfillDays: 90, params: { ...PARAMS, max_scan_days: 1 } }).result) as Series;
+    expect(one.points.map((p) => p.day)).toEqual(['2026-12-06']);
   });
 
   it('an unpriced day (fewer than 24 SOL hours) is skipped and named, before any chain read for it; none priced fails', async () => {
@@ -300,6 +329,41 @@ describe('pump.curve_fees_daily', () => {
     await expect(run(c, { stored: ['2026-12-04', '2026-12-05'] }).result).rejects.toThrow(new RegExp(`pump: tx odd swept ${stranger}, not a configured vault`));
   });
 
+  it('a vault whose authority is not the configured sweeper fails by name (rotation?)', async () => {
+    const c = curveChain(DAY6_WORLD);
+    const other = 'Fso3Ggq2Um1pQT6Uzq8wDicgRh62vANYZUT8uqJd2fXh';
+    const swapped = (i: number) => {
+      const d = vaultData(i);
+      if (i === 4) b58decode(other).copy(d, 8);
+      return d;
+    };
+    c.reads = [accountsRead(HEAD - 300, { vault: swapped })];
+    const { result, http } = run(c, { stored: ['2026-12-04', '2026-12-05'] });
+    await expect(result).rejects.toThrow(new RegExp(`pump: buyback_vault_5 ${VAULTS[4]}: authority ${other} is not the sweeper vault_sweeper ${SWEEPER} \\(rotation\\?\\)`));
+    expect(methodsOf(http)).toEqual(['getMultipleAccounts']);
+  });
+
+  it('a sweeper tx in which a configured vault loses lamports without a SweepBuyback event fails naming tx and vault', async () => {
+    const c = curveChain(DAY6_WORLD);
+    const slot = B('2026-12-06') + 11;
+    const body = txOf('silent', slot, [SWEEPER, BUYBACK_WALLET, VAULTS[2]!], [SOL, SOL, 5 * SOL], [SOL - 5000, 3 * SOL, 3 * SOL], ['Program log: Instruction: SweepBuyback']);
+    c.add(SWEEPER, { signature: 'silent', slot, pos: 2, err: null }, body);
+    await expect(run(c, { stored: ['2026-12-04', '2026-12-05'] }).result).rejects.toThrow(new RegExp(`pump: sweeper tx silent: buyback_vault_3 ${VAULTS[2]} lost 2000000000 lamports with no SweepBuyback event for it`));
+  });
+
+  it('a boundary balance tx that failed or is not before the boundary block fails, though its signature row said otherwise', async () => {
+    const failed = curveChain(DAY6_WORLD);
+    const v0 = VAULTS[0]!;
+    const sig = 'bal_2026-12-06_0';
+    const t = failed.txs.get(sig) as { meta: { err: unknown }; slot: number };
+    failed.txs.set(sig, { ...t, meta: { ...t.meta, err: { InstructionError: [0, { Custom: 1 }] } } });
+    await expect(run(failed, { stored: ['2026-12-04', '2026-12-05'] }).result).rejects.toThrow(new RegExp(`pump: transaction ${sig} of buyback_vault_1 ${v0} failed on chain`));
+    const late = curveChain(DAY6_WORLD);
+    const t2 = late.txs.get(sig) as { slot: number };
+    late.txs.set(sig, { ...t2, slot: B('2026-12-06') });
+    await expect(run(late, { stored: ['2026-12-04', '2026-12-05'] }).result).rejects.toThrow(new RegExp(`pump: transaction ${sig} of buyback_vault_1 ${v0} is at slot ${B('2026-12-06')}, not before the boundary slot ${B('2026-12-06')}`));
+  });
+
   it('a decreasing day (inflow < 0) fails rather than write a negative fee', async () => {
     const c = curveChain({ lamports: { '2026-12-06': 5 * SOL, '2026-12-07': 1 * SOL } });
     await expect(run(c, { stored: ['2026-12-04', '2026-12-05'] }).result).rejects.toThrow(/pump: vault inflow on 2026-12-06 is negative/);
@@ -307,11 +371,11 @@ describe('pump.curve_fees_daily', () => {
 });
 
 describe('pump.curve_fees_daily: the live sweeper check (R6)', () => {
-  /** No day to compute; the start read before the real SweepBuyback, the end read after it. */
+  /** The start read before the real SweepBuyback, the end read after it. */
   function sweepWindow(endTotals: (i: number) => bigint, withSweep = true): Chain {
-    const c = new Chain();
+    // Yesterday (12-06) is always read (R10): its boundaries hold balances; the real sweep falls inside it.
+    const c = curveChain({ lamports: { '2026-12-06': SOL, '2026-12-07': SOL } });
     const sweepSlot = SWEEP_TX.slot;
-    c.head = sweepSlot + 50;
     if (withSweep) c.add(SWEEPER, { signature: SWEEP_TX.transaction.signatures[0]!, slot: sweepSlot, pos: 1, err: null }, SWEEP_TX);
     c.add(SWEEPER, { signature: 'before_start', slot: sweepSlot - 20, pos: 1, err: null }, txOf('before_start', sweepSlot - 20, [SWEEPER], [SOL], [SOL]));
     const swept = sweepBuybackAmounts(SWEEP_TX);
@@ -356,5 +420,7 @@ describe('pump.curve_fees_daily: own RPC only, valid params', () => {
     expect(v({ ...PARAMS, sweeper: undefined })).toContain('sweeper must be a contract name');
     expect(v({ ...PARAMS, days: 0 })).toContain('days must be a whole number of days, at least 1');
     expect(v({ ...PARAMS, extra: 1 })).toContain('unknown param "extra"');
+    expect(v({ ...PARAMS, max_scan_days: 400 }, { prices })).toEqual([]);
+    for (const bad of [0, 401, 2.5, '3']) expect(v({ ...PARAMS, max_scan_days: bad })).toContain(`max_scan_days: an integer 1..400, not ${JSON.stringify(bad)}`);
   });
 });

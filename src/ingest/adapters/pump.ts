@@ -5,6 +5,7 @@ import { solanaReader, type Boundary, type SolanaAccountData, type SolanaReader 
 import { addDays } from '../time.js';
 import { DEFAULT_SOL_RPC_ENV, solanaRpcUrl } from '../transport/solana.js';
 import type { DailyPoint, SourceContext, SourceValue } from '../types.js';
+import { intIn } from './dates.js';
 import { metricOf } from './pool.js';
 import type { AdapterDef, AdapterValidateContext } from './registry.js';
 import { dailyMeanChainPrice } from './solana.js';
@@ -13,7 +14,8 @@ import { dailyMeanChainPrice } from './solana.js';
  * PUMP's revenue read where pump.fun's fees drain to on Solana (Phase 3 R6, RET-22), over our own RPC only
  * (`ORION_SOL_RPC_URL`; the reader refuses a pump.fun host before any request, R8). Each adapter computes closed UTC days
  * between day boundaries (`SolanaReader.dayBoundary`: the first block at/after 00:00:00Z), never from run-time deltas,
- * and only the days of its window its metric does not already hold (Ruling R4: finalized chain data is not re-read).
+ * and only the days of its window its metric does not already hold plus yesterday, at most `max_scan_days` a run
+ * (`planScanDays`, Rulings R4, R10).
  * One reader per adapter run, used sequentially. SOL lines carry token SOL: `amount` in SOL, `value` = amount × the
  * day's mean of its 24 hourly SOL/USD chain prices (`params.price_ref`, in the asset's config hash: Ruling R3).
  */
@@ -21,6 +23,8 @@ import { dailyMeanChainPrice } from './solana.js';
 const MS_PER_DAY = 86_400_000;
 const LAMPORTS_PER_SOL = 1e9;
 const DEFAULT_DAYS = 3;
+export const DEFAULT_MAX_SCAN_DAYS = 3;
+export const MAX_SCAN_DAYS = 400;
 export const SOL_REF = solanaTokenRef(SOL_MINT);
 export const SOL_TOKEN: TokenInfo = { tokenRef: SOL_REF, symbol: 'SOL', decimals: 9, coingeckoId: null };
 
@@ -28,10 +32,11 @@ export const SOL_TOKEN: TokenInfo = { tokenRef: SOL_REF, symbol: 'SOL', decimals
 
 const isName = (x: unknown): x is string => typeof x === 'string' && /^[a-z0-9_]+$/.test(x);
 
-/** Common param checks: unknown keys, `days`, `rpc_url_env`, and `price_ref` = the SOL ref with a prices.yaml entry. */
+/** Common param checks: unknown keys, `days`, `max_scan_days`, `rpc_url_env`, and `price_ref` = the SOL ref with a prices.yaml entry. */
 export function commonParamIssues(p: Record<string, unknown>, known: string[], ctx?: AdapterValidateContext, opts: { priceRef?: boolean } = {}): string[] {
-  const out = Object.keys(p).filter((k) => ![...known, 'days', 'rpc_url_env', ...(opts.priceRef === false ? [] : ['price_ref'])].includes(k)).map((k) => `unknown param "${k}"`);
+  const out = Object.keys(p).filter((k) => ![...known, 'days', 'max_scan_days', 'rpc_url_env', ...(opts.priceRef === false ? [] : ['price_ref'])].includes(k)).map((k) => `unknown param "${k}"`);
   if (p.days !== undefined && !(Number.isInteger(p.days) && (p.days as number) >= 1)) out.push('days must be a whole number of days, at least 1');
+  if (p.max_scan_days !== undefined && !intIn(p.max_scan_days, 1, MAX_SCAN_DAYS)) out.push(`max_scan_days: an integer 1..${MAX_SCAN_DAYS}, not ${JSON.stringify(p.max_scan_days)}`);
   if (p.rpc_url_env !== undefined && !(typeof p.rpc_url_env === 'string' && /^[A-Z][A-Z0-9_]*$/.test(p.rpc_url_env))) out.push('rpc_url_env must be an environment variable name');
   if (opts.priceRef !== false) {
     if (p.price_ref !== SOL_REF) out.push(`price_ref must be ${SOL_REF} (the SOL ref: the series is in SOL)`);
@@ -49,22 +54,30 @@ export function pumpReader(ctx: SourceContext, params: Record<string, unknown>):
 export interface DayPlan {
   /** The closed days of the window, oldest first. */
   window: string[];
-  /** Those the metric already holds: not read again (R4). */
+  /** The window days the metric already holds and this run does not read again (R4; yesterday is never one). */
   stored: string[];
-  /** Those left to compute, oldest first. */
+  /** The days to compute, oldest first: the oldest missing ones and yesterday, at most `max_scan_days`. */
   todo: string[];
+  /** Missing window days past the cap, left for later runs. */
+  remaining: number;
 }
 
 /**
- * The closed UTC days of the window (`ctx.backfillDays` on a backfill, else `params.days`, default 3) that the adapter's
- * own metric does not hold yet (Ruling R4: every run, routine or backfill). The metric is the one whose source carries
- * these params (`metricOf`, as the pool scan).
+ * The days a pump adapter computes this run (Rulings R4, R10; the pool scan's planner): the closed UTC days of the
+ * window (`ctx.backfillDays` on a backfill, else `params.days`, default 3) that the adapter's own metric does not hold,
+ * plus yesterday always (so a rerun's series is never empty), oldest first, capped at `params.max_scan_days` (default 3):
+ * yesterday and the oldest missing days up to the cap, so the cap never drops yesterday. The metric is the one whose
+ * source carries these params (`metricOf`, as the pool scan).
  */
-export async function planDays(ctx: SourceContext, name: string, params: Record<string, unknown>): Promise<DayPlan> {
+export async function planScanDays(ctx: SourceContext, name: string, params: Record<string, unknown>): Promise<DayPlan> {
   const n = ctx.backfillDays ?? (typeof params.days === 'number' ? params.days : DEFAULT_DAYS);
   const window = closedDays(ctx.nowIso, n);
+  const yesterday = closedDays(ctx.nowIso, 1)[0]!;
   const have = ctx.storedFlowDays ? await ctx.storedFlowDays(metricOf(ctx, name, params)) : new Set<string>();
-  return { window, stored: window.filter((d) => have.has(d)), todo: window.filter((d) => !have.has(d)) };
+  const missing = window.filter((d) => d !== yesterday && !have.has(d));
+  const cap = typeof params.max_scan_days === 'number' ? params.max_scan_days : DEFAULT_MAX_SCAN_DAYS;
+  const todo = [...missing.slice(0, cap - 1), yesterday].sort();
+  return { window, stored: window.filter((d) => d !== yesterday && have.has(d)), todo, remaining: missing.length - (todo.length - 1) };
 }
 
 /**
@@ -100,12 +113,17 @@ export function boundaries(reader: SolanaReader): (day: string) => Promise<Bound
   };
 }
 
-/** An account's lamports at a boundary: its postBalance in its newest successful tx before the boundary block (R5). */
+/**
+ * An account's lamports at a boundary: its postBalance in its newest successful tx before the boundary block (R5). The
+ * fetched tx itself must have succeeded and sit before the boundary slot, whatever its signature row said.
+ */
 export async function lamportsAt(reader: SolanaReader, address: string, label: string, at: Boundary): Promise<bigint> {
   const last = await reader.lastSuccessBefore(address, at);
   if (last === null) throw new Error(`pump: ${label} ${address} has no successful transaction before slot ${at.slot}`);
   const tx = await reader.transaction(last.signature);
   if (tx === null) throw new Error(`pump: transaction ${last.signature} of ${label} ${address} was not found`);
+  if (tx.meta?.err !== null) throw new Error(`pump: transaction ${last.signature} of ${label} ${address} failed on chain (${JSON.stringify(tx.meta?.err ?? 'no meta')}), its signature row said it succeeded`);
+  if (!(typeof tx.slot === 'number' && tx.slot < at.slot)) throw new Error(`pump: transaction ${last.signature} of ${label} ${address} is at slot ${tx.slot}, not before the boundary slot ${at.slot}`);
   const b = lamportBalances(tx).get(address);
   if (b === undefined) throw new Error(`pump: transaction ${last.signature} does not hold ${label} ${address}`);
   return b.post;
@@ -144,16 +162,27 @@ async function readVaults(reader: SolanaReader, vaults: VaultRef[], extra: strin
   return { slot, extra: values.slice(0, extra.length), vaults: values.slice(extra.length) };
 }
 
-/** Each vault's total_claimed, decoded by name: a missing account or a bad layout fails the read. */
-function decodeVaults(vaults: VaultRef[], values: (SolanaAccountData | null)[]): bigint[] {
+/**
+ * Each vault's total_claimed, decoded by name: a missing account or a bad layout fails the read, and so does (when
+ * `sweeper` is given) an authority other than the configured sweeper: the days are scanned for its sweeps only.
+ */
+function decodeVaults(vaults: VaultRef[], values: (SolanaAccountData | null)[], sweeper?: VaultRef): bigint[] {
   return vaults.map((v, i) => {
     const a = values[i];
     if (!a) throw new Error(`pump: ${v.name} ${v.address}: no account`);
-    return decodeBuybackVault(a.data, `${v.name} ${v.address}`).totalClaimed;
+    const vault = decodeBuybackVault(a.data, `${v.name} ${v.address}`);
+    if (sweeper && vault.authority !== sweeper.address) {
+      throw new Error(`pump: ${v.name} ${v.address}: authority ${vault.authority} is not the sweeper ${sweeper.name} ${sweeper.address} (rotation?)`);
+    }
+    return vault.totalClaimed;
   });
 }
 
-/** Σ lamports the sweeper's successful txs in `sigs` swept out of the configured vaults (a sweep of any other fails). */
+/**
+ * Σ lamports the sweeper's successful txs in `sigs` swept out of the configured vaults. A sweep of any other vault fails,
+ * and so does a tx in which a configured vault loses lamports with no SweepBuyback event for it (the outflow would
+ * otherwise go uncounted).
+ */
 async function sweptBy(reader: SolanaReader, sigs: { signature: string; err: unknown }[], vaults: VaultRef[]): Promise<{ lamports: bigint; sweeps: number }> {
   const known = new Set(vaults.map((v) => v.address));
   let lamports = 0n;
@@ -163,6 +192,13 @@ async function sweptBy(reader: SolanaReader, sigs: { signature: string; err: unk
     const tx = await reader.transaction(s.signature);
     if (tx === null) throw new Error(`pump: sweeper transaction ${s.signature} was not found`);
     const moved = sweepBuybackAmounts(tx);
+    const balances = lamportBalances(tx);
+    for (const v of vaults) {
+      const b = balances.get(v.address);
+      if (b && b.pre > b.post && !moved.has(v.address)) {
+        throw new Error(`pump: sweeper tx ${s.signature}: ${v.name} ${v.address} lost ${b.pre - b.post} lamports with no SweepBuyback event for it`);
+      }
+    }
     for (const [vault, amount] of moved) {
       if (!known.has(vault)) throw new Error(`pump: tx ${s.signature} swept ${vault}, not a configured vault (rotation?)`);
       lamports += amount;
@@ -188,7 +224,8 @@ async function curveFeesDaily(ctx: SourceContext, params: Record<string, unknown
   const globalName = params.global as string;
   const global = ctx.contract(globalName);
   const vaults: VaultRef[] = (params.vaults as string[]).map((name) => ({ name, address: ctx.contract(name) }));
-  const sweeper = ctx.contract(params.sweeper as string);
+  const sweeperRef: VaultRef = { name: params.sweeper as string, address: ctx.contract(params.sweeper as string) };
+  const sweeper = sweeperRef.address;
   const reader = pumpReader(ctx, params);
 
   // 1. Global and the vaults, now: the vault list must be the config's, and bps is read on chain every run.
@@ -198,13 +235,13 @@ async function curveFeesDaily(ctx: SourceContext, params: Record<string, unknown
   const decoded = decodeGlobal(g.data, `pump Global ${globalName} ${global}`);
   const differ = vaults.flatMap((v, i) => (decoded.buybackFeeRecipients[i] === v.address ? [] : [`${v.name}: config ${v.address}, Global ${decoded.buybackFeeRecipients[i]}`]));
   if (differ.length > 0) throw new Error(`pump: Global buyback_fee_recipients differ from config (rotation?): ${differ.join('; ')}`);
-  const startTotals = decodeVaults(vaults, start.vaults);
+  const startTotals = decodeVaults(vaults, start.vaults, sweeperRef);
   const bps = decoded.buybackBps;
 
-  // 2. The days to compute (R4), priced first: an unpriced day is not read from the chain.
-  const plan = await planDays(ctx, CURVE, params);
+  // 2. The days to compute (R4, R10), priced first: an unpriced day is not read from the chain.
+  const plan = await planScanDays(ctx, CURVE, params);
   const { priced, unpriced } = await solDayPrices(ctx, params.price_ref as string, plan.todo);
-  if (plan.todo.length > 0 && priced.size === 0) throw new Error(`no day has its 24 chain prices of ${SOL_REF} (${unpriced.join(', ')}); no day was priced`);
+  if (priced.size === 0) throw new Error(`no day has its 24 chain prices of ${SOL_REF} (${unpriced.join(', ')}); no day was priced`);
 
   const boundary = boundaries(reader);
   const lamports = new Map<string, Promise<bigint>>();
@@ -252,14 +289,14 @@ async function curveFeesDaily(ctx: SourceContext, params: Record<string, unknown
   }
 
   const computed = points.map((p) => p.day);
-  const todoText = plan.todo.length === 0 ? `no day to compute in ${plan.window[0] ?? '-'}..${plan.window.at(-1) ?? '-'}` : `days ${list(computed)}`;
+  const left = plan.remaining > 0 ? `; ${plan.remaining} missing day${plan.remaining === 1 ? '' : 's'} left for later runs (max_scan_days)` : '';
   const miss = unpriced.length > 0 ? `; no price (fewer than 24 chain hours of ${SOL_REF}) for ${unpriced.join(', ')}` : '';
   return {
     kind: 'daily_series',
     points,
     token: SOL_TOKEN,
     detail:
-      `pump curve fees (SOL, basis sweeper_scan): ${todoText}; already stored: ${list(plan.stored)}${miss}; ` +
+      `pump curve fees (SOL, basis sweeper_scan): days ${list(computed)}; already stored: ${list(plan.stored)}${left}${miss}; ` +
       `buyback_basis_points ${bps} (Global at slot ${start.slot}); ` +
       `sweeper check: ${between.sweeps} sweep${between.sweeps === 1 ? '' : 's'} by ${sweeper} moved ${between.lamports} lamports = Δtotal_claimed over slots ${start.slot}..${end.slot}; ` +
       `${reader.stats.requests} RPC requests`,
@@ -272,7 +309,8 @@ export const pumpAdapters: AdapterDef[] = [
     needsRpc: false,
     paramsDoc:
       'global: contract name (pump Global), vaults: the 8 BuybackVault contract names in Global order, sweeper: contract name (the vaults\' SweepBuyback signer), ' +
-      `price_ref: ${SOL_REF}, days? (3), rpc_url_env? (ORION_SOL_RPC_URL). Per closed UTC day not yet stored: the vaults' inflow (sweeps + balance change between ` +
+      `price_ref: ${SOL_REF}, days? (3; a backfill's --backfill-days instead), max_scan_days? (1..400, default 3), rpc_url_env? (ORION_SOL_RPC_URL). ` +
+      'Per run: yesterday and the oldest closed UTC days of the window not yet stored, at most max_scan_days; each day: the vaults\' inflow (sweeps + balance change between ' +
       'day boundaries) × 10000 / Global buyback_basis_points, in SOL, at the day\'s mean SOL price; the sweeper is checked against the vault counters every run.',
     validateParams: validateCurve,
     run: curveFeesDaily,
