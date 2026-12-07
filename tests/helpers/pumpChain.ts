@@ -3,7 +3,7 @@ import { fileURLToPath } from 'node:url';
 import { loadAsset } from '../../src/config/load.js';
 import type { AssetConfig } from '../../src/config/schema.js';
 import { getAdapter } from '../../src/ingest/adapters/registry.js';
-import type { SolanaFullTx } from '../../src/ingest/solana/reader.js';
+import { accountKeysOf, type SolanaFullTx } from '../../src/ingest/solana/reader.js';
 import { decodeAmmGlobalConfig, decodeBuybackVault, decodeGlobal, SOL_MINT } from '../../src/ingest/solana/pumpDecode.js';
 import type { SourceContext } from '../../src/ingest/types.js';
 import { fakeHttp, type FakeHttp } from './fakeHttp.js';
@@ -248,17 +248,19 @@ export function curveRun(chain: Chain, o: RunOpts = {}) {
 // ---- pump.pumpswap_fees_daily ------------------------------------------------------------------------------------------
 
 // PumpSwap's GlobalConfig (snapshot) and the claim path (scoping b-pumpswap.md): C1oVom claims every recipient's WSOL and
-// USDC; the claim txs touch its WSOL ATA AKJRX (the scan account).
+// USDC; a WSOL claim lands in its WSOL ATA AKJRX, a USDC claim in its USDC ATA AT8Sy. Each source scans its own mint's ATA
+// (R14): the sol source AKJRX, the usdc source AT8Sy (which also carries USDC-only claim txs that never touch AKJRX).
 export const GLOBAL_CONFIG = SNAP.accounts.amm_global_config!.address;
 export const CLAIMER = 'C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9';
-export const SCAN = 'AKJRXDtaWtuc55tYUELTh7855GLUuWPG234AfkojYKBk';
+export const SCANS = { sol: 'AKJRXDtaWtuc55tYUELTh7855GLUuWPG234AfkojYKBk', usdc: 'AT8SyZ9PRis8D6t91XEzN7ivvEcrdDfTCQTLVNhRRMwU' } as const;
+const SCAN_NAMES = { sol: 'pumpswap_wsol_ata', usdc: 'pumpswap_usdc_ata' } as const;
 /** GlobalConfig's 8 protocol_fee_recipients, in its order (bytes 57..313; buyback_basis_points at 899). */
 export const RECIPIENTS = decodeAmmGlobalConfig(snapData('amm_global_config')).protocolFeeRecipients;
 export const RECIPIENT_NAMES = RECIPIENTS.map((_, i) => `pumpswap_recipient_${i + 1}`);
 export const SWAP_METRICS = { sol: 'flow_usd.pumpswap_fees_sol', usdc: 'flow_usd.pumpswap_fees_usdc' } as const;
 export type SwapMint = keyof typeof SWAP_METRICS;
 export const swapParams = (mint: SwapMint): Record<string, unknown> => ({
-  global_config: 'amm_global_config', claimer: 'pumpswap_claimer', scan_account: 'pumpswap_claim_ata', recipients: RECIPIENT_NAMES, mint,
+  global_config: 'amm_global_config', claimer: 'pumpswap_claimer', scan_account: SCAN_NAMES[mint], recipients: RECIPIENT_NAMES, mint,
   valid_from: '2026-11-25T21:10:00Z', days: 3, ...(mint === 'sol' ? { price_ref: SOL_REF } : {}),
 });
 
@@ -270,17 +272,23 @@ export function globalConfigData(bps = 5000, recipient?: { index: number; addres
   return d;
 }
 
-/** A claim tx on the scan account: a fixture body, optionally moved to another slot under another signature. */
-export interface ClaimRow { body: SolanaFullTx; slot?: number; sig?: string; pos?: number; err?: unknown }
+/**
+ * A claim tx: a fixture body, optionally moved to another slot under another signature. It sits in the history of each
+ * claimer ATA (AKJRX, AT8Sy) its account keys hold, as on chain; `on` overrides that (a synthetic placement).
+ */
+export interface ClaimRow { body: SolanaFullTx; slot?: number; sig?: string; pos?: number; err?: unknown; on?: readonly string[] }
 
-/** The claim txs on the scan account's history (each at its own slot unless moved), and the GlobalConfig read. */
+/** The claim txs on the claimer ATAs' histories (each at its own slot unless moved), and the GlobalConfig read. */
 export function swapChain(claims: ClaimRow[], opts: { bps?: number; config?: Buffer | null } = {}): Chain {
   const c = new Chain();
   claims.forEach((r, n) => {
     const body = clone(r.body);
     if (r.slot !== undefined) body.slot = r.slot;
     if (r.sig !== undefined) body.transaction.signatures[0] = r.sig;
-    c.add(SCAN, { signature: body.transaction.signatures[0]!, slot: body.slot!, pos: r.pos ?? n + 1, err: r.err ?? body.meta?.err ?? null }, body);
+    const keys = accountKeysOf(body);
+    const on = r.on ?? Object.values(SCANS).filter((a) => keys.includes(a));
+    if (on.length === 0) throw new Error(`swapChain: ${body.transaction.signatures[0]} touches no claimer ATA; give it \`on\``);
+    for (const a of on) c.add(a, { signature: body.transaction.signatures[0]!, slot: body.slot!, pos: r.pos ?? n + 1, err: r.err ?? body.meta?.err ?? null }, body);
   });
   c.reads = [{ slot: HEAD - 300, data: new Map([[GLOBAL_CONFIG, opts.config === undefined ? globalConfigData(opts.bps) : opts.config]]) }];
   return c;
@@ -293,7 +301,7 @@ export function swapAsset(mint: SwapMint, params: Record<string, unknown>, contr
   return {
     ...pumpBase,
     contracts: {
-      ...pumpBase.contracts, amm_global_config: GLOBAL_CONFIG, pumpswap_claimer: CLAIMER, pumpswap_claim_ata: SCAN,
+      ...pumpBase.contracts, amm_global_config: GLOBAL_CONFIG, pumpswap_claimer: CLAIMER, [SCAN_NAMES.sol]: SCANS.sol, [SCAN_NAMES.usdc]: SCANS.usdc,
       ...Object.fromEntries(RECIPIENT_NAMES.map((n, i) => [n, RECIPIENTS[i]!])), ...contracts,
     },
     metrics: { ...pumpBase.metrics, [SWAP_METRICS[mint]]: metric(params), [SWAP_METRICS[other]]: metric(swapParams(other)) },

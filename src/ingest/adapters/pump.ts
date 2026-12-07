@@ -1,4 +1,5 @@
 import { solanaTokenRef, USD_TOKEN, type TokenInfo } from '../../db/prices.js';
+import { base58ByteLength } from '../../prices/config.js';
 import { closedDays, dayStartMs } from '../solana/boundary.js';
 import { decodeAmmGlobalConfig, decodeBuybackVault, decodeGlobal, lamportBalances, parseClaimEvents, SOL_MINT, sweepBuybackAmounts, USDC_MINT } from '../solana/pumpDecode.js';
 import { accountKeysOf, solanaReader, type Boundary, type SolanaAccountData, type SolanaFullTx, type SolanaReader } from '../solana/reader.js';
@@ -346,39 +347,33 @@ function grossUp(raw: bigint, bps: number, decimals: number): number {
 interface ClaimDay {
   claimedRaw: bigint;
   claimEvents: number;
+  /** Txs holding at least one counted claim of the mint (M2). */
   claimTxs: number;
   otherMints: number;
   unmatched: number;
-  /** Every ClaimProtocolFees event of the day, whatever its mint. */
-  events: number;
 }
 
 /**
  * Σ the day's claims of `mint` to the claimer from a configured recipient, over the scan account's successful txs in
- * [B(d), B(d+1)). Each tx read is checked: found, the signature asked for, inside the day's slots, and successful as
- * its signature row said (getTransaction's answer is otherwise unchecked).
+ * [B(d), B(d+1)). Each tx read is checked by windowTx: found, the signature asked for, inside the day's slots, and
+ * successful as its signature row said (getTransaction's answer is otherwise unchecked).
  */
-async function claimDay(reader: SolanaReader, scan: string, b0: Boundary, b1: Boundary, day: string, want: { mint: string; sister: string; claimer: string; recipients: Set<string> }): Promise<ClaimDay> {
-  const out: ClaimDay = { claimedRaw: 0n, claimEvents: 0, claimTxs: 0, otherMints: 0, unmatched: 0, events: 0 };
+async function claimDay(reader: SolanaReader, scan: string, b0: Boundary, b1: Boundary, want: { mint: string; sister: string; claimer: string; recipients: Set<string> }): Promise<ClaimDay> {
+  const out: ClaimDay = { claimedRaw: 0n, claimEvents: 0, claimTxs: 0, otherMints: 0, unmatched: 0 };
   for (const s of await reader.signaturesBetween(scan, b0, b1)) {
     if (s.err !== null) continue;
-    const tx = await reader.transaction(s.signature);
-    if (tx === null) throw new Error(`pump: claim transaction ${s.signature} was not found`);
-    const got = Array.isArray(tx.transaction?.signatures) ? tx.transaction.signatures[0] : undefined;
-    if (got !== s.signature) throw new Error(`pump: getTransaction ${s.signature} answered transaction ${String(got)}`);
-    if (!(typeof tx.slot === 'number' && tx.slot >= b0.slot && tx.slot < b1.slot)) throw new Error(`pump: claim transaction ${s.signature} is at slot ${tx.slot}, not in day ${day}'s slots ${b0.slot}..${b1.slot}`);
-    if (tx.meta?.err !== null) throw new Error(`pump: claim transaction ${s.signature} failed on chain (${JSON.stringify(tx.meta?.err ?? 'no meta')}), its signature row said it succeeded`);
-    const events = parseClaimEvents(tx);
-    if (events.length > 0) out.claimTxs++;
-    out.events += events.length;
-    for (const e of events) {
+    const tx = await windowTx(reader, s.signature, b0, b1, 'claim');
+    let counted = false;
+    for (const e of parseClaimEvents(tx)) {
       if (e.mint === want.mint) {
         if (e.destination === want.claimer && want.recipients.has(e.recipient)) {
           out.claimedRaw += e.amount;
           out.claimEvents++;
+          counted = true;
         } else out.unmatched++;
       } else if (e.mint !== want.sister) out.otherMints++;
     }
+    if (counted) out.claimTxs++;
   }
   return out;
 }
@@ -393,19 +388,24 @@ function rawJson(v: bigint, what: string): number {
 /**
  * PumpSwap's protocol fee per closed UTC day from the ClaimProtocolFees events (spec §4, plan decision 1): the claimer
  * (C1oVom…) drains the 8 PumpSwap protocol fee recipients (GlobalConfig `protocol_fee_recipients`, checked against the
- * config every run) about every 10 minutes; its WSOL and USDC claims land in the same txs, all of which touch its WSOL
- * ATA (the `scan_account`; 89/89 sampled in scoping, every claim fixture), so one scan of that account per day finds
- * both. Two sources of this adapter, `mint: sol` and `mint: usdc`, write two metrics (each learns its own via metricOf):
- * Σ the day's events of that mint whose destination is the claimer and whose recipient is configured, grossed up × 10000
- * / (10000 − GlobalConfig `buyback_basis_points`, read now) for the buyback half paid at trade time (5000 → × 2).
- * `sol`: token SOL, valued at the day's mean SOL price (`price_ref`); `usdc`: dollars at par (usdNative). Native-SOL
- * claims (the curve's recipient half) and other mints are counted in the slice (`other_mints`), never valued; a claim of
- * the metric's mint to another destination or from an unconfigured recipient is counted (`unmatched_events`) and warned.
- * Days that start before `valid_from` (the scan account's first tx, 2026-11-25 21:10Z) are not written, never 0; a day
- * with no ClaimProtocolFees event at all fails (the claim path moved), never 0.
+ * config every run) about every 10 minutes. Each source scans the claimer's ATA of its own mint (`scan_account`, R14):
+ * `sol` its WSOL ATA AKJRX…, `usdc` its USDC ATA AT8Sy…, where that mint's claims land. Many claim txs hold both mints
+ * and touch both ATAs, but USDC-only claim txs exist (AT8Sy carries more txs a day than AKJRX, ≥930 vs ≥507 measured),
+ * so a USDC scan of AKJRX would miss them. AT8Sy also carries the USDC's outflows; those txs hold no claim event and
+ * cost one getTransaction each (usdc ≈ 1k getTransaction a night). Two sources of this adapter, `mint: sol` and
+ * `mint: usdc`, write two metrics (each learns its own via metricOf): Σ the day's events of that mint whose destination
+ * is the claimer and whose recipient is configured, grossed up × 10000 / (10000 − GlobalConfig `buyback_basis_points`,
+ * read now) for the buyback half paid at trade time (5000 → × 2). `sol`: token SOL, valued at the day's mean SOL price
+ * (`price_ref`); `usdc`: dollars at par (usdNative). Native-SOL claims (the curve's recipient half) and other mints are
+ * counted in the slice (`other_mints`), never valued; a claim of the metric's mint to another destination or from an
+ * unconfigured recipient is excluded from the sum, counted in the slice (`unmatched_events`) and warned (R17).
+ * `claim_txs` counts the txs holding a counted claim of the mint. Days that start before `valid_from` (both ATAs' first
+ * tx, 2026-11-25 21:10Z, R16) are not written, never 0; a day with no counted claim of the source's mint fails for
+ * either source (claims run about every 10 minutes: such a day means the claim path moved), never 0.
  *
- * Acceptance target (scoping, measured over all 649 AKJRX txs of the day; T9's acceptance tool checks it live): day
- * 2026-12-05, recipient half before gross-up, WSOL 1326.242727803 and USDC 11608.703766 (day-totals.json).
+ * Acceptance target (T9's acceptance tool checks it live): day 2026-12-05, recipient half before gross-up, WSOL
+ * 1326.242727803 (scoping, all 649 AKJRX txs of the day, day-totals.json); USDC against a fresh AT8Sy scan (scoping's
+ * 11608.703766 came from the AKJRX scan and likely undercounts, R16).
  */
 async function pumpswapFeesDaily(ctx: SourceContext, params: Record<string, unknown>): Promise<SourceValue> {
   const issues = validateSwap(params);
@@ -418,6 +418,7 @@ async function pumpswapFeesDaily(ctx: SourceContext, params: Record<string, unkn
   const config = ctx.contract(configName);
   const claimer = ctx.contract(params.claimer as string);
   const scan = ctx.contract(params.scan_account as string);
+  if (base58ByteLength(scan) !== 32) throw new Error(`pump: scan_account ${String(params.scan_account)} ${scan} is not a base58 32-byte Solana address`);
   const recipients = (params.recipients as string[]).map((name) => ({ name, address: ctx.contract(name) }));
 
   // 1. The days (R4, R10), none before valid_from: a source with nothing to compute fails before any request.
@@ -448,8 +449,13 @@ async function pumpswapFeesDaily(ctx: SourceContext, params: Record<string, unkn
     if (price === undefined) continue;
     const b0 = await boundary(day);
     const b1 = await boundary(addDays(day, 1));
-    const c = await claimDay(reader, scan, b0, b1, day, want);
-    if (c.events === 0) throw new Error(`pump: no ClaimProtocolFees event on ${day} in ${scan}'s transactions (slots ${b0.slot}..${b1.slot}; the claim path moved?)`);
+    const c = await claimDay(reader, scan, b0, b1, want);
+    if (c.claimEvents === 0) {
+      throw new Error(
+        `pump: no ClaimProtocolFees event of ${mint} to ${claimer} from a configured recipient on ${day} in ${scan}'s transactions ` +
+          `(slots ${b0.slot}..${b1.slot}; ${c.unmatched} unmatched, ${c.otherMints} events of other mints; the claim path moved?)`,
+      );
+    }
     const gross = grossUp(c.claimedRaw, bps, decimals);
     const slice = {
       basis: 'claim_events', mint, claimed_raw: rawJson(c.claimedRaw, `${day} claims`), claim_events: c.claimEvents, claim_txs: c.claimTxs,
@@ -457,7 +463,7 @@ async function pumpswapFeesDaily(ctx: SourceContext, params: Record<string, unkn
     };
     points.push(mintKey === 'sol' ? { day, value: gross * price, amount: gross, slice } : { day, value: gross, slice });
     if (c.unmatched > 0) {
-      warnings.push({ dedupeKey: `pumpswap:unmatched_claims:${day}`, detail: { day, mint, unmatched_events: c.unmatched, claimer, note: 'claims of this mint to another destination or from a recipient not in the config were not valued' } });
+      warnings.push({ dedupeKey: `pumpswap:unmatched_claims:${day}`, detail: { day, mint, unmatched_events: c.unmatched, claimer, note: 'claims of this mint to another destination or from a recipient not in the config were excluded from the value (counted in unmatched_events)' } });
     }
   }
 
@@ -475,7 +481,7 @@ async function pumpswapFeesDaily(ctx: SourceContext, params: Record<string, unkn
   };
 }
 
-// ---- shared by the mayhem and terminal lines -------------------------------------------------------------------------
+// ---- shared by the pumpswap, mayhem and terminal lines --------------------------------------------------------------
 
 /**
  * A tx of a day's scan, read and checked: found, the signature asked for, inside the window's slots [from, until), and
@@ -786,11 +792,12 @@ export const pumpAdapters: AdapterDef[] = [
     // The usdc source's claims are dollars at par (plan decision 2); the sol source's are SOL.
     usdNative: (p) => p.mint === 'usdc',
     paramsDoc:
-      'global_config: contract name (PumpSwap GlobalConfig), claimer: contract name (the wallet the claims pay), scan_account: contract name (its WSOL ATA, whose txs ' +
-      'hold every WSOL and USDC claim), recipients: the 8 protocol fee recipient contract names in GlobalConfig order, mint: sol | usdc, valid_from: ISO instant of ' +
-      `the scan account's first tx (days starting before it are not written), price_ref: ${SOL_REF} (sol only), days? (3; a backfill's --backfill-days instead), ` +
+      'global_config: contract name (PumpSwap GlobalConfig), claimer: contract name (the wallet the claims pay), scan_account: contract name (the claimer\'s ATA of the mint, where its ' +
+      'claims land: the WSOL ATA for sol, the USDC ATA for usdc; a base58 32-byte address), recipients: the 8 protocol fee recipient contract names in GlobalConfig order, mint: sol | usdc, valid_from: ISO instant of ' +
+      `the scan account's first tx (days starting before it are not written; a day with no claim of the mint fails), price_ref: ${SOL_REF} (sol only), days? (3; a backfill's --backfill-days instead), ` +
       'max_scan_days? (1..400, default 3), rpc_url_env? (ORION_SOL_RPC_URL). Per day: Σ ClaimProtocolFees events of the mint to the claimer from a configured ' +
-      'recipient between day boundaries × 10000 / (10000 − GlobalConfig buyback_basis_points); sol in SOL at the day\'s mean SOL price, usdc in dollars.',
+      'recipient between day boundaries × 10000 / (10000 − GlobalConfig buyback_basis_points); sol in SOL at the day\'s mean SOL price, usdc in dollars. ' +
+      'Claims of the mint to another destination or from an unconfigured recipient are excluded from the sum, counted (unmatched_events) and warned.',
     validateParams: validateSwap,
     run: pumpswapFeesDaily,
   },
