@@ -243,16 +243,19 @@ export async function fetchAsset(db: Db, loaded: LoadedAsset, now: Date, deps: F
 
   // How far back an adapter that pages an API's history reads: --backfill-days, or the asset's backfill on the first fetch
   // of an adapter flow (no cursor yet), so a new asset's first routine run fills its window instead of its last few days.
-  let firstAdapterFlow = false;
-  scan: for (const b of plan.batches) {
+  // Per batch (RET-274): only the batch whose own flow has no cursor gets the long read. A flow that never writes a cursor
+  // (periodic payments, HYPE's reserve yield) must not widen every other adapter's read on every run.
+  const firstFlowBatches = new Set<string>();
+  for (const b of plan.batches) {
     for (const r of b.requests) {
       if (r.role === 'primary' && r.source.type === 'adapter' && asset.metrics[r.metricKey].type === 'flow' && !(await getCursor(db, asset.id, `${b.sourceId}>${r.metricKey}`))) {
-        firstAdapterFlow = true;
-        break scan;
+        firstFlowBatches.add(b.sourceId);
+        break;
       }
     }
   }
-  const historyDays = opts.backfillDays ?? (firstAdapterFlow ? (asset.ingest?.backfill_days ?? DEFAULT_API_FLOW_BACKFILL_DAYS) : undefined);
+  const historyDaysFor = (sourceId: string): number | undefined =>
+    opts.backfillDays ?? (firstFlowBatches.has(sourceId) ? (asset.ingest?.backfill_days ?? DEFAULT_API_FLOW_BACKFILL_DAYS) : undefined);
   const runHttp = withRunCache(deps.http);
   // The breaches of this run's own price writes, by ref|hour (one post each), and the batch whose adapter is running (a
   // price write's chain errors are noted on it).
@@ -282,7 +285,8 @@ export async function fetchAsset(db: Db, loaded: LoadedAsset, now: Date, deps: F
     },
     // The price.* adapters: prices.yaml and the price chains' transports (a ref off the asset's chain, the off-chain venues).
     ...(loaded.prices ? { prices: loaded.prices, priceDeps: makePriceDeps(deps.env, { rpcFactory: deps.priceRpcFactory ?? deps.rpcFactory, prices: loaded.prices, http: runHttp, now }) } : {}),
-    ...(historyDays !== undefined ? { backfillDays: historyDays } : {}),
+    // A run's --backfill-days applies to every batch; a first fetch's long read rides on `firstFetchCtx` (historyDaysFor).
+    ...(opts.backfillDays !== undefined ? { backfillDays: opts.backfillDays } : {}),
     // Any chain's transport, one per chain, through the unwrapped factory the price reads use: a caller that wraps
     // rpcFactory to capture the fetch's block (levels, refresh) must never take another chain's head for it.
     rpcFor: chainRpcFor(deps.env, deps.priceRpcFactory ?? deps.rpcFactory),
@@ -290,6 +294,8 @@ export async function fetchAsset(db: Db, loaded: LoadedAsset, now: Date, deps: F
     // (the pool scan) has left to read.
     storedFlowDays: (metricKey) => coveredDays(db, asset.id, metricKey),
   };
+  // The context of the batches whose own adapter flow has no cursor yet: the asset's first-fetch backfill.
+  const firstFetchCtx: SourceContext = firstFlowBatches.size > 0 ? { ...ctx, backfillDays: asset.ingest?.backfill_days ?? DEFAULT_API_FLOW_BACKFILL_DAYS } : ctx;
 
   const outcomes = new Map<string, SourceOutcome>();
   const outcomeOf = (id: string): SourceOutcome => {
@@ -323,7 +329,9 @@ export async function fetchAsset(db: Db, loaded: LoadedAsset, now: Date, deps: F
     } else {
       runningBatch = batch.sourceId;
       try {
-        results = await getSourceHandler(batch.requests[0].source.type).fetch(batch.requests, ctx);
+        // One shared context per read length: adapters cache per context object (pool.ts, price.ts WeakMaps).
+        const batchCtx = opts.backfillDays === undefined && firstFlowBatches.has(batch.sourceId) ? firstFetchCtx : ctx;
+        results = await getSourceHandler(batch.requests[0].source.type).fetch(batch.requests, batchCtx);
       } catch (err) {
         if (err instanceof OrionError) throw err; // configuration error
         results = batch.requests.map(() => failed(message(err)));
@@ -362,7 +370,7 @@ export async function fetchAsset(db: Db, loaded: LoadedAsset, now: Date, deps: F
         try {
           const flow = await writeApiFlow({
             db, asset, configHash: loaded.hash, metricKey: r.metricKey, scanKey: `${batch.sourceId}>${r.metricKey}`, points: result.value.points, detail: result.value.detail, now,
-            backfillDays: opts.backfillDays ?? (r.source.type === 'defillama' ? r.source.backfill_days : historyDays) ?? DEFAULT_API_FLOW_BACKFILL_DAYS, rescan: opts.backfillDays !== undefined,
+            backfillDays: opts.backfillDays ?? (r.source.type === 'defillama' ? r.source.backfill_days : historyDaysFor(batch.sourceId)) ?? DEFAULT_API_FLOW_BACKFILL_DAYS, rescan: opts.backfillDays !== undefined,
             revisionDays: r.source.type === 'defillama' ? (r.source.revision_days ?? DEFILLAMA_REVISION_DAYS) : getAdapter(r.source.name).revisionDays?.(r.source.params),
             adopt: opts.adopt ?? false, dryRun, outcome, validate: (value) => validateReading(def, value, { signed }),
             ...(result.value.token ? { token: result.value.token } : {}),

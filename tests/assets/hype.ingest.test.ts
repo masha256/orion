@@ -235,6 +235,25 @@ describe('assets/hype.yaml', () => {
     // Burns: 1,000 HYPE on 09-22 and two thirds of the next 1,000 (36 h to the live read) on 09-23, at the hourly 50.
     expect(await rows('flow_usd.hype_burned')).toEqual([['2026-09-23T00:00:00.000Z', 1, 50_000], ['2026-09-24T00:00:00.000Z', 1, (1000 * 24 / 36) * HOURLY]]);
   });
+
+  it('a routine run reads the fund over its own 7 days although flow_usd.reserve_yield never has a cursor (RET-274)', async () => {
+    // The first fetch writes the daily flows' cursors; the reserve yield (periodic payments) writes none. The next night
+    // must still read each daily flow over its own window (7 days + 3 lookback), not the asset's 90-day first-fetch backfill.
+    const w = world();
+    await fetchAsset(w.db, LOADED, NOW, w.deps);
+    const next = new Date(NOW.getTime() + DAY);
+    const w2 = world(next);
+    const r = await fetchAsset(w.db, LOADED, next, w2.deps);
+    expect(r.sources.filter((s) => /fund_fee/.test(s.sourceId)).map((s) => [s.sourceId, s.status])).toEqual([['adapter:hype.fund_fee_buys_daily', 'ok'], ['adapter:hype.fund_fee_inflow_daily', 'ok']]);
+    const todayStart = Math.floor(next.getTime() / DAY) * DAY;
+    const starts = w2.http.calls
+      .filter((c) => c.url === INFO)
+      .map((c) => c.body as { type: string; user?: string; startTime?: number })
+      .filter((b) => b.type === 'userFillsByTime' || (b.type === 'userNonFundingLedgerUpdates' && b.user === config.contracts.assistance_fund))
+      .map((b) => [b.type, new Date(b.startTime!).toISOString()]);
+    const from = new Date(todayStart - 10 * DAY).toISOString();
+    expect(starts).toEqual([['userFillsByTime', from], ['userNonFundingLedgerUpdates', from]]);
+  });
 });
 
 describe('assets/hype.yaml: the USDC reserve yield (AQAv2), read from the ledger (Mike, 2026-10-12)', () => {

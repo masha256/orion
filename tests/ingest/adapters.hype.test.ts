@@ -496,6 +496,31 @@ describe('hype.fund_fee_buys_daily', () => {
     expect(r.unspent).toEqual([]);
   });
 
+  it('a payment whose own day is not a known day is never spent on later days (RET-274)', () => {
+    // The d0 payment lands on a day with no buys known (before the fills, no history): its spending is unknown, so it is
+    // reported and left alone rather than carried onto d1..d3 as FIFO would (prod wrote those days as 0).
+    const fee = new Map([['2026-11-08', 5], ['2026-11-09', 5], ['2026-11-10', 5]]);
+    const r = netReserve(fee, [{ ms: D0, usd: 12, raw: {} }, { ms: at(2), usd: 3, raw: {} }]);
+    expect([...r.net]).toEqual([['2026-11-08', 5], ['2026-11-09', 2], ['2026-11-10', 5]]);
+    expect(r.unspent).toEqual([]);
+    expect(r.unknownDay).toEqual([{ ms: D0, usd: 12 }]);
+  });
+
+  it('a long read past the fills with no history leaves old payments out (the RET-274 prod run)', async () => {
+    // Run 11-11, 4-day backfill window (d0..d3) read from d-3; the API's earliest fill is mid-d1 (cap-cut) and the
+    // history is purged, so d-3..d1 are unknown. A 100 USD payment on d-2 must not zero d2 and d3.
+    const nowIso = '2026-11-11T00:45:00.000Z';
+    const fills = [fill(at(1, 12 * 3_600_000), '2', '4'), fill(at(2), '5', '1'), fill(at(3), '3', '1')];
+    const params = { pair: '@107', days: 7, history_metric: 'flow_usd.af_buys_direct' };
+    const v = await series(world(fills, [send(D0 - 2 * DAY + 2, '100')], [], nowIso, 4), params);
+    expect(v.points.map((p) => [p.day, p.value, slice(p).reserve_netted])).toEqual([
+      ['2026-11-09', 5, 0],
+      ['2026-11-10', 3, 0],
+    ]);
+    expect(v.detail).toMatch(/reserve payment of 2026-11-05T00:00:00\.002Z \(100 USD\) not netted: its UTC day has no known buys/);
+    expect(v.detail).not.toMatch(/not spent yet/);
+  });
+
   it('a payment two days before the window start is still netted inside it', async () => {
     // Paid 11-05 12:00Z: netting starts that day (before the window): 11-05's 1 USD and 11-06's 4 USD spend 5 of the 10.
     const before = [fill(D0 - 2 * DAY + 13 * 3_600_000, '1', '1'), fill(D0 - DAY + 3_600_000, '1', '4'), ...BASE];
@@ -527,7 +552,7 @@ describe('hype.fund_fee_buys_daily', () => {
     const later = [BASE[1], BASE[2], BASE[3], BASE[4]];
     const params = { ...P, history_metric: 'flow_usd.af_buys_direct' };
     // A 30-day row is not a day; a history row for a day the fills cover in full (d2) is not used.
-    const w = world(later, [send(D0 - DAY + 5, '10')], [row(-2, 999, 30), row(0, 100), row(1, 60), row(2, 999)]);
+    const w = world(later, [send(D0 + 5, '10')], [row(-2, 999, 30), row(0, 100), row(1, 60), row(2, 999)]);
     const v = await series(w, params);
     expect(w.seen).toEqual(['flow_usd.af_buys_direct']);
     expect(v.points.map((p) => [p.day, p.value, slice(p).basis, slice(p).reserve_netted])).toEqual([
