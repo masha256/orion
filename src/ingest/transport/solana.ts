@@ -102,11 +102,11 @@ export async function ownerBalance(http: HttpTransport, url: string, owner: stri
  */
 export const SOLANA_SLOT_SEC = 0.215;
 /** A slot that produced no block: "Slot N was skipped, or missing due to ledger jump to recent snapshot" / "...in long-term storage". */
-const SKIPPED_SLOT_CODES: ReadonlySet<number> = new Set([-32007, -32009]);
+export const SKIPPED_SLOT_CODES: ReadonlySet<number> = new Set([-32007, -32009]);
 /** "Block not available for slot N": past the node's finalized ledger. */
 const NOT_AVAILABLE_CODE = -32004;
 /** Consecutive skipped slots are rare beyond a handful (a leader offline for its 4 slots); this bounds one probe. */
-const MAX_SKIP_RUN = 64;
+export const MAX_SKIP_RUN = 64;
 /** Ruling R8 / M8: pump.fun's own hosts are never read (its Terms §21(h)); PUMP is read only through our own Solana RPC. */
 const FORBIDDEN_HOST = /(^|\.)pump\.fun$/i;
 

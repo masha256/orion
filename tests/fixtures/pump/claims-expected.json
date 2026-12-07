@@ -1,0 +1,222 @@
+{
+ "claim_wsol_usdc_1": [
+  {
+   "idx": 6,
+   "recipient": "Eh7hTLi6iMbT55jAEYVgtN5QaSb6z9Ytzwxs2LGG5qg4",
+   "dest": "C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9",
+   "mint": "So11111111111111111111111111111111111111112",
+   "amount": 382932577
+  },
+  {
+   "idx": 7,
+   "recipient": "3Mqk6qHEj7r3TFNFYjCP85a5venbp2mefYQTSKVVchBC",
+   "dest": "C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9",
+   "mint": "So11111111111111111111111111111111111111112",
+   "amount": 416079999
+  },
+  {
+   "idx": 8,
+   "recipient": "A3cm36KqisUXVTSRCK6VQ7kvXLene4gsbQedhcd5MujQ",
+   "dest": "C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9",
+   "mint": "So11111111111111111111111111111111111111112",
+   "amount": 384324266
+  },
+  {
+   "idx": 8,
+   "recipient": "A3cm36KqisUXVTSRCK6VQ7kvXLene4gsbQedhcd5MujQ",
+   "dest": "C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9",
+   "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+   "amount": 1311761
+  }
+ ],
+ "claim_wsol_usdc_2": [
+  {
+   "idx": 1,
+   "recipient": "2aSWZ3QXsNLVVBr1UB1HxSw7sqMRR2pv2qa5ohsTi5Gp",
+   "dest": "C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9",
+   "mint": "So11111111111111111111111111111111111111112",
+   "amount": 1007462479
+  },
+  {
+   "idx": 1,
+   "recipient": "2aSWZ3QXsNLVVBr1UB1HxSw7sqMRR2pv2qa5ohsTi5Gp",
+   "dest": "C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9",
+   "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+   "amount": 2682185
+  },
+  {
+   "idx": 2,
+   "recipient": "DrcDxWxLi3i7Yd7cTyCyd44DE7pwS9BvFxSsPx1c7XTv",
+   "dest": "C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9",
+   "mint": "So11111111111111111111111111111111111111112",
+   "amount": 373110364
+  },
+  {
+   "idx": 2,
+   "recipient": "DrcDxWxLi3i7Yd7cTyCyd44DE7pwS9BvFxSsPx1c7XTv",
+   "dest": "C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9",
+   "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+   "amount": 1304178
+  },
+  {
+   "idx": 3,
+   "recipient": "EAN7utdjyxhKVaqA69DRyxW5ffBhnidRZfifmfhwUgPm",
+   "dest": "C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9",
+   "mint": "So11111111111111111111111111111111111111112",
+   "amount": 442518831
+  },
+  {
+   "idx": 4,
+   "recipient": "Fso3Ggq2Um1pQT6Uzq8wDicgRh62vANYZUT8uqJd2fXh",
+   "dest": "C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9",
+   "mint": "So11111111111111111111111111111111111111112",
+   "amount": 356119169
+  },
+  {
+   "idx": 5,
+   "recipient": "BWNNnhN6id5j71h5wfkzmXjnV2fgF9zA61FqGJJjnakw",
+   "dest": "C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9",
+   "mint": "So11111111111111111111111111111111111111112",
+   "amount": 356733867
+  },
+  {
+   "idx": 5,
+   "recipient": "BWNNnhN6id5j71h5wfkzmXjnV2fgF9zA61FqGJJjnakw",
+   "dest": "C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9",
+   "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+   "amount": 1459384
+  }
+ ],
+ "claim_wsol_usdc_3": [
+  {
+   "idx": 5,
+   "recipient": "BWNNnhN6id5j71h5wfkzmXjnV2fgF9zA61FqGJJjnakw",
+   "dest": "C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9",
+   "mint": "So11111111111111111111111111111111111111112",
+   "amount": 3178676333
+  },
+  {
+   "idx": 6,
+   "recipient": "Eh7hTLi6iMbT55jAEYVgtN5QaSb6z9Ytzwxs2LGG5qg4",
+   "dest": "C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9",
+   "mint": "So11111111111111111111111111111111111111112",
+   "amount": 693076127
+  },
+  {
+   "idx": 6,
+   "recipient": "Eh7hTLi6iMbT55jAEYVgtN5QaSb6z9Ytzwxs2LGG5qg4",
+   "dest": "C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9",
+   "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+   "amount": 1496552
+  },
+  {
+   "idx": 7,
+   "recipient": "3Mqk6qHEj7r3TFNFYjCP85a5venbp2mefYQTSKVVchBC",
+   "dest": "C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9",
+   "mint": "So11111111111111111111111111111111111111112",
+   "amount": 1430853075
+  },
+  {
+   "idx": 7,
+   "recipient": "3Mqk6qHEj7r3TFNFYjCP85a5venbp2mefYQTSKVVchBC",
+   "dest": "C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9",
+   "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+   "amount": 1083659
+  },
+  {
+   "idx": 8,
+   "recipient": "A3cm36KqisUXVTSRCK6VQ7kvXLene4gsbQedhcd5MujQ",
+   "dest": "C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9",
+   "mint": "So11111111111111111111111111111111111111112",
+   "amount": 3347413974
+  }
+ ],
+ "claim_native_sol": [
+  {
+   "idx": 1,
+   "recipient": "2aSWZ3QXsNLVVBr1UB1HxSw7sqMRR2pv2qa5ohsTi5Gp",
+   "mint": "11111111111111111111111111111111",
+   "amount": 1951657890
+  },
+  {
+   "idx": 2,
+   "recipient": "DrcDxWxLi3i7Yd7cTyCyd44DE7pwS9BvFxSsPx1c7XTv",
+   "mint": "11111111111111111111111111111111",
+   "amount": 3106142114
+  },
+  {
+   "idx": 3,
+   "recipient": "EAN7utdjyxhKVaqA69DRyxW5ffBhnidRZfifmfhwUgPm",
+   "mint": "11111111111111111111111111111111",
+   "amount": 1351965593
+  },
+  {
+   "idx": 4,
+   "recipient": "Fso3Ggq2Um1pQT6Uzq8wDicgRh62vANYZUT8uqJd2fXh",
+   "mint": "11111111111111111111111111111111",
+   "amount": 2729300763
+  },
+  {
+   "idx": 5,
+   "recipient": "BWNNnhN6id5j71h5wfkzmXjnV2fgF9zA61FqGJJjnakw",
+   "mint": "11111111111111111111111111111111",
+   "amount": 1312491315
+  },
+  {
+   "idx": 6,
+   "recipient": "Eh7hTLi6iMbT55jAEYVgtN5QaSb6z9Ytzwxs2LGG5qg4",
+   "mint": "11111111111111111111111111111111",
+   "amount": 2611242989
+  },
+  {
+   "idx": 7,
+   "recipient": "3Mqk6qHEj7r3TFNFYjCP85a5venbp2mefYQTSKVVchBC",
+   "mint": "11111111111111111111111111111111",
+   "amount": 3254893526
+  },
+  {
+   "idx": 8,
+   "recipient": "A3cm36KqisUXVTSRCK6VQ7kvXLene4gsbQedhcd5MujQ",
+   "mint": "11111111111111111111111111111111",
+   "amount": 4056612932
+  }
+ ],
+ "claim_other_mints": [
+  {
+   "idx": 8,
+   "recipient": "A3cm36KqisUXVTSRCK6VQ7kvXLene4gsbQedhcd5MujQ",
+   "mint": "Hh3oTaqDCKKfdBgsQEvxp9sUwyNf8x9qmKqEMLBWpump",
+   "amount": 89184
+  },
+  {
+   "idx": 8,
+   "recipient": "A3cm36KqisUXVTSRCK6VQ7kvXLene4gsbQedhcd5MujQ",
+   "mint": "DJTu7vi8norVzdVAffgvb39VP7wjKeTsgaMBJrzfxvoF",
+   "amount": 1511553
+  },
+  {
+   "idx": 8,
+   "recipient": "A3cm36KqisUXVTSRCK6VQ7kvXLene4gsbQedhcd5MujQ",
+   "mint": "98kfF7rmsg1QDUEoCqNE7g7M1FdrTt92TEp2CLzypump",
+   "amount": 3268464
+  },
+  {
+   "idx": 8,
+   "recipient": "A3cm36KqisUXVTSRCK6VQ7kvXLene4gsbQedhcd5MujQ",
+   "mint": "Xsv9hRk1z5ystj9MhnA7Lq4vjSsLwzL2nxrwmwtD3re",
+   "amount": 86995
+  },
+  {
+   "idx": 8,
+   "recipient": "A3cm36KqisUXVTSRCK6VQ7kvXLene4gsbQedhcd5MujQ",
+   "mint": "XsgSaSvNSqLTtFuyWPBhK9196Xb9Bbdyjj4fH3cPJGo",
+   "amount": 13206
+  },
+  {
+   "idx": 8,
+   "recipient": "A3cm36KqisUXVTSRCK6VQ7kvXLene4gsbQedhcd5MujQ",
+   "mint": "TTWofwAge91oFhZs7kpQdyrVRkmevgM88xijGvQFbKo",
+   "amount": 6069
+  }
+ ]
+}

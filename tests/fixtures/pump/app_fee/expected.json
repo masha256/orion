@@ -1,0 +1,30 @@
+{
+ "scan_account": "4iWr1Pc2cjnPxTUwbfSUZRGX9ffMAZwqpWyorfca2faN",
+ "fee_wallet": "KfHbT5Jrr5SV3CDkQVCLiSNWyVv5DmuVaCzbAHrzMFQ",
+ "sample_fee_sweeps": 25,
+ "sample_fee_usdc_raw": 12593923405,
+ "sample_excluded_inflows": [
+  {
+   "sig": "b4Bz5f8mbUDwppcufi2WJJkXgbjgPzGCxLCexJX2yd2kzZSgCDEFGfnAt52oKKh5dW5gBjSCkxg2aTHufX92CCJ",
+   "usdc_raw": 1000,
+   "signers": [
+    "ALqG3dxYf6ovDD1w2C6njRMfTJ2kekxsPHwyNxoHBH3Q"
+   ]
+  },
+  {
+   "sig": "5AWS8eEMFHRkK1kJk85hTCWm1NTypQGrVceL5XenUk9FgZonnuo5SvP6aVutEfciHbQgFt6uY8zi3a1W3tuk7C7y",
+   "usdc_raw": 5000000000000,
+   "signers": [
+    "6LY1JzAFVZsP2a2xKrtU6znQMQ5h4i7tocWdgrkZzkzF"
+   ]
+  }
+ ],
+ "sample_payouts": 5,
+ "full_day_2026_12_05": {
+  "fee_sweeps": 400,
+  "fee_usdc": 169612.781983,
+  "excluded_inflows_usdc": 5000000.001,
+  "payout_txs": 3803,
+  "source": "scoping raw/d/tx_4iWr1P_2026-12-05.jsonl, every tx of 4iWr1P in the UTC day"
+ }
+}

@@ -1,0 +1,23 @@
+{
+ "boundaries": {
+  "2026-12-05": {
+   "slot": 477567109,
+   "block_time": 1796428800,
+   "signature": "65N3dD7EZeocWJyRBgpodLRRwmDUyraUiq5a1XbSdXesPVdydNea9Pb479kjqe9vNxDVeULyP1f8RdQMeVWWwz5z"
+  },
+  "2026-12-06": {
+   "slot": 477971213,
+   "block_time": 1796515200,
+   "signature": "MQ7kbgbY9gAXSqr8uU4dVXF3K3NK16rMHq1wkPSRqP7m3DCzPpe3r9bW5RZToyVYe9Qtc5XSUUtYpDEFYjp2Fgc"
+  }
+ },
+ "balances": {
+  "J5XGH@2026-12-05": 608435980446,
+  "DoAsx@2026-12-05": 997075397979,
+  "J5XGH@2026-12-06": 627735752956,
+  "DoAsx@2026-12-06": 1039721010603
+ },
+ "sweeps_lamports": 381742062717,
+ "sweep_txs": 10,
+ "terminal_sol_2026_12_05": 443.687447851
+}
