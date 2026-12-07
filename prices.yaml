@@ -191,3 +191,14 @@
   valid_from: "2026-10-12"
   primary: { kind: solana_vaults, base_vault: "8TqK4PL3x7zWR2dNinr1LMi8Uf4vTRSFE2Ev1yYW9bhC", quote_vault: "68Vdm7mQJ7RBxWioLVEUXbeTTpTtyiR1CL9vLRxmdr8t", usd_feed: "0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6" }
   check: { kind: meteora_dlmm, pair: "9SMp4yLKGtW9TnLimfVPkDARsyNSfJw43WMke4r7KoZj", usd_feed: "0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6", tolerance_pct: 2 }
+
+# SOL (RET-265, spec §5 / M13): the Raydium AMM v4 SOL/USDC pool (58oQCh…, $9.8M TVL), USDC (pc) vault / WSOL (coin)
+# vault, as PUMP's (live: the accounts; history: the last swap's postTokenBalances); check the Meteora DLMM SOL/USDC pair
+# ($2.4M) under Ruling R37. valid_from one day before pump.yaml's history_start (2026-10-17), so that day's 24 hours price.
+"solana:mainnet/So11111111111111111111111111111111111111112":
+  symbol: SOL
+  decimals: 9
+  chain: solana
+  valid_from: "2026-10-16"
+  primary: { kind: solana_vaults, base_vault: "DQyrAcCrDXQ7NeoqGgDCZwBvWDcYmFCjSb9JtteuvPpz", quote_vault: "HLmqeL62xR1QoZ1HKKbXRrdN1p3phKpxRMb2VVopvBBz", usd_feed: "0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6" }
+  check: { kind: meteora_dlmm, pair: "5rCf1DM8LjKTw4YqhnoLcngyZYeNnQqztScTogYHAS6", usd_feed: "0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6", tolerance_pct: 2 }

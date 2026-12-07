@@ -26,6 +26,7 @@ const REF = {
   HYPE: 'hyperliquid:spot/@107',
   LIT: 'eip155:1/0x232ce3bd40fcd6f80f3d55a522d03f25df784ee2',
   PUMP: 'solana:mainnet/pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn',
+  SOL: 'solana:mainnet/So11111111111111111111111111111111111111112',
 } as const;
 
 type Raw = Record<string, Record<string, unknown> & { primary: Record<string, unknown>; check: Record<string, unknown> }>;
@@ -43,7 +44,7 @@ const refusal = (obj: unknown): string => {
 describe('prices.yaml (the committed file)', () => {
   const prices = loadPrices(ROOT);
 
-  it('has the 17 refs of the price table, each with its symbol', () => {
+  it('has the 18 refs of the price table, each with its symbol', () => {
     expect([...prices.keys()].sort()).toEqual(Object.values(REF).sort());
     for (const [symbol, ref] of Object.entries(REF)) expect(prices.get(ref)!.symbol, ref).toBe(symbol);
   });
@@ -58,9 +59,9 @@ describe('prices.yaml (the committed file)', () => {
     expect(quoteRefOf(prices.get(REF.DIEM)!.primary)).toBe(REF.VVV);
   });
 
-  it('valid_from is the first hour Orion writes: 2025-10-13 for the EVM refs, AERO, HYPE, LIT, PUMP later (Rulings R2, R36)', () => {
+  it('valid_from is the first hour Orion writes: 2025-10-13 for the EVM refs, AERO, HYPE, LIT, PUMP, SOL later (Rulings R2, R36)', () => {
     // R36: AERO's token and pools exist from 2026-10-21 05:25Z (check pool); 2026-10-22 is its first full priced day.
-    const later: Record<string, string> = { [REF.AERO]: '2026-10-22', [REF.HYPE]: '2026-10-01', [REF.LIT]: '2026-10-01', [REF.PUMP]: '2026-10-12' };
+    const later: Record<string, string> = { [REF.AERO]: '2026-10-22', [REF.HYPE]: '2026-10-01', [REF.LIT]: '2026-10-01', [REF.PUMP]: '2026-10-12', [REF.SOL]: '2026-10-16' };
     for (const e of prices.values()) expect(e.validFrom, e.ref).toBe(later[e.ref] ?? '2025-10-13');
   });
 
@@ -84,9 +85,22 @@ describe('prices.yaml (the committed file)', () => {
     expect(prices.get(REF.PUMP)!.check).toMatchObject({ pair: '9SMp4yLKGtW9TnLimfVPkDARsyNSfJw43WMke4r7KoZj' });
   });
 
+  it('SOL (RET-265): the Raydium AMM v4 WSOL/USDC vaults, checked against the Meteora SOL/USDC DLMM pair (spec §5 / M13)', () => {
+    expect(prices.get(REF.SOL)).toEqual({
+      ref: REF.SOL,
+      symbol: 'SOL',
+      decimals: 9,
+      chain: 'solana',
+      validFrom: '2026-10-16',
+      primary: { kind: 'solana_vaults', base_vault: 'DQyrAcCrDXQ7NeoqGgDCZwBvWDcYmFCjSb9JtteuvPpz', quote_vault: 'HLmqeL62xR1QoZ1HKKbXRrdN1p3phKpxRMb2VVopvBBz', usd_feed: '0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6' },
+      check: { kind: 'meteora_dlmm', pair: '5rCf1DM8LjKTw4YqhnoLcngyZYeNnQqztScTogYHAS6', usd_feed: '0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6', tolerancePct: 2, consecutive: 1 },
+    });
+    expect(methodSource(prices.get(REF.SOL)!.primary)).toBe('chain:solana_vaults');
+  });
+
   it('carries the table\'s checks: tolerances, sdCRV\'s bound, cvxCRV and yCRV over 2 consecutive hours', () => {
     const tol = Object.fromEntries(Object.entries(REF).map(([s, ref]) => [s, prices.get(ref)!.check.tolerancePct]));
-    expect(tol).toEqual({ CRV: 1.5, CVX: 2.5, SKY: 2.5, LINK: 2, UNI: 2, crvUSD: 0.5, USDS: 0.5, cvxCRV: 3, sdCRV: 0, yCRV: 3, CAKE: 2, VVV: 2, DIEM: 2, AERO: 2, HYPE: 2, LIT: 3, PUMP: 2 });
+    expect(tol).toEqual({ CRV: 1.5, CVX: 2.5, SKY: 2.5, LINK: 2, UNI: 2, crvUSD: 0.5, USDS: 0.5, cvxCRV: 3, sdCRV: 0, yCRV: 3, CAKE: 2, VVV: 2, DIEM: 2, AERO: 2, HYPE: 2, LIT: 3, PUMP: 2, SOL: 2 });
     expect(prices.get(REF.sdCRV)!.check).toEqual({ kind: 'bound', min_in_quote: 0.3, max_in_quote: 1, quote_ref: REF.CRV, tolerancePct: 0, consecutive: 1, label: 'no_independent_check' });
     for (const ref of [REF.cvxCRV, REF.yCRV]) expect(prices.get(ref)!.check).toMatchObject({ kind: 'curve_get_dy', i: 1, j: 0, quote_ref: REF.CRV, consecutive: 2 });
     expect(prices.get(REF.CRV)!.primary).toEqual({ kind: 'curve_oracle', pool: '0x4eBdF703948ddCEA3B11f675B4D1Fba9d2414A14', index: 1, quote_ref: REF.crvUSD });

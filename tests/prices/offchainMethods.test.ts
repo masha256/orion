@@ -533,6 +533,50 @@ describe('PUMP: PumpSwap vaults after the last swap before H+1h, checked against
     expect(befores).toEqual([`blk${seekSlot}a`, newestFirst[99]!.signature]);
   });
 
+  // RET-265 (Review Focus 5): the primary's read budget is 32 successful vault transactions (failed ones are skipped
+  // unread). A non-swap writes the USDC vault only (a deposit, a fee claim): its postTokenBalances lack the PUMP vault.
+  const nonSwap = (i: number, ts: number): FakeTx => ({
+    signature: `pumpNOSWAP${i}`, slot: slotAtT(ts), err: null, keys: ['Trader1111111111111111111111111111111111111', QUOTE_VAULT],
+    pre: [bal(1, USDC_MINT, POOL, RAW(10_530_000))], post: [bal(1, USDC_MINT, POOL, RAW(10_530_121))],
+  });
+  const nonSwaps = (n: number) => Array.from({ length: n }, (_, i) => nonSwap(i, END - 3 - i));
+  const vaultTxReads = (h: FakeHttp) => rpcCalls(h, 'getTransaction').map((c) => (c.body as { params: [string] }).params[0]).filter((s) => s.startsWith('pump'));
+
+  it('prices an hour past 8 non-swap txs on the quote vault', async () => {
+    // 9 successful non-swaps (and failed bots between them, never read) before the swap: 8 reads no longer end the scan.
+    const h = solanaHttp(world({ [QUOTE_VAULT]: [afterHour, ...nonSwaps(9), failed(1, END - 2), failed(2, END - 20), goodPump] }));
+    const r = await priceHourOffchain(deps({ solana: solanaPriceTransport(h, SOL_URL) }), [PUMP], H, FEEDS);
+    expect(r.missing).toEqual([]);
+    const p = r.prices.get(PUMP.ref)!;
+    expect(p.usd).toBeCloseTo(0.0035042 * USDC_USD, 12);
+    expect(p.detail).toMatchObject({ signature: 'pumpOK', base_raw: RAW(3_005_000_000).toString() });
+    expect(vaultTxReads(h)).toEqual([...nonSwaps(9).map((t) => t.signature), 'pumpOK']); // 10 reads, no failed one
+  });
+
+  it('the newest swap still wins when it is within the first 8', async () => {
+    const base = (await priceHourOffchain(deps({ solana: solanaPriceTransport(solanaHttp(world()), SOL_URL) }), [PUMP], H, FEEDS)).prices.get(PUMP.ref)!;
+    // 7 non-swaps, then the swap (the 8th read), then an older swap at another price: the same row as with no non-swaps.
+    const h = solanaHttp(world({ [QUOTE_VAULT]: [afterHour, ...nonSwaps(7), failed(1, END - 2), goodPump, pumpSwap('pumpOLD', slotAtT(END - 400), 3_000_000_000, 10_000_000)] }));
+    const p = (await priceHourOffchain(deps({ solana: solanaPriceTransport(h, SOL_URL) }), [PUMP], H, FEEDS)).prices.get(PUMP.ref)!;
+    expect(p.usd).toBe(base.usd);
+    expect(p.detail).toEqual(base.detail);
+    expect(vaultTxReads(h)).toHaveLength(8);
+    expect(vaultTxReads(h)).not.toContain('pumpOLD');
+  });
+
+  it('32 non-swaps → read_budget_spent', async () => {
+    const olderSwap: FakeTx = { ...goodPump, slot: slotAtT(END - 100) }; // older than every non-swap
+    const h = solanaHttp(world({ [QUOTE_VAULT]: [afterHour, ...nonSwaps(32), failed(1, END - 40), olderSwap] }));
+    const r = await priceHourOffchain(deps({ solana: solanaPriceTransport(h, SOL_URL) }), [PUMP], H, FEEDS);
+    expect(r.prices.size).toBe(0);
+    expect(r.missing).toEqual([{ ref: PUMP.ref, reason: 'read_budget_spent', detail: expect.objectContaining({ transactions_read: 32 }) }]);
+    expect(vaultTxReads(h)).toHaveLength(32); // the swap after them is never fetched
+    // 31 non-swaps leave the 32nd read for the swap.
+    const h2 = solanaHttp(world({ [QUOTE_VAULT]: [afterHour, ...nonSwaps(31), olderSwap] }));
+    const r2 = await priceHourOffchain(deps({ solana: solanaPriceTransport(h2, SOL_URL) }), [PUMP], H, FEEDS);
+    expect(r2.prices.get(PUMP.ref)!.detail.signature).toBe('pumpOK');
+  });
+
   it('a Meteora pair without a swap in reach leaves the check unread; the primary still prices', async () => {
     const h = solanaHttp(world({ [PAIR]: [dlmmAfter, addLiq] }));
     const r = await priceHourOffchain(deps({ solana: solanaPriceTransport(h, SOL_URL) }), [PUMP], H, FEEDS);
@@ -640,6 +684,57 @@ describe('PUMP: PumpSwap vaults after the last swap before H+1h, checked against
 });
 
 // ---- the registry and the deps ----------------------------------------------------------------------------------------
+
+describe('SOL: the Raydium AMM v4 WSOL/USDC vaults after the last swap before H+1h, checked against Meteora DLMM', () => {
+  // RET-265 (spec §5 / M13): coin vault DQyrAc… holds WSOL (9 decimals), pc vault HLmqeL… USDC (6 decimals).
+  const SOL_MINT = 'So11111111111111111111111111111111111111112';
+  const SOL = PRICES.get(`solana:mainnet/${SOL_MINT}`)!;
+  const RAY_POOL = '58oQChx4yWmvKdwLLZzBi4ChoCc2fqCUWBkwMihLYQo2';
+  const COIN_VAULT = 'DQyrAcCrDXQ7NeoqGgDCZwBvWDcYmFCjSb9JtteuvPpz';
+  const PC_VAULT = 'HLmqeL62xR1QoZ1HKKbXRrdN1p3phKpxRMb2VVopvBBz';
+  const SOL_PAIR = '5rCf1DM8LjKTw4YqhnoLcngyZYeNnQqztScTogYHAS6';
+  const H = at('2026-11-10T13:00:00Z');
+  const END = at('2026-11-10T14:00:00Z') / 1000;
+  const solBal = (accountIndex: number, mint: string, raw: bigint, decimals: number): TokenBal => ({
+    accountIndex, mint, owner: RAY_POOL, programId: TOKENKEG, uiTokenAmount: { amount: raw.toString(), decimals, uiAmountString: '0' },
+  });
+  // Raydium v4: 78,854 SOL and 4,888,883 USDC after the swap -> 61.9991... USDC per SOL.
+  const raySwap: FakeTx = {
+    signature: 'raySWAP', slot: firstSlotAt(END - 12), err: null, keys: ['Trader1111111111111111111111111111111111111', RAY_POOL, COIN_VAULT, PC_VAULT],
+    pre: [solBal(2, SOL_MINT, 78_855n * 10n ** 9n, 9), solBal(3, USDC_MINT, 4_888_821n * 10n ** 6n, 6)],
+    post: [solBal(2, SOL_MINT, 78_854n * 10n ** 9n, 9), solBal(3, USDC_MINT, 4_888_883n * 10n ** 6n, 6)],
+  };
+
+  it('prices.yaml names the Raydium v4 vaults and the Meteora SOL/USDC pair', () => {
+    expect(SOL).toMatchObject({ ref: `solana:mainnet/${SOL_MINT}`, symbol: 'SOL', decimals: 9, chain: 'solana', validFrom: '2026-10-16' });
+    expect(SOL.primary).toMatchObject({ kind: 'solana_vaults', base_vault: COIN_VAULT, quote_vault: PC_VAULT });
+    expect(SOL.check).toMatchObject({ kind: 'meteora_dlmm', pair: SOL_PAIR, tolerancePct: 2 });
+  });
+
+  it('a WSOL/USDC Raydium pool prices SOL', async () => {
+    const h = solanaHttp({ txs: { [PC_VAULT]: [raySwap] }, accounts: { [SOL_PAIR]: lbPair(-2885, { x: SOL_MINT }) } });
+    const r = await priceHourOffchain(deps({ solana: solanaPriceTransport(h, SOL_URL) }), [SOL], H, FEEDS);
+    expect(r.missing).toEqual([]);
+    const p = r.prices.get(SOL.ref)!;
+    const inUsdc = 4_888_883 / 78_854;
+    expect(inUsdc).toBeCloseTo(61.99918, 5);
+    expect(p.usd).toBeCloseTo(inUsdc * USDC_USD, 9);
+    expect(p.source).toBe('chain:solana_vaults');
+    expect(p.detail).toMatchObject({
+      signature: 'raySWAP', base_raw: '78854000000000', quote_raw: '4888883000000', base_decimals: 9, quote_decimals: 6, in_usdc: expect.closeTo(inUsdc, 9),
+      check: { skipped: 'no_swap' },
+    });
+    // The pool's swaps are read from the USDC (pc) vault.
+    const sigReqs = rpcCalls(h, 'getSignaturesForAddress').map((c) => (c.body as { params: [string] }).params[0]);
+    expect(sigReqs[0]).toBe(PC_VAULT);
+  });
+
+  it('a pool vault holding another mint than the ref\'s is an error naming the pool vaults', async () => {
+    const wrong: FakeTx = { ...raySwap, post: [solBal(2, PUMP_MINT, 78_854n * 10n ** 9n, 9), raySwap.post[1]!] };
+    const h = solanaHttp({ txs: { [PC_VAULT]: [wrong] }, accounts: { [SOL_PAIR]: lbPair(-2885, { x: SOL_MINT }) } });
+    await expect(priceHourOffchain(deps({ solana: solanaPriceTransport(h, SOL_URL) }), [SOL], H, FEEDS)).rejects.toThrow(`pool vaults ${COIN_VAULT}/${PC_VAULT} hold ${PUMP_MINT}/${USDC_MINT}`);
+  });
+});
 
 describe('PRICE_CHAIN_METHODS: hyperliquid, lighter and solana are registered (R4, R15)', () => {
   const ctx = (feedUsd: Map<string, number> | null, checks = new Map<string, MethodRead>()) => ({ feedUsd, checks, feeds: [], cache: new Map() });

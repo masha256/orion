@@ -34,8 +34,12 @@ export const MAX_SWAP_AGE_S = 6 * 3600;
 /** Signatures per getSignaturesForAddress page, and pages read back before giving up (~86% are failed bot txs). */
 const SIGNATURE_PAGE = 100;
 const MAX_SIGNATURE_PAGES = 10;
-/** Successful transactions fetched before giving up: the primary's vault, the check's pair (scoping: none in 6). */
-const MAX_PRIMARY_TX = 8;
+/**
+ * Successful transactions fetched before giving up: the primary's vault, the check's pair (scoping: none in 6). The
+ * primary's 32 (RET-265, was 8): a vault's newest successful txs can all be non-swaps (deposits, fee claims; PUMP
+ * 2026-11-30T06:00Z), and a newest swap within the first 8 is still the one used, so every hour 8 priced is unchanged.
+ */
+const MAX_PRIMARY_TX = 32;
 const MAX_CHECK_TX = 6;
 /**
  * Ruling R37: the Meteora DLMM history check uses only swaps whose USDC leg is at least this many USDC. A smaller (dust)
@@ -189,7 +193,7 @@ const ui = (raw: bigint, decimals: number): number => {
   return Number(raw / scale) + Number(raw % scale) / Number(scale);
 };
 
-/** The PumpSwap vaults' balances after a transaction (its postTokenBalances): quote per base, or null if it did not hold both. */
+/** A pool's vaults' balances (PumpSwap, Raydium AMM v4) after a transaction (its postTokenBalances): quote per base, or null if it did not hold both. */
 function vaultReserves(tx: SolanaTransaction, m: Extract<PriceMethod, { kind: 'solana_vaults' }>, baseMint: string) {
   const keys = accountKeys(tx);
   const post = tx.meta?.postTokenBalances ?? [];
@@ -199,7 +203,7 @@ function vaultReserves(tx: SolanaTransaction, m: Extract<PriceMethod, { kind: 's
   const baseRaw = rawOf(base);
   const quoteRaw = rawOf(quote);
   if (!base || !quote || baseRaw === null || quoteRaw === null || !(baseRaw > 0n && quoteRaw > 0n)) return null;
-  if (base.mint !== baseMint || quote.mint !== USDC_MINT) throw new Error(`PumpSwap vaults ${m.base_vault}/${m.quote_vault} hold ${base.mint}/${quote.mint}, not ${baseMint}/USDC`);
+  if (base.mint !== baseMint || quote.mint !== USDC_MINT) throw new Error(`pool vaults ${m.base_vault}/${m.quote_vault} hold ${base.mint}/${quote.mint}, not ${baseMint}/USDC`);
   const inUsdc = ui(quoteRaw, quote.uiTokenAmount.decimals) / ui(baseRaw, base.uiTokenAmount.decimals);
   return { inUsdc, detail: { base_raw: baseRaw.toString(), quote_raw: quoteRaw.toString(), base_decimals: base.uiTokenAmount.decimals, quote_decimals: quote.uiTokenAmount.decimals } };
 }
