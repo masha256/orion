@@ -2,7 +2,7 @@
 
 Linear: RET-22
 
-Status: approved by Mike 2026-12-06 (all four sections; R6-H = backfill each line to its reach, capped 2026-10-17). Plan: `docs/superpowers/plans/2026-12-06-orion-phase3-r6-pump-revenue.md`.
+Status: approved by Mike 2026-12-06 (all four sections; R6-H = backfill each line to its reach, capped 2026-10-17). Built on ret-22-pump-revenue (T1-T9; T8's income-statement questions open with Mike); proof and rollout pending (T10). Plan: `docs/superpowers/plans/2026-12-06-orion-phase3-r6-pump-revenue.md`.
 
 Parent: Phase 3 spec `2026-11-09-orion-phase3-third-party-removal-design.md` §4 (PUMP), §5 (R6). This document
 **supersedes §4's PUMP line**: the fee recipients are swept every few minutes, so "single-address `balance_delta` reads of

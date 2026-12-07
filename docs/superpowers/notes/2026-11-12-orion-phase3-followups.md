@@ -252,3 +252,31 @@ Status at the R5 build (`ret-21-hype-revenue`, Task 6 RET-254; history step `too
   (Trading > Fees: fees go to HLP, the assistance fund and deployers) for where fees go; the docs state no 1%. The 99/1
   split is the protocol's since 2025-08-30 as Phase 2 decision 7 took it (ruling R13); flagged to Mike.
 - **Purge export files, per env: CARRIED to R8** (as R4): R5 adds one per env.
+
+## R6 (PUMP revenue first-party, RET-22): closed and carried
+
+Status at the R6 build (`ret-22-pump-revenue`, Task 9 RET-272; history step `tools/phase3-proof/r6-backfill.sh`).
+- **PUMP revenue first-party: CLOSED.** `assets/pump.yaml` reads only PUMP's Solana fee accounts over
+  `ORION_SOL_RPC_URL`: six measured lines (curve, PumpSwap WSOL / USDC, Mayhem, Terminal, app fee) priced by Orion's
+  SOL/USD ref; DefiLlama's `flow_usd.llama_revenue` leaves the YAML and the burn adapter's `history` param is gone.
+  `r6-backfill.sh` backfills prices and every line to its reach (capped 2026-10-17, decision R6-H) and purges
+  `llama_revenue` (all) and the burn pair's DefiLlama-filled days (`--until 2026-10-17`, 363 live rows each on prod,
+  ruling R13; skippable with `--keep-burn-history` while Mike's question on keeping them until 2027-01-15 is open).
+  The R2 note "R4-R7: the DefiLlama revenue series": PUMP's part closed; CRV (R7) carried.
+- **The PUMP price hole 2026-11-30T06:00Z: CLOSED by the release** (read budget 8 -> 32), refilled at rollout
+  (`backfill-prices` PUMP 11-30..12-01, checked over sql-ro by the script).
+- **Terminal −27% vs DefiLlama: CARRIED (open).** DefiLlama counts non-internal inflows to J5XGH + DoAsx less DoAsx
+  outflows; Orion counts ΔJ5XGH + ΔDoAsx + sweeps, less treasury/buyback top-ups (ruling R19). A top-up from another wallet
+  is invisible to Orion (counted as fees). The cause of the gap is not found yet. `r6_acceptance.py` reports it per day
+  and window; it is not tuned to.
+- **Burn +25% vs the buyback halves: CARRIED (open).** On 12-05 the supply drop came to ~$366k against ~$292k of curve
+  + PumpSwap + Terminal buyback halves. Either more than half the fees buys PUMP, or another source funds the burn. It
+  is reported per day and window.
+- **~13% of DefiLlama's total not measured: CARRIED.** That share is USDC/other-quote curve fees, graduation (~$0.4k/day)
+  and Perps: the `other` revenue line (`not_measured`). Creator and LP fees stay `not_measured` costs.
+- **Curve backfill days rest on the sole-sweeper scan** (`basis: sweeper_scan`, ruling R6). A second sweeper before
+  11-04 would undercount those days. The live check covers only each run's own span.
+- **Explicit backfills lift the scan-day cap** (ruling R22): one job per line, resumable (stored days skipped). To redo
+  a stored day, purge it first.
+- **Purge export files, per env: CARRIED to R8** (as R4/R5): R6 adds two per env (llama, burn pair). Each export now
+  records its `--until` bound.

@@ -1,0 +1,115 @@
+{
+ "_comment": "Phase 3 R6 release gate (PUMP revenue first-party), SKELETON: PUMP paths only (the 12 other assets have no entry and must be byte-identical; every stored PUMP price hour identical except the refilled 2026-11-30T06:00). Every entry is a todo placeholder (inert: allows nothing, listed as WARN todo); Task 10 replaces them with exact paths from the prod-copy proof, each value-pinned or bounded to the table Mike signs. Classes: F flows (revenue, cost, gross profit, holders, holder flow, protocol), Y yields/multiples/per-token/growth over those flows, L labels (priceBasis, provenance, flags, checks, notes), W the window label.",
+ "pump": [
+  {
+   "glob": "incomeStatement.revenue.*",
+   "todo": true,
+   "reason": "R6 class F (flows): revenue becomes six measured on-chain lines (curve, pumpswap_sol, pumpswap_usdc, app, mayhem, terminal; Orion's SOL/USD) instead of DefiLlama flow_usd.llama_revenue; ~87% of DefiLlama's total at scoping; each line from its started day (\"N of 91\"). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+  },
+  {
+   "glob": "incomeStatement.costOfRevenue.*",
+   "todo": true,
+   "reason": "R6 class F: creator and LP fee lines not_measured (reasons stated) over the new revenue. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+  },
+  {
+   "glob": "incomeStatement.grossProfit.*",
+   "todo": true,
+   "reason": "R6 class F: gross profit follows the new revenue. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+  },
+  {
+   "glob": "incomeStatement.holders.*",
+   "todo": true,
+   "reason": "R6 class F: the buyback line (flow_usd.buyback, the supply drop) loses its DefiLlama-filled days before 2026-10-17 (purge --until 2026-10-17) and gains the 11-30 row (the refilled PUMP price hour). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.*",
+   "todo": true,
+   "reason": "R6 class F: holder flow over the purged burn history (short window until 2027-01-15, or null: Task 8's open product question). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+  },
+  {
+   "glob": "incomeStatement.protocol.*",
+   "todo": true,
+   "reason": "R6 class F: the protocol remainder follows the new revenue and holder lines. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+  },
+  {
+   "glob": "incomeStatement.unreconciled.*",
+   "todo": true,
+   "reason": "R6 class F: unreconciled over the new revenue; pin the proof's value. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+  },
+  {
+   "glob": "incomeStatement.ratios.*",
+   "todo": true,
+   "reason": "R6 class F: payout ratio / take rate over the new revenue and burn. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+  },
+  {
+   "glob": "incomeStatement.yields.*",
+   "todo": true,
+   "reason": "R6 class Y: yields over the new holder flow (same price and market cap). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+  },
+  {
+   "glob": "incomeStatement.multiples.*",
+   "todo": true,
+   "reason": "R6 class Y: multiples over the new revenue / holder flow. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+  },
+  {
+   "glob": "incomeStatement.perToken.*",
+   "todo": true,
+   "reason": "R6 class Y: per-token revenue / holder flow over the new flows (supply unchanged). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+  },
+  {
+   "glob": "incomeStatement.growth.*",
+   "todo": true,
+   "reason": "R6 class Y: growth over the new revenue (follow the R43 lesson: abs + rel if forced). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+  },
+  {
+   "glob": "incomeStatement.window",
+   "todo": true,
+   "reason": "R6 class W: the window label from history_start 2026-10-17. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+  },
+  {
+   "glob": "incomeStatement.window.*",
+   "todo": true,
+   "reason": "R6 class W: window daysMeasured / since from history_start 2026-10-17. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+  },
+  {
+   "glob": "incomeStatement.priceBasis.*",
+   "todo": true,
+   "reason": "R6 class L: price basis labels of the new SOL-priced and USDC lines. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+  },
+  {
+   "glob": "incomeStatement.provenance.*",
+   "todo": true,
+   "reason": "R6 class L: provenance methods / sources (pump.* adapters, contract_state / log_scan rungs) and no third-party entry. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+  },
+  {
+   "glob": "incomeStatement.flags",
+   "todo": true,
+   "reason": "R6 class L: flags of the new statement (third-party flag removed). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+  },
+  {
+   "glob": "incomeStatement.flags*",
+   "todo": true,
+   "reason": "R6 class L: flags of the new statement (third-party flag removed). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+  },
+  {
+   "glob": "incomeStatement.checks",
+   "todo": true,
+   "reason": "R6 class L: checks of the new statement. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+  },
+  {
+   "glob": "incomeStatement.checks*",
+   "todo": true,
+   "reason": "R6 class L: checks of the new statement's fields. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+  },
+  {
+   "glob": "notes",
+   "todo": true,
+   "reason": "R6 class L: report notes of the new statement (coverage, started days, growth not meaningful). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+  },
+  {
+   "glob": "notes*",
+   "todo": true,
+   "reason": "R6 class L: report notes of the new statement. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+  }
+ ]
+}

@@ -24,6 +24,10 @@ fetches, the runs, the purge and backfill rehearsals) are the controller's; this
 | `r5_acceptance.py <report json> <dl-devref json> <rows json> [--window FROM..TO] [--json]` | DEV-ONLY, offline (saved files only): per day 2026-09-29 -> D and per window (the report window, 7-day blocks back from D, each `--window`), `trading` (af_fee_inflow / 0.99) + `burned_fees` (hype_burned) + reserve accrual (the report's reserve_yield windowSum / daysMeasured per day) vs DefiLlama holders revenue, and fee buys vs inflow (the direct share). Reports the DefiLlama gap, never fails on it; exit 1 only when af_fee_inflow misses a day of 2026-09-29..D. `--print-sql` prints the sql-ro export the rows file is. |
 | `r5-allowlist.json` | The R5 gate, SKELETON: HYPE only, every entry a `todo` placeholder (inert); Task 7 (controller) fills exact paths and values from the prod-copy proof. The 12 other assets have no entry. |
 | `test_r5.py`, `fixtures/r5/` | All of the above: the acceptance tables and its one failure (a missing inflow day), the backfill script in `--fake` mode (happy path in order backfill -> verify -> purge, every STOP, nothing purged after one), and the skeleton allowlist. `python3 -m unittest tools/phase3-proof/test_r5.py`; `fixtures/r5/generate.py` rewrites the acceptance fixtures. |
+| `r6-backfill.sh <stage\|prod> [--expect-purge <n>] [--keep-burn-history] [--fake <dir>]`, `r6_check.py` | Phase 3 R6's history step on an env already on the R6 release: refuses the backfill gate and the RPC quiet windows (r4_check.py's rule); SOL prices `job run-now backfill-prices --from 2026-10-16 --to <today> --refs <SOL>` (when a day lacks its 24 chain hours) and PUMP `--from 2026-11-30 --to 2026-12-01` (while the 11-30T06:00Z hour is unpriced), each waited for and checked over sql-ro; one `job run-now backfill pump --metrics <m> --backfill-days <days 2026-10-17 -> yesterday>` per revenue line that misses a day, cheapest first (mayhem, terminal, pumpswap sol, pumpswap usdc, curve, app), each checked to `fit` before the next closed window; the burn pair's refill from 2026-11-29; the sql-ro check of one active one-day row per day from each line's `started` to yesterday; then the purges: `flow_usd.llama_revenue` (all) and, unless `--keep-burn-history`, the burn pair's `contract_state` rows `--until 2026-10-17` (exactly `--expect-purge` live rows each, default 363), dry runs, one typed `yes`, `--yes` == dry run, exports printed, none left, first burn row 2026-10-18T00:00Z. Sources r3-lib.sh. |
+| `r6_acceptance.py <rows json> <dl-devref json> <FROM..TO> [--usdc-scan <json>] [--json]` | DEV-ONLY, offline (saved files only): per day and over the window, PUMP's six lines vs the scoping figures (curve, Mayhem reserved drop, Terminal SOL; app USDC and sweeps; PumpSwap as reference only) and DefiLlama's children, coverage of DefiLlama's parent total, the burn vs the buyback halves; the PumpSwap USDC line vs a fresh AT8Sy scan when given. Reports every gap, never fails on one; exit 1 only when a line (or `flow_usd.buyback`) misses a day on or after its `started`. `--print-sql` prints the sql-ro export the rows file is. |
+| `r6-allowlist.json` | The R6 gate, SKELETON: PUMP only, every entry a `todo` placeholder (inert); Task 10 (controller) fills exact paths and values from the prod-copy proof. The 12 other assets have no entry. |
+| `test_r6.py` | All of the above, on synthetic inputs built in the test: the acceptance tables and their one failure (a missing line-day), the checks (queries, `--backfill-days`, `started` days against assets/pump.yaml), the backfill script in `--fake` mode (happy path in order prices -> lines -> burn -> verify -> purge, `--keep-burn-history`, reruns, every STOP, nothing purged after one), and the skeleton allowlist. `python3 -m unittest tools/phase3-proof/test_r6.py` |
 
 ## Paths
 
@@ -230,6 +234,70 @@ After the release (final review M3, M4):
   R10), so the backfill over 2026-10-03 -> yesterday opens one advisory `cross_check_mismatch` per old missed night.
   They are expected: list them (`anomalies hype`), check each one's dates against the nights the nightly did not run,
   and acknowledge them after the release. A gap on a night that did run is not expected: bring it to the thread.
+
+## R6 (PUMP revenue first-party): history and acceptance
+
+`r6-backfill.sh` runs after the deploy and after Mike's `orion-host.sh` re-run from the R6 snapshot (the burn purge
+needs orion-remote's `data purge --until`, added in R6; an older orion-remote refuses the flag and the script stops at
+that dry run, nothing purged). The order matters:
+
+1. **Prices first.** A pump adapter values a SOL line at the day's mean of its 24 hourly SOL/USD chain prices and skips a
+   day without them (`solDayPrices`). The ingest path does fill missing hours itself: `ctx.chainHourPrices`
+   (src/ingest/run.ts) runs the run's price writer for the requested hours before it reads the stored rows ("the fetch
+   ensures them through the price writer first"). But one backfill job asking for ~50 days of hours would price them
+   inside the revenue job. So the script runs the `backfill-prices` job for the SOL ref from 2026-10-16 (its
+   `valid_from`, plan decision 6) first, then checks over sql-ro that every day 2026-10-17 -> yesterday has 24 hours. The
+   PUMP refill 2026-11-30..12-01 fills the hour the old 8-transaction read budget dropped (spec M12). The script checks
+   over sql-ro that `2026-11-30T06:00Z` now has a chain price instead of `read_budget_spent`.
+2. **One job per revenue line.** An explicit `--backfill-days` run lifts the planner's `max_scan_days` cap to the
+   window (ruling R22, `SourceContext.explicitBackfill`). One job therefore reads every missing day of its line. Routine
+   runs and a first run's default window stay capped. Stored days are skipped (plan decision 3), so a killed or failed
+   job resumes on a rerun. Before each job, `fit` checks that the estimate (missing days x calls per day / `R6_RATE`,
+   default 8/s) ends before the next closed window. The daemon has one worker and never pre-empts a job, so a long job
+   started late would hold up the nightly. The per-day call estimates are curve ~3k, app fee ~4.5k, Mayhem ~1.1k,
+   PumpSwap ~1-1.2k each, Terminal ~0.2k. At 8/s the app fee's ~46 days take ~7 h, which fits prod only between 02:45
+   and 13:00 UTC, so start that run in the morning.
+3. **Burn refill.** `flow_usd.buyback,flow_tokens.buyback` from 2026-11-29 refill the 11-30 USD row.
+4. **Verify**, then **purge**: `flow_usd.llama_revenue` (all rows, 552 on prod at 12-06; the count is read live) and the
+   burn pair's DefiLlama-filled days, `--source-type contract_state --until 2026-10-17` (ruling R13). A daily row sits at
+   the end of its day, so `--until 2026-10-17` takes the days up to 10-16 (observed_at <= 10-17T00:00Z). Prod had 363
+   live rows each on 12-07, 2025-10-20..2026-10-17T00Z. The first row left is 2026-10-18T00:00Z (day 10-17, the first
+   on-chain burn day). `--expect-purge <n>` pins the live count per burn metric (superseded rows are purged too and
+   counted apart). `--keep-burn-history` skips the burn purge, for the open question of keeping those rows until
+   2027-01-15. Run it again without the flag later: it then only purges.
+
+The prompt reads stdin and ssh uses `-n`, so `echo yes | r6-backfill.sh <env>` works once the dry-run lines were read.
+To recompute a stored day (an RPC answer later found wrong), purge that day's rows first, then backfill: a backfill
+never re-reads a stored day (ruling R4).
+
+`r6_acceptance.py` is spec 8.3's DEV-REF table (dev reference only, never in `src/`). Save the rows export (`sql-ro`
+with its `--print-sql` query), a DefiLlama `summary/fees/pump?dataType=dailyRevenue` download (with
+`totalDataChartBreakdown`) and, for the PumpSwap USDC line, a fresh scan of the claimer's USDC ATA AT8Sy
+(`{"YYYY-MM-DD": usd}`, the same gross the adapter writes). It reads nothing else. The plan's `<report>` argument is
+this rows export: the yield report holds window sums, not days.
+
+**Stated limits** (the Terminal and curve ones are also stated in those rows' source detail):
+
+- **Terminal top-ups from other wallets are invisible.** Ruling R19 subtracts lamports that the scanned treasury/buyback
+  transactions move into J5XGH or DoAsx. A top-up from any other wallet would need scans of DoAsx/J5XGH (~25k tx/day),
+  so it is counted as fees. DefiLlama's Terminal child is ~27% higher at scoping (open, reported, not tuned to).
+- **Curve backfill days rely on the sole-sweeper scan** (`basis: sweeper_scan`, ruling R6). A past day's figure is the
+  sweeps by the configured sweeper plus the vaults' balance change. The live check (sweeps == Δtotal_claimed) only
+  covers the run's own span, so a second sweeper before 11-04 would undercount a backfilled day.
+- **PumpSwap USDC counts USDC claims only.** Other-mint claims are counted in the slice and not valued (spec M10).
+  Scoping's AKJRX-based USDC figures are undercounts (R16), so the acceptance tool prints them as reference only.
+- **Mayhem is the reserved recipients' drop, not the agent's inflow** (ruling R18). The agent nets the drop less the
+  sweep tx's fee. A closed WSOL ATA's rent is not fees, so acceptance allows whole rents (0.00203928 SOL each) of
+  difference.
+- **Burn vs buyback halves:** at scoping the 12-05 burn was ~$366k against ~$292k of curve + PumpSwap + Terminal
+  buyback halves (+25%). Reported per day and window, an open item.
+- About 13% of DefiLlama's total is not measured (USDC/other-quote curve fees, graduation, Perps: the `other` line).
+
+**Rollback.** No migration, so the release R6 replaces runs on the database. But its `pump.yaml` still has the burn
+adapter's DefiLlama `history` param and `flow_usd.llama_revenue`. Its first fetch re-imports DefiLlama's revenue window
+(the cursor was purged with the rows). A `--backfill-days` run of the burn pair on it would refill the purged burn days
+from DefiLlama; routine runs don't, since they read only the last 7 days, all on chain. The six revenue metrics' rows stay
+(the old config does not read them). Rolling forward again: run `r6-backfill.sh` again; it purges what came back.
 
 ## Run (controller)
 

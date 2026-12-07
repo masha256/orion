@@ -1312,6 +1312,83 @@ labels, provenance); the 12 others must match prod.
 `af_buys_direct`'s purged history comes back only from the export. The new metrics' rows stay (the old config does not
 read them). Rolling forward again: run step 3 again and check that its purge finds exactly the re-fetched rows.
 
+## Phase 3 R6 release
+
+The release that carries Phase 3 R6, PUMP revenue first-party (`ret-22-pump-revenue`; spec
+`docs/superpowers/specs/2026-12-06-orion-phase3-r6-pump-revenue-design.md`, plan
+`docs/superpowers/plans/2026-12-06-orion-phase3-r6-pump-revenue.md`): PUMP's revenue from six Solana lines
+(`flow_usd.curve_fees`, `flow_usd.pumpswap_fees_sol`, `flow_usd.pumpswap_fees_usdc`, `flow_usd.mayhem_fees`,
+`flow_usd.terminal_fees`, `flow_usd.app_fees`) priced by the new SOL/USD ref, the Solana price read budget 8 -> 32
+(refills the PUMP hole 2026-11-30T06:00Z), the burn adapter's DefiLlama `history` removed, and DefiLlama's
+`flow_usd.llama_revenue` retired and purged with the burn pair's DefiLlama-filled days. **No migration.** orion-remote
+gains `data purge ... --until <YYYY-MM-DD>`: **Mike re-runs `orion-host.sh` from the release snapshot on each env before
+step 3** (an older orion-remote refuses `--until`; `r6-backfill.sh` then stops at the burn dry run, nothing purged). No
+new env var: `ORION_SOL_RPC_URL` is already set (Phase 3 R2). The 12 other assets are byte-identical (Task 10 prod-copy
+proof; gate `tools/phase3-proof/r6-allowlist.json`, PUMP entries only, filled by Task 10).
+
+**Prerequisites:** merge and tag on `main`, `scripts/release/build.sh <tag>`; the block's scripts run from a checkout of
+the tag (`T`). A normal deploy, staging first, one scheduled nightly soak, then prod on Mike's go.
+
+**Nightly schedule and budget.** The nightly slot is 00:45 UTC on prod and 02:45 UTC on stage (`schedule.yaml`); the
+hourly `levels` job reads levels only, no pump flow. Mayhem's day d is the agent's one `SweepFees` tx at (d+1) 00:00:00Z,
+read in the agent's txs of the next 60 s, so the read needs that window finalized: every scheduled run starts after
+00:05 UTC. Do not `job run-now refresh pump` between 00:00 and 00:05 UTC. PUMP's nightly is about **13.7k RPC calls**
+(curve ~2.4k sweeps, app fee ~4.2k, Mayhem ~1k, PumpSwap USDC ~1k, plus PumpSwap WSOL, Terminal, boundaries and
+prices), **~30 min at the reader's 8 requests/s**. Record the soak nightly's PUMP duration and Alchemy compute units
+before prod.
+
+**Timing of the history step.** As R4/R5: outside the env's backfill gate (prod 02:45-20:45 UTC allowed, stage
+04:45-22:45 UTC) and the RPC quiet windows 16:30-17:15 and 05:00-06:30 PT (00:30-01:15 and 13:00-14:30 UTC in winter).
+The revenue backfill is ~380k calls over all six lines (spec section 7; the script's per-day estimates add up to ~440k),
+about 13-15 h at 8/s. One job per line, and before queueing each
+one `r6-backfill.sh` checks that its estimate ends before the next closed window (`fit`). The app fee's ~46 days (~7 h)
+fit prod only from 02:45 UTC to 13:00 UTC. A STOP there is a timing stop: rerun the script after the named time. Lines
+already complete queue nothing, and a line's stored days are skipped.
+
+**Per-env block** (`<env>` = `stage`, then `prod`; paste every output into the thread):
+
+1. **Save `before/`**: `report yield <a> --day D` for the 13 (D = yesterday UTC) with the old release still current.
+2. **Deploy**: `scripts/release/deploy.sh <env> <tag>` from `$T`; `migrations applied: none`. Then `status` (current =
+   the tag) and `logs 30` (`daemon started: ... release <tag>`, no `ORION ALERT`). Mike: `orion-host.sh` re-run (the
+   `--until` verb).
+3. **Prices, backfill, verify, purge (one script, one approval):** `$T/tools/phase3-proof/r6-backfill.sh <env>
+   [--expect-purge <n>] [--keep-burn-history]`. In order:
+   - SOL prices 2026-10-16 -> today, then the **rollout repair of the 11-30 06:00Z hour**: `job run-now backfill-prices
+     --from 2026-11-30 --to 2026-12-01 --refs solana:mainnet/pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn`. Over sql-ro
+     the script checks that 2026-11-30T06:00Z now has a chain price instead of the old `read_budget_spent`, and that
+     every SOL day 2026-10-17 -> yesterday has its 24 hours.
+   - One `job run-now backfill pump --metrics <m> --backfill-days <days since 2026-10-17>` per revenue line that
+     misses a day, cheapest first (an explicit backfill reads every missing day: ruling R22).
+   - The burn pair from 2026-11-29 (the 11-30 USD row).
+   - The sql-ro check: one active one-day row per day from each line's `started` (curve, Mayhem, Terminal 10-17;
+     app 10-20; PumpSwap 11-26; burn pair 10-17) to yesterday.
+   - The purges. `flow_usd.llama_revenue` goes whole (552 rows on prod at 12-06; the count is read live). Unless
+     `--keep-burn-history`, the burn pair's `contract_state` rows `--until 2026-10-17` go too: 363 live rows each on prod
+     (ruling R13; `--expect-purge` re-pins). The flow is dry runs, `Type yes:`, then `--yes` == dry run, and the export
+     files + sha256 go to `~/r6-<env>/exports.txt` (keep them). The burn pair's first row is then 2026-10-18T00:00Z.
+
+   `echo yes | ...` works once the dry-run lines were read. A STOP leaves nothing purged; fix and rerun (it resumes).
+4. **Gate**: `report yield <a> --day D` for the 13 into `after/`, then `$T/tools/phase3-proof/flatdiff.py
+   before/<a>.json after/<a>.json --allow $T/tools/phase3-proof/r6-allowlist.json --asset <a>`: the 12 others exit 0 with
+   no entry; PUMP within the signed entries. A path outside them stops the block (Mike decides; no widening on the spot).
+5. **Advisories**: `data anomalies pump`: `pump:terminal_topup:<day>` / `pump:terminal_negative:<day>`,
+   `pumpswap:unmatched_claims:<day>` and `pump:app_fee_excluded_inflow:<day>` are expected on some backfilled days
+   (each names its day and amounts). Read them and ack with the note "R6 backfill: <what it is>". A failed line goes to
+   the thread.
+
+**Soak (stage):** one scheduled nightly on the tag with no failed source, each of the six lines and the burn pair written
+for yesterday, the nightly's PUMP duration and RPC calls recorded (budget above). The soak cron's "known queue" line
+names PUMP's moves (revenue by line, coverage, holder flow, window label, provenance); the 12 others must match prod.
+**Acceptance (dev-only, offline, controller):** `tools/phase3-proof/r6_acceptance.py <saved rows> <saved DefiLlama pump
+dailyRevenue> <FROM..TO> [--usdc-scan <AT8Sy scan>]` (README "R6").
+
+**Rollback** (section 5): allowed (no migration), but the previous release reads DefiLlama again for
+`flow_usd.llama_revenue`. With its rows and cursor purged, its first fetch re-imports DefiLlama's window. Its burn
+adapter still has the DefiLlama `history` param: a `--backfill-days` run of `flow_usd.buyback` / `flow_tokens.buyback`
+on it would refill the purged burn days from DefiLlama. Routine runs don't, since their 7 days are all on chain. The six
+revenue lines' rows stay (the old config does not read them). Rolling forward again: run step 3 again; it purges what
+came back.
+
 ## The ssh verbs (any release)
 
 ```
