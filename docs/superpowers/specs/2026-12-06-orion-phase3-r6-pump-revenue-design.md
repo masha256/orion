@@ -2,7 +2,7 @@
 
 Linear: RET-22
 
-Status: design, awaiting Mike's review (RET-22 thread).
+Status: approved by Mike 2026-12-06 (all four sections; R6-H = backfill each line to its reach, capped 2026-10-17). Plan: `docs/superpowers/plans/2026-12-06-orion-phase3-r6-pump-revenue.md`.
 
 Parent: Phase 3 spec `2026-11-09-orion-phase3-third-party-removal-design.md` §4 (PUMP), §5 (R6). This document
 **supersedes §4's PUMP line**: the fee recipients are swept every few minutes, so "single-address `balance_delta` reads of
@@ -187,7 +187,6 @@ Stage, soak one nightly (watch the ~5.5k-call nightly's duration and RPC errors)
 - **Coverage:** ~87% of DefiLlama's figure (M9); revenue falls ~13% vs today's DefiLlama-fed line and the holder share
   rises accordingly.
 
-## 10. Open decision
+## 10. Decision R6-H (resolved)
 
-- **R6-H revenue backfill depth** (§7.3): backfill to 2026-10-17 (~380k calls, windows align with the burn side) vs no
-  backfill (revenue starts at release; 91-day window full ~mid-March 2027) vs 30 days.
+- **R6-H** (Mike, 2026-12-06): backfill each line as far as its method reaches, capped at 2026-10-17 (~380k calls).
