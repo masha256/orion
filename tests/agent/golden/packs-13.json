@@ -10073,7 +10073,7 @@
    {
     "metric": "flow_usd.mayhem_fees",
     "adapter": "pump.mayhem_fees_daily",
-    "params_doc": "global: contract name (pump Global), reserved: the 8 reserved fee recipient contract names in Global order (reserved_fee_recipient, then reserved_fee_recipients), agent: contract name (the SweepFees signer), price_ref: solana:mainnet/So11111111111111111111111111111111111111112, days? (3; a backfill's --backfill-days instead), max_scan_days? (1..400, default 3), rpc_url_env? (ORION_SOL_RPC_URL). Per day d: the one SweepFees the agent signs at (d+1) 00:00:00Z (found in its txs of the next 60 s; none, two, or one not at 00:00:00Z fails): Σ the lamport fall of the reserved recipients and their WSOL accounts, in SOL, at day d's mean SOL price."
+    "params_doc": "global: contract name (pump Global), reserved: the 8 reserved fee recipient contract names in Global order (reserved_fee_recipient, then reserved_fee_recipients), agent: contract name (the SweepFees signer), price_ref: solana:mainnet/So11111111111111111111111111111111111111112, days? (3; a backfill's --backfill-days instead), max_scan_days? (1..400, default 3), rpc_url_env? (ORION_SOL_RPC_URL). Per day d: the one SweepFees the agent signs at (d+1) 00:00:00Z (found in its txs of the next 60 s; SweepFees that move no lamports in the reserved set are no-op re-sweeps: ignored, counted and warned; none, two, or one not at 00:00:00Z fails): Σ the lamport fall of the reserved recipients and their WSOL accounts, in SOL, at day d's mean SOL price."
    },
    {
     "metric": "flow_usd.pumpswap_fees_sol",

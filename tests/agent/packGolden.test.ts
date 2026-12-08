@@ -48,6 +48,9 @@ import { ALL_ASSETS } from '../helpers/syntheticReport.js';
  * and the burn_wallet_a/b_pump monitors retired for the six pump.* revenue metrics and buyback_wallet_pump /
  * terminal_buyback_wallet_pump; the statement's new lines; the pump adapters' adapter_params, which shift the later
  * entries' indices; the seeded rows of the new metrics). The 12 other packs are byte-identical (flatdiff, empty allowlist).
+ *
+ * Phase 3 R6 ruling R29 (RET-268) re-pinned pump's pack only: pump.mayhem_fees_daily's paramsDoc names the no-op
+ * re-sweeps (ignored, counted, warned). Only that text moved; no value or metric. The 12 other packs are byte-identical.
  */
 const GOLDEN = fileURLToPath(new URL('./golden/packs-13.json', import.meta.url));
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));

@@ -28,7 +28,7 @@ import {
 import {
   accountsRead, B, b58decode, BUYBACK_WALLET, Chain, CLAIMER, CLAIMS, clone, curveChain, curveRun, GLOBAL_CONFIG, globalConfigData, HEAD, METRIC, PARAMS, PAYER, pumpBase,
   RECIPIENTS, ROOT, SCANS, snapData, snapTotal, SOL, SOL_REF, swapChain, swapParams, swapRun, SWAP_METRICS, SWEEP_TX, SWEEPER, sweepEventLog, tx, txOf, vaultData,
-  VAULT_NAMES, VAULTS, type ClaimRow, type CurveWorld, type RunOpts, type SwapMint,
+  VAULT_NAMES, VAULTS, type AgentRow, type ClaimRow, type CurveWorld, type RunOpts, type SwapMint,
 } from '../helpers/pumpChain.js';
 
 // Real chain data (tests/fixtures/pump/README.md, read through tests/helpers/pumpChain.ts): Global, GlobalConfig and the
@@ -854,6 +854,73 @@ describe('pump.mayhem_fees_daily', () => {
   it('more than one sweep in the window fails naming the day', async () => {
     const chain = mayhemChain([sweepRow('2026-12-06'), sweepRow('2026-12-06', { slot: B('2026-12-06') + 40, sig: 'second_sweep' })]);
     await expect(mayhemSettled(chain, DAY5).result).rejects.toThrow(/pump: 2 Mayhem SweepFees txs for 2026-12-05 .*second_sweep/);
+  });
+
+  // R29: the live 12-02 00:00Z window holds two SweepFees by the agent: the real sweep 46GsThiG and, 9 s later, QGfpb13n,
+  // which moves no lamports out of the reserved set (only the agent pays its 8058-lamport fee).
+  describe('a no-op re-sweep in the window (R29, live 2026-12-02T00Z)', () => {
+    const REAL = tx('mayhem_sweep_at_2026-12-02T00Z_real');
+    const NOOP = tx('mayhem_sweep_at_2026-12-02T00Z_noop');
+    const realSig = REAL.transaction.signatures[0]!;
+    const noopSig = NOOP.transaction.signatures[0]!;
+    const realRow = (o: Partial<AgentRow> = {}): AgentRow => ({ body: REAL, slot: B('2026-12-02') + 1, ...o });
+    const noopRow = (o: Partial<AgentRow> = {}): AgentRow => ({ body: NOOP, slot: B('2026-12-02') + 43, ...o });
+    /** Day 12-01 alone (its sweep at 12-02 00:00Z). */
+    const DAY1 = { now: '2026-12-02T03:00:00.000Z', stored: ['2026-11-29', '2026-11-30'] };
+    // The real sweep's drop of the 8 reserved recipients and their WSOL ATAs, from the fixture.
+    const realDrop = (() => {
+      const bal = lamportBalances(REAL);
+      const keys = accountKeysOf(REAL);
+      const atas = (REAL.meta!.postTokenBalances ?? []).filter((b) => RESERVED.includes(b.owner!) && b.mint === SOL_MINT).map((b) => keys[b.accountIndex]!);
+      return [...RESERVED, ...atas].reduce((s, a) => s + (bal.get(a)!.pre - bal.get(a)!.post), 0n);
+    })();
+
+    it('the fixtures: the real sweep drains the reserved set into the agent; the no-op moves only the agent\'s fee', () => {
+      expect(REAL.blockTime).toBe(dayStartSec('2026-12-02'));
+      expect(realDrop).toBeGreaterThan(0n);
+      const agentGain = lamportBalances(REAL).get(AGENT)!;
+      expect(agentGain.post - agentGain.pre).toBe(782_163_670_571n);
+      expect(realDrop - (agentGain.post - agentGain.pre)).toBe(BigInt((REAL.meta as unknown as { fee: number }).fee));
+      expect(NOOP.meta!.logMessages).toContain('Program log: Instruction: SweepFees');
+      const moved = [...lamportBalances(NOOP)].filter(([, b]) => b.pre !== b.post);
+      expect(moved).toEqual([[AGENT, { pre: expect.any(BigInt), post: expect.any(BigInt) }]]);
+      expect(moved[0]![1].pre - moved[0]![1].post).toBe(8058n);
+    });
+
+    for (const [order, rows] of [['real first', () => [realRow(), noopRow()]], ['no-op first', () => [noopRow({ slot: B('2026-12-02') + 1 }), realRow({ slot: B('2026-12-02') + 2 })]]] as const) {
+      it(`the no-op is ignored, counted and warned; the day is the real sweep's reserved drop (${order})`, async () => {
+        const v = (await mayhemSettled(mayhemChain(rows()), DAY1).result) as Series;
+        expect(v.points.map((p) => p.day)).toEqual(['2026-12-01']);
+        const p = v.points[0]!;
+        expect(p.amount).toBe(Number(realDrop) / 1e9);
+        expect(p.slice).toMatchObject({
+          basis: 'sweep_fees', signature: realSig, reserved_decrease_lamports: Number(realDrop), agent_inflow_lamports: 782_163_670_571,
+          tx_fee_lamports: (REAL.meta as unknown as { fee: number }).fee, scanned_txs: 2, noop_sweeps: 1, noop_signatures: [noopSig],
+        });
+        expect(v.warnings).toEqual([{ dedupeKey: 'pump:mayhem_noop_sweep:2026-12-01', detail: expect.objectContaining({ day: '2026-12-01', noop_sweeps: 1, signatures: [noopSig] }) }]);
+        expect(v.detail).toContain(`1 no-op SweepFees ignored (${noopSig.slice(0, 8)})`);
+      });
+    }
+
+    it('a day without a no-op has no noop_sweeps and no warning', async () => {
+      const v = (await mayhemSettled(mayhemChain([realRow()]), DAY1).result) as Series;
+      expect(v.points[0]!.slice).not.toHaveProperty('noop_sweeps');
+      expect(v.warnings).toBeUndefined();
+    });
+
+    it('only a no-op in the window fails (no value-moving sweep), never 0', async () => {
+      await expect(mayhemSettled(mayhemChain([noopRow()]), DAY1).result).rejects.toThrow(
+        new RegExp(`pump: no Mayhem SweepFees by ${AGENT} for 2026-12-01 moved lamports out of the reserved set \\(1 no-op: ${noopSig}; 1 successful txs from 2026-12-02T00:00:00Z \\+60 s`),
+      );
+    });
+
+    it('two value-moving sweeps still fail naming both, a no-op beside them or not', async () => {
+      const chain = mayhemChain([realRow(), realRow({ slot: B('2026-12-02') + 30, sig: 'real_again' }), noopRow()]);
+      await expect(mayhemSettled(chain, DAY1).result).rejects.toThrow(new RegExp(`pump: 2 Mayhem SweepFees txs for 2026-12-01 \\(${realSig}, real_again\\) move lamports out of the reserved set`));
+      // 12-04's and 12-05's real sweeps as a synthetic pair in one window.
+      const pair = mayhemChain([sweepRow('2026-12-06'), sweepRow('2026-12-05', { slot: B('2026-12-06') + 20, blockTime: dayStartSec('2026-12-06') })]);
+      await expect(mayhemSettled(pair, DAY5).result).rejects.toThrow(new RegExp(`pump: 2 Mayhem SweepFees txs for 2026-12-05 \\(${MAYHEM['2026-12-05'].sig}, ${MAYHEM['2026-12-04'].sig}\\)`));
+    });
   });
 
   it('a sweep the agent did not sign fails', async () => {
