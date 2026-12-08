@@ -19,6 +19,7 @@
 #      ~4.5k calls at 8/s), so the hourly levels job runs between steps. Before each step `window` and `fit` check that
 #      its estimated run ends before the next closed window opens, and before each job `idle` refuses when a pump
 #      backfill job is already queued or running (`jobs`: e.g. a job still running after an ssh drop);
+#      the guard sees only the newest 100 job slots that `jobs` lists (about 4 days), not an older job;
 #   3. `job run-now backfill pump --metrics flow_usd.buyback,flow_tokens.buyback --backfill-days <days 2026-11-29 ->
 #      yesterday>` when the burn pair misses a day there (the 11-30 USD row);
 #   4. verify over sql-ro: exactly one active one-day row per day per metric from its `started` (burn pair: 2026-10-17)

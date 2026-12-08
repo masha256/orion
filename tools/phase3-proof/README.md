@@ -270,6 +270,8 @@ that dry run, nothing purged). The order matters:
      Terminal ~0.2k.
    - Before each job, the script reads `jobs` and STOPs if a pump backfill job is already queued or running (e.g. one
      left running after an ssh drop mid-wait): wait for it to end, then rerun.
+   - The duplicate guard sees only the newest 100 job slots of `jobs` (about 4 days); an older queued or running job
+     is not seen.
 3. **Burn refill.** `flow_usd.buyback,flow_tokens.buyback` from 2026-11-29 refill the 11-30 USD row.
 4. **Verify**, then **purge**: `flow_usd.llama_revenue` (all rows, 552 on prod at 12-06; the count is read live) and the
    burn pair's DefiLlama-filled days, `--source-type contract_state --until 2026-10-17` (ruling R13). A daily row sits at
