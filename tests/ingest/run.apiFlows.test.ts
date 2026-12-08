@@ -7,6 +7,7 @@ import { listAnomalies } from '../../src/db/anomalies.js';
 import { getCursor } from '../../src/db/fetchCursors.js';
 import { insertObservation, listActiveObservations, listObservations } from '../../src/db/observations.js';
 import { DEFAULT_API_FLOW_BACKFILL_DAYS, DEFILLAMA_REVISION_DAYS, REVISION_DAYS } from '../../src/ingest/apiFlow.js';
+import { planScanDays, type DayPlan } from '../../src/ingest/adapters/pump.js';
 import { getAdapter, registerAdapter } from '../../src/ingest/adapters/registry.js';
 import { fetchAsset, type FetchResult } from '../../src/ingest/run.js';
 import { addDays } from '../../src/ingest/time.js';
@@ -257,7 +258,7 @@ describe('fetchAsset: a DefiLlama series is read again 30 days back on every run
 describe('fetchAsset: an adapter series on the pool_scan rung (Phase 3 R4)', () => {
   const NAME = 'test.pool_scan_daily';
   const POOL_SOURCE = `adapter:${NAME}`;
-  const state: { points: DailyPoint[]; warnings?: AdapterWarning[]; storedSeen: Set<string>[]; windowSeen: [number | undefined, boolean | undefined][] } = { points: [], storedSeen: [], windowSeen: [] };
+  const state: { points: DailyPoint[]; warnings?: AdapterWarning[]; storedSeen: Set<string>[]; windowSeen: [number | undefined, boolean | undefined][]; plans?: DayPlan[] } = { points: [], storedSeen: [], windowSeen: [] };
   beforeAll(() => {
     (ADAPTER_SOURCE_TYPES as Record<string, SourceType>)[NAME] = 'pool_scan';
     registerAdapter({
@@ -266,6 +267,7 @@ describe('fetchAsset: an adapter series on the pool_scan rung (Phase 3 R4)', () 
       run: async (ctx: SourceContext) => {
         if (ctx.storedFlowDays) state.storedSeen.push(await ctx.storedFlowDays(METRIC));
         state.windowSeen.push([ctx.backfillDays, ctx.explicitBackfill]);
+        if (state.plans) state.plans.push(await planScanDays(ctx, NAME, {})); // the pump planner on the context this batch got
         return { kind: 'daily_series', points: state.points, detail: 'pool scan (test)', ...(state.warnings ? { warnings: state.warnings } : {}) };
       },
     });
@@ -328,6 +330,26 @@ describe('fetchAsset: an adapter series on the pool_scan rung (Phase 3 R4)', () 
     await fetch(pool(SERIES_DAYS, h.db)); // routine
     await fetch(pool(SERIES_DAYS, h.db), { backfillDays: 10 }); // explicit
     expect(state.windowSeen).toEqual([[h.loaded.config.ingest?.backfill_days ?? DEFAULT_API_FLOW_BACKFILL_DAYS, false], [undefined, false], [10, true]]);
+  });
+
+  it('a first fetch\'s per-batch default window (RET-274 firstFetchCtx) stays capped at max_scan_days; an explicit one is not (R10, R22)', async () => {
+    const h = pool(SERIES_DAYS);
+    state.windowSeen = [];
+    state.plans = [];
+    try {
+      await fetch(h); // no cursor: this batch reads on the first-fetch context (90 days), which is not an explicit backfill
+      await fetch(pool(SERIES_DAYS, h.db), { backfillDays: 10 }); // explicit
+      const [first, explicit] = state.plans;
+      expect(state.windowSeen).toEqual([[h.loaded.config.ingest?.backfill_days ?? DEFAULT_API_FLOW_BACKFILL_DAYS, false], [10, true]]);
+      expect(first!.window).toHaveLength(h.loaded.config.ingest?.backfill_days ?? DEFAULT_API_FLOW_BACKFILL_DAYS);
+      expect(first!.todo).toHaveLength(3); // the default max_scan_days, not the 90-day window
+      expect(first!.remaining).toBeGreaterThan(0);
+      expect(explicit!.todo.length).toBeGreaterThan(3); // every missing day of the 10-day window plus yesterday
+      expect(explicit!.remaining).toBe(0);
+      expect(explicit!.todo).toHaveLength(explicit!.window.length - explicit!.stored.length);
+    } finally {
+      delete state.plans;
+    }
   });
 
   it('adapter warnings raise one advisory cross_check_mismatch each, deduped', async () => {

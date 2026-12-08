@@ -412,12 +412,16 @@ export async function reservePayments(ctx: SourceContext, params: Record<string,
  * (ruling R18: the payments land at 00:00Z and the fund buys with them that same day; on the real data the 2026-10-04
  * payment was spent on covered days 10-04 and 10-05, and the 2026-11-03 one on 11-03), day by day in `feeUsdByDay`'s day order, until spent; an earlier payment is spent before a later one. A day absent from
  * `feeUsdByDay` (unknown buys) spends nothing. `unspent`: what is left of each payment after the last day.
+ * A payment whose OWN day is absent from `feeUsdByDay` is not netted at all (`unknownDay`): how much of it was spent
+ * before the first known day is unknown, and carrying it whole onto the known days zeroed them (RET-274).
  */
 export function netReserve(
   feeUsdByDay: Map<string, number>,
   payments: { ms: number; usd: number; raw?: Json }[],
-): { net: Map<string, number>; netted: Map<string, number>; unspent: { ms: number; usd: number; left: number }[] } {
-  const queue = [...payments].sort((a, b) => a.ms - b.ms).map((p) => ({ ms: p.ms, usd: p.usd, left: p.usd, startDay: utcDayOf(p.ms) }));
+): { net: Map<string, number>; netted: Map<string, number>; unspent: { ms: number; usd: number; left: number }[]; unknownDay: { ms: number; usd: number }[] } {
+  const sorted = [...payments].sort((a, b) => a.ms - b.ms);
+  const unknownDay = sorted.filter((p) => !feeUsdByDay.has(utcDayOf(p.ms))).map(({ ms, usd }) => ({ ms, usd }));
+  const queue = sorted.filter((p) => feeUsdByDay.has(utcDayOf(p.ms))).map((p) => ({ ms: p.ms, usd: p.usd, left: p.usd, startDay: utcDayOf(p.ms) }));
   const net = new Map<string, number>();
   const netted = new Map<string, number>();
   for (const day of [...feeUsdByDay.keys()].sort()) {
@@ -433,7 +437,7 @@ export function netReserve(
     net.set(day, gross - spent);
     netted.set(day, spent);
   }
-  return { net, netted, unspent: queue.filter((p) => p.left > 0).map(({ ms, usd, left }) => ({ ms, usd, left })) };
+  return { net, netted, unspent: queue.filter((p) => p.left > 0).map(({ ms, usd, left }) => ({ ms, usd, left })), unknownDay };
 }
 
 /** One UTC day of fee buys: the fills' USD (or the stored history row's), the reserve netted from it, and how it was read. */
@@ -540,6 +544,7 @@ export async function feeBuysByDay(
     notes.push(`${utcDayOf(earliestDayStart)} not written: the API's earliest fill (${new Date(earliestFillMs).toISOString()}) cuts into it and ${historyMetric ?? 'no history_metric'} has no row for it`);
   }
   if (historyDays.length > 0) notes.push(`${historyDays.length} day(s) before the earliest fill (${new Date(earliestFillMs).toISOString()}) from ${historyMetric}: ${historyDays[0]} to ${historyDays[historyDays.length - 1]}`);
+  for (const u of netting.unknownDay) notes.push(`reserve payment of ${new Date(u.ms).toISOString()} (${u.usd} USD) not netted: its UTC day has no known buys`);
   for (const u of netting.unspent) notes.push(`${u.left} USD of the reserve payment of ${new Date(u.ms).toISOString()} (${u.usd} USD) is not spent yet`);
   return { days, fills, payments, unspent: netting.unspent, earliestFillMs, fillsFromMs, notes };
 }
