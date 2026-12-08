@@ -305,7 +305,8 @@ this rows export: the yield report holds window sums, not days.
   12-05 758.679885741); a day held only as a rounded figure would be marked rounded, with no rent reading.
 - **Burn vs buyback halves:** at scoping the 12-05 burn was ~$366k against ~$292k of curve + PumpSwap + Terminal
   buyback halves (+25%). Reported per day and window, an open item.
-- About 13% of DefiLlama's total is not measured (USDC/other-quote curve fees, graduation, Perps: the `other` line).
+- About 13% of DefiLlama's total is not read (USDC/other-quote curve fees, graduation, Perps). Ruling R25: no revenue
+  line for it (the total stays a figure); the curve line's label states the coverage.
 
 **Rollback.** No migration, so the release R6 replaces runs on the database. But its `pump.yaml` still has the burn
 adapter's DefiLlama `history` param and `flow_usd.llama_revenue`. Its first fetch re-imports DefiLlama's revenue window

@@ -42,9 +42,10 @@ import { ALL_ASSETS, repoAsset, syntheticInput } from '../helpers/syntheticRepor
  * Phase 3 R6 Task 8 (RET-271) rewrote pump's 5 entries only, inputs and reports: its revenue moved first party on Solana
  * (DefiLlama's flow_usd.llama_revenue retired; the synthetic flows are curve_fees in its place, then the PumpSwap WSOL and
  * USDC, app, Mayhem and Terminal lines, none before each line's `started`; the burn's two series keep their places;
- * history_start 2026-10-17, so the "N of 91 days" window and growth not meaningful; the not_measured `other` line, so
- * the revenue total is not a figure; no third_party line). The 60 entries of the 12 other assets are byte-identical
- * (flatdiff, empty allowlist).
+ * history_start 2026-10-17, so the "N of 91 days" window and growth not meaningful; no third_party line). The 60 entries
+ * of the 12 other assets are byte-identical (flatdiff, empty allowlist). Its rework (ruling R25) rewrote pump's 5
+ * reports only (inputs unchanged): the not_measured `other` revenue line dropped, so the revenue total, the protocol
+ * remainder, the payout ratio and mcap/revenue are figures; the curve line's label states the coverage.
  */
 const GOLDEN = fileURLToPath(new URL('./golden/v2-report-13.json', import.meta.url));
 

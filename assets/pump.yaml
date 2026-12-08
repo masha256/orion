@@ -262,8 +262,10 @@ metrics:
 # burns in PUMP the tokens removed.
 #
 # Income statement v2 (spec 2026-10-28 §6/§8). Phase 3 R6 (RET-22; spec 2026-12-06 §6, plan decision 1): revenue is
-# pump.fun's protocol fees read first party on Solana, five products (PumpSwap as two lines, one per claimed mint);
-# what RPC can't read per product is listed not_measured. First-party history starts 2026-10-17 (the first on-chain burn
+# pump.fun's protocol fees read first party on Solana, five products (PumpSwap as two lines, one per claimed mint).
+# What RPC can't read per product (~13% of DefiLlama's total) has no line, so revenue, its growth, the payout ratio and
+# mcap/revenue are figures (Mike, R25); the coverage is stated in the curve line's label, the revenue section's only
+# text field (revenue lines carry no note). First-party history starts 2026-10-17 (the first on-chain burn
 # day): each line from its own reach (PumpSwap 2026-11-26, the app fee 2026-10-20), so the window reads "N of 91 days"
 # and growth is not meaningful until its prior window starts on or after it.
 income_statement:
@@ -272,13 +274,12 @@ income_statement:
   window_days: 91
   history_start: "2026-10-17"
   revenue:
-    - { id: curve, label: "bonding-curve protocol fee (0.95%)", metric: flow_usd.curve_fees, settlement: daily, started: "2026-10-17" }
+    - { id: curve, label: "bonding-curve protocol fee (0.95%). Revenue coverage: Measured: curve, PumpSwap (WSOL+USDC), app, Mayhem, Terminal — about 87% of DefiLlama's pump total on 2026-12-05. Not read (no per-product RPC source): USDC/other-quote curve fees, graduation fees (~$0.4k/day), Perps.", metric: flow_usd.curve_fees, settlement: daily, started: "2026-10-17" }
     - { id: pumpswap_sol, label: "PumpSwap protocol fee, WSOL claims", metric: flow_usd.pumpswap_fees_sol, settlement: daily, started: "2026-11-26" }
     - { id: pumpswap_usdc, label: "PumpSwap protocol fee, USDC claims", metric: flow_usd.pumpswap_fees_usdc, settlement: daily, started: "2026-11-26" }
     - { id: app, label: "app fee, web + mobile (0.45%)", metric: flow_usd.app_fees, settlement: daily, started: "2026-10-20" }
     - { id: mayhem, label: "Mayhem-mode fees (the reserved recipients' daily sweep to the Mayhem agent's wallet)", metric: flow_usd.mayhem_fees, settlement: daily, started: "2026-10-17" }
     - { id: terminal, label: "Terminal fees net of cashback (treasury/buyback top-ups subtracted)", metric: flow_usd.terminal_fees, settlement: daily, started: "2026-10-17" }
-    - { id: other, not_measured: "USDC/other-quote curve fees, graduation fees (~$0.4k/day) and Perps: not readable per product over RPC (R6 scoping: ~13% of DefiLlama's total on 2026-12-05)" }
   cost_of_revenue:
     - { id: creators, to: creators, not_measured: "creator fees: per-creator vaults; the curve rate is creator-set 30-100 bps and PumpSwap's is tiered per pool" }
     - { id: lps, to: lps, not_measured: "PumpSwap LP fees stay in each pool's reserves; rates tiered per pool by market cap" }

@@ -325,16 +325,16 @@ describe('listingBar (spec §2 deferral, D6)', () => {
     expect(listingBar(repoAsset('vvv'))).toEqual({ ok: true, failing: [] });
     // Phase 3 R5 (RET-253): HYPE's revenue and holders lines read Hyperliquid's info API (first_party_api) and pass.
     expect(listingBar(repoAsset('hype'))).toEqual({ ok: true, failing: [] });
-    // Phase 3 R6 (RET-22): PUMP's five measured revenue lines read Solana (contract_state, log_scan) and pass; its
-    // not_measured `other` line (spec §6: fees no RPC read reaches per product) fails with no rung, as a not_measured line does.
-    expect(listingBar(repoAsset('pump')).failing).toEqual([{ line: 'revenue.other', sourceType: null }]);
+    // Phase 3 R6 (RET-22): PUMP's revenue lines read Solana (contract_state, log_scan) and its holders line the supply
+    // (contract_state): it passes since ruling R25 dropped the not_measured `other` revenue line.
+    expect(listingBar(repoAsset('pump'))).toEqual({ ok: true, failing: [] });
     // Phase 3 R4 (RET-203): AERO's revenue and holders lines read the pool scan (pool_scan rung) and pass.
     expect(listingBar(repoAsset('aero'))).toEqual({ ok: true, failing: [] });
   });
 
-  it('PUMP is the only asset failing today (reported, not blocked; AERO passes since Phase 3 R4, HYPE since R5; PUMP on its not_measured line since R6); cost lines may be not_measured', () => {
+  it('no asset fails today (AERO passes since Phase 3 R4, HYPE since R5, PUMP since R6 ruling R25); cost lines may be not_measured', () => {
     const failing = ALL_ASSETS.filter((id) => !listingBar(repoAsset(id)).ok);
-    expect(failing).toEqual(['pump']);
+    expect(failing).toEqual([]);
   });
 
   it('a not_measured holders line fails; an asset without income_statement fails', () => {

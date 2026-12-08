@@ -18,7 +18,7 @@ const R4_CHANGED = ['aero', 'hype', 'pump'];
  * Lines with no v1 counterpart, so no pair: AERO's LP revenue (R4), HYPE's burned fees and their payout (R5), PUMP's
  * revenue lines (R6: v1's one DefiLlama stream covered every product at once).
  */
-const PUMP_REVENUE = ['curve', 'pumpswap_sol', 'pumpswap_usdc', 'app', 'mayhem', 'terminal', 'other'];
+const PUMP_REVENUE = ['curve', 'pumpswap_sol', 'pumpswap_usdc', 'app', 'mayhem', 'terminal'];
 const NO_V1_LINE: Record<string, string[]> = { aero: ['lp_rev'], hype: ['burned_fees', 'burned_fees_paid'], pump: PUMP_REVENUE };
 const PARITY_EQUAL = PARITY_ASSETS.filter((a) => !R4_CHANGED.includes(a));
 const REL = 1e-12;
@@ -195,11 +195,11 @@ describe('parity map (ruling R7)', () => {
       expect(byLabel.get(l)![0], `pump ${l}`).toEqual(expect.any(Number));
       expect(byLabel.get(l)![1], `pump ${l}`).toEqual(expect.any(Number));
     }
-    // The `other` revenue line is not_measured (spec §6), so the revenue total and the protocol remainder are not
-    // figures (the statement's rule for a not-measured line), against v1's DefiLlama numbers.
-    expect(v2.revenue.notMeasured).toEqual(['other']);
+    // Ruling R25: no not_measured revenue line, so the revenue total, the protocol remainder and the payout ratio are
+    // figures on both sides (v2 sums the first-party lines, v1 read DefiLlama's total: not expected to be equal).
+    expect(v2.revenue.notMeasured).toEqual([]);
     for (const l of ['revenue', 'protocol', 'payout ratio']) {
-      expect(byLabel.get(l)![0], `pump ${l}`).toBeNull();
+      expect(byLabel.get(l)![0], `pump ${l}`).toEqual(expect.any(Number));
       expect(byLabel.get(l)![1], `pump ${l}`).toEqual(expect.any(Number));
     }
     // The burn reads the same series as before (its synthetic series kept its place): holder flow, its yield and the
@@ -317,12 +317,7 @@ describe('all 13 assets', () => {
   it.each([...ALL_ASSETS])('%s: computes on synthetic series with a numeric revenue and holder flow', (id) => {
     const { v2 } = reports(id);
     expect(v2.schema).toBe(2);
-    // Phase 3 R6 (RET-22): PUMP lists a not_measured revenue line (`other`, spec §6), so its total is not a figure; each
-    // measured line is.
-    if (id === 'pump') {
-      expect(v2.revenue.annualized).toBeNull();
-      expect(v2.revenue.lines.filter((l) => l.notMeasured === undefined).map((l) => l.annualized)).toEqual(Array(6).fill(expect.any(Number)));
-    } else expect(v2.revenue.annualized).toEqual(expect.any(Number));
+    expect(v2.revenue.annualized).toEqual(expect.any(Number));
     expect(v2.holderFlow.gross).toEqual(expect.any(Number));
   });
 });

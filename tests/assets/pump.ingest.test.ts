@@ -163,7 +163,7 @@ describe('assets/pump.yaml', () => {
     // Re-pinned (Phase 3 R6 Task 7, RET-270): the burn adapters' DefiLlama `history` param removed.
     // Re-pinned (Phase 3 R6 Task 8, RET-271): the five first-party revenue lines and their contracts, DefiLlama's revenue
     // removed, the burn-wallet monitors replaced, the income statement's new lines; the hash input gains the SOL entry.
-    expect(loadAsset(ROOT, 'pump').hash).toBe('1dd9ef1ae0608ac35351876de92239bf0ed45357dcccb239d5e87343f93d29cc');
+    expect(loadAsset(ROOT, 'pump').hash).toBe('81d216f3d454989bf309fe1dc313e4fc059f0e9bf3e20e76610c6d56ae03f741');
   });
 
   it('reads revenue first party: five products (PumpSwap one source per claimed mint), each from its own named accounts (Phase 3 R6)', () => {
@@ -219,7 +219,7 @@ describe('assets/pump.yaml', () => {
       category: 'launchpad',
       scope: 'protocol_share_only',
       window_days: 91,
-      revenue: ['curve', 'pumpswap_sol', 'pumpswap_usdc', 'app', 'mayhem', 'terminal', 'other'],
+      revenue: ['curve', 'pumpswap_sol', 'pumpswap_usdc', 'app', 'mayhem', 'terminal'],
       cost_of_revenue: ['creators', 'lps'],
       holders: ['buyback'],
       remainder: 'protocol',
@@ -230,9 +230,12 @@ describe('assets/pump.yaml', () => {
     expect(is.history_start).toBe('2026-10-17');
     expect(Object.fromEntries(is.revenue.map((l) => [l.id, [l.metric ?? null, l.started ?? null]]))).toEqual({
       curve: ['flow_usd.curve_fees', '2026-10-17'], pumpswap_sol: ['flow_usd.pumpswap_fees_sol', '2026-11-26'], pumpswap_usdc: ['flow_usd.pumpswap_fees_usdc', '2026-11-26'],
-      app: ['flow_usd.app_fees', '2026-10-20'], mayhem: ['flow_usd.mayhem_fees', '2026-10-17'], terminal: ['flow_usd.terminal_fees', '2026-10-17'], other: [null, null],
+      app: ['flow_usd.app_fees', '2026-10-20'], mayhem: ['flow_usd.mayhem_fees', '2026-10-17'], terminal: ['flow_usd.terminal_fees', '2026-10-17'],
     });
-    expect(is.revenue.find((l) => l.id === 'other')!.not_measured).toMatch(/graduation/);
+    // Ruling R25 (Mike): no not_measured revenue line, so the total is a figure; what RPC can't read is stated in the
+    // curve line's label (revenue lines carry no note), which the report shows with the revenue section.
+    expect(is.revenue.some((l) => l.not_measured !== undefined)).toBe(false);
+    expect(is.revenue[0]!.label).toBe("bonding-curve protocol fee (0.95%). Revenue coverage: Measured: curve, PumpSwap (WSOL+USDC), app, Mayhem, Terminal — about 87% of DefiLlama's pump total on 2026-12-05. Not read (no per-product RPC source): USDC/other-quote curve fees, graduation fees (~$0.4k/day), Perps.");
   });
 
   it('plans the Solana readers, the price and its check, the circulating owners, the unlocks and the revenue lines, and no EVM scan', () => {
@@ -309,7 +312,7 @@ describe('assets/pump.yaml', () => {
     expect(rep.yields.dilutionLines).toEqual([{ id: 'unlocks', tokensPerYear: expect.closeTo(82.5e9, -6), yield: expect.closeTo(82.5e9 / supplyNow, 6) }]);
   });
 
-  it('renders the income statement for the fixture day 2026-12-05: one line per product, `other` not measured (Phase 3 R6)', async () => {
+  it('renders the income statement for the fixture day 2026-12-05: one line per product, a numeric revenue total (Phase 3 R6, ruling R25)', async () => {
     const db = testDb();
     // The scoping's full-day figures (tests/fixtures/pump/day-totals.json), as the adapters write them: SOL lines at an
     // illustrative 56.3 USD/SOL (spec M6/M7's SOL-to-USD ratio), PumpSwap's recipient half x 10000 / (10000 - 5000), USDC at par.
@@ -346,11 +349,12 @@ describe('assets/pump.yaml', () => {
     const yr = (m: string) => expect.closeTo(usd[m]! * 365, 4);
     expect(lines).toEqual({
       curve: [yr('flow_usd.curve_fees'), 50], pumpswap_sol: [yr('flow_usd.pumpswap_fees_sol'), 10], pumpswap_usdc: [yr('flow_usd.pumpswap_fees_usdc'), 10],
-      app: [yr('flow_usd.app_fees'), 47], mayhem: [yr('flow_usd.mayhem_fees'), 50], terminal: [yr('flow_usd.terminal_fees'), 50], other: [null, null],
+      app: [yr('flow_usd.app_fees'), 47], mayhem: [yr('flow_usd.mayhem_fees'), 50], terminal: [yr('flow_usd.terminal_fees'), 50],
     });
-    // A not_measured line makes the revenue total, and the protocol remainder, not a figure (the statement's rule).
-    expect(st.revenue.notMeasured).toEqual(['other']);
-    expect(st.revenue.annualized).toBeNull();
+    // Ruling R25: every revenue line is measured, so the total is their sum (and the coverage label renders with it).
+    expect(st.revenue.notMeasured).toEqual([]);
+    expect(st.revenue.annualized).toBeCloseTo(Object.values(lines).reduce((a, [v]) => a + (v as number), 0), 0);
+    expect(st.revenue.lines[0]!.label).toMatch(/^bonding-curve protocol fee \(0\.95%\)\. Revenue coverage: Measured: .* about 87% of DefiLlama's pump total on 2026-12-05\. Not read/);
     expect(st.window).toMatchObject({ windowDays: 91, since: '2026-10-17' });
     expect(st.holders.lines.map((l) => l.id)).toEqual(['buyback']);
     expect(st.holderFlow.lines[0]).toMatchObject({ id: 'buyback', bucket: 'burn' });
