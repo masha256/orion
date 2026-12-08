@@ -52,7 +52,7 @@ Success:
 |---|---|---|
 | Q1 | revenue scope | Curve + PumpSwap measured; the rest `not_measured` with a coverage note. |
 | Q1a | amendment after the uncovered-fees probe | **Add all three: Mayhem + Terminal + app fee**, as separate measured lines (~87% coverage). |
-| Q2 | burn history | Drop the `history` param and delete all DefiLlama-filled burn rows; holder flow is short-labelled until 2027-01-15. |
+| Q2 | burn history | Drop the `history` param and delete all DefiLlama-filled burn rows; holder flow is blank (not short-labelled) until 2027-01-15: holder lines take no `started` (accepted by Mike 2026-12-07). |
 | Q3 | cost lines | Creator and LP fees stay `not_measured`, reasons stated (tiered per-pool rates; creator-set 30-100 bps). |
 | Q4 | SOL/USD | Raydium AMM v4 primary + Meteora DLMM `5rCf1D…` check at 2%. |
 | Q5 | 11-30 hole | Fold the Solana historic price-read fix into R6; the day stays blank until R6 ships, then is refilled. |
@@ -108,7 +108,6 @@ income_statement:
     - { id: app,      label: "app fee, web + mobile (0.45%)",             metric: flow_usd.app_fees,      settlement: daily }
     - { id: mayhem,   label: "Mayhem-mode fees (to the Mayhem agent's wallet)", metric: flow_usd.mayhem_fees, settlement: daily }
     - { id: terminal, label: "Terminal fees net of cashback",             metric: flow_usd.terminal_fees, settlement: daily }
-    - { id: other,    not_measured: "USDC/other-quote curve fees, graduation fees (~$0.4k/day) and Perps: not readable per product over RPC (R6 scoping: ~13% of DefiLlama's total on 2026-12-05)" }
   cost_of_revenue:
     - { id: creators, to: creators, not_measured: "creator fees: per-creator vaults; the curve rate is creator-set 30-100 bps and PumpSwap's is tiered per pool" }
     - { id: lps, to: lps, not_measured: "PumpSwap LP fees stay in each pool's reserves; rates tiered per pool by market cap" }
@@ -119,8 +118,12 @@ income_statement:
   dilution: unchanged
 ```
 
-(Exact YAML is settled in the plan against `src/config/incomeStatement.ts`, which already accepts a `not_measured`
-revenue line.) `flow_usd.curve_fees` becomes **critical**; the others are not. `flow_usd.llama_revenue` is removed;
+(Exact YAML is settled in the plan against `src/config/incomeStatement.ts`.) **Amended 2026-12-07 (Mike, R25):** no
+`not_measured` revenue line. Orion blanks a section total when any of its lines is not measured, so an `other` line would
+leave PUMP with no revenue total, growth, payout ratio or mcap/revenue. The unread fees (USDC/other-quote curve fees,
+graduation fees ~$0.4k/day, Perps; ~13% of DefiLlama's total on 2026-12-05) are stated in a coverage note shown with the
+revenue section, and revenue is the measured total (~87% of DefiLlama's, never estimated). The creator and LP cost lines
+stay `not_measured` (Q3), which blanks gross profit only. PumpSwap is two lines, WSOL and USDC claims (plan decision 1). `flow_usd.curve_fees` becomes **critical**; the others are not. `flow_usd.llama_revenue` is removed;
 `revenue_run_rate` or parity pairs that read it are repointed. PUMP gets a new config-hash pin. `external_ids.defillama`
 stays as an id only (no live read).
 
@@ -159,7 +162,7 @@ Vault decode + counter delta + boundary rollback; × 10000/bps from config; vaul
 parse (WSOL, USDC, unknown mint ignored and counted in detail) and parse failure → error; Mayhem sweep present /
 missing / not at 00:00Z; Terminal with no sweep in the day; app-fee filter (KfHbT5-signed only; 5M top-up and payouts
 excluded); revision supersede; budget fix (non-swap crowd → priced; staleness still refuses); `history` param refused;
-income statement with a `not_measured` revenue line; PUMP golden re-pinned; other assets' goldens untouched (an
+income statement with a measured revenue total and a coverage note (R25); PUMP golden re-pinned; other assets' goldens untouched (an
 implementer that would re-pin another asset stops with NEEDS_CONTEXT).
 
 ### 8.3 Proof (controller, in the plan)
