@@ -857,7 +857,7 @@ describe('pump.mayhem_fees_daily', () => {
   });
 
   // R29: the live 12-02 00:00Z window holds two SweepFees by the agent: the real sweep 46GsThiG and, 9 s later, QGfpb13n,
-  // which moves no lamports out of the reserved set (only the agent pays its 8058-lamport fee).
+  // which changes no lamports or WSOL of the reserved set (only the agent pays its 8058-lamport fee; it moves USDC, R30).
   describe('a no-op re-sweep in the window (R29, live 2026-12-02T00Z)', () => {
     const REAL = tx('mayhem_sweep_at_2026-12-02T00Z_real');
     const NOOP = tx('mayhem_sweep_at_2026-12-02T00Z_noop');
@@ -898,6 +898,8 @@ describe('pump.mayhem_fees_daily', () => {
           tx_fee_lamports: (REAL.meta as unknown as { fee: number }).fee, scanned_txs: 2, noop_sweeps: 1, noop_signatures: [noopSig],
         });
         expect(v.warnings).toEqual([{ dedupeKey: 'pump:mayhem_noop_sweep:2026-12-01', detail: expect.objectContaining({ day: '2026-12-01', noop_sweeps: 1, signatures: [noopSig] }) }]);
+        // R30: those re-sweeps may carry Mayhem USDC fees, which R6 does not measure.
+        expect((v.warnings![0]!.detail as { note: string }).note).toMatch(/may carry Mayhem USDC fees, which R6 does not measure \(R30\)/);
         expect(v.detail).toContain(`1 no-op SweepFees ignored (${noopSig.slice(0, 8)})`);
       });
     }
@@ -910,16 +912,144 @@ describe('pump.mayhem_fees_daily', () => {
 
     it('only a no-op in the window fails (no value-moving sweep), never 0', async () => {
       await expect(mayhemSettled(mayhemChain([noopRow()]), DAY1).result).rejects.toThrow(
-        new RegExp(`pump: no Mayhem SweepFees by ${AGENT} for 2026-12-01 moved lamports out of the reserved set \\(1 no-op: ${noopSig}; 1 successful txs from 2026-12-02T00:00:00Z \\+60 s`),
+        new RegExp(`pump: no Mayhem SweepFees by ${AGENT} for 2026-12-01 changed the lamports or WSOL of the reserved set \\(1 no-op: ${noopSig}; 1 successful txs from 2026-12-02T00:00:00Z \\+60 s`),
       );
     });
 
     it('two value-moving sweeps still fail naming both, a no-op beside them or not', async () => {
       const chain = mayhemChain([realRow(), realRow({ slot: B('2026-12-02') + 30, sig: 'real_again' }), noopRow()]);
-      await expect(mayhemSettled(chain, DAY1).result).rejects.toThrow(new RegExp(`pump: 2 Mayhem SweepFees txs for 2026-12-01 \\(${realSig}, real_again\\) move lamports out of the reserved set`));
+      await expect(mayhemSettled(chain, DAY1).result).rejects.toThrow(new RegExp(`pump: 2 Mayhem SweepFees txs for 2026-12-01 \\(${realSig}, real_again\\) change the lamports or WSOL of the reserved set`));
       // 12-04's and 12-05's real sweeps as a synthetic pair in one window.
       const pair = mayhemChain([sweepRow('2026-12-06'), sweepRow('2026-12-05', { slot: B('2026-12-06') + 20, blockTime: dayStartSec('2026-12-06') })]);
       await expect(mayhemSettled(pair, DAY5).result).rejects.toThrow(new RegExp(`pump: 2 Mayhem SweepFees txs for 2026-12-05 \\(${MAYHEM['2026-12-05'].sig}, ${MAYHEM['2026-12-04'].sig}\\)`));
+    });
+
+    // The classifier branch by branch (R29 review M1): each edited copy of the 12-02 txs trips exactly one branch.
+    describe('which SweepFees change the reserved set, branch by branch', () => {
+      const at0 = dayStartSec('2026-12-02');
+      const ix = (t: SolanaFullTx, a: string) => accountKeysOf(t).indexOf(a);
+      const wsolIx = (t: SolanaFullTx) => (t.meta!.postTokenBalances ?? []).filter((b) => b.mint === SOL_MINT && RESERVED.includes(b.owner!)).map((b) => b.accountIndex);
+      const row = (body: SolanaFullTx, o: Partial<AgentRow> = {}): AgentRow => ({ body, slot: B('2026-12-02') + 1, ...o });
+      /** The real sweep with `accounts`' lamports left unchanged; the agent receives that much less. */
+      const keep = (t: SolanaFullTx, accounts: number[]): bigint => {
+        const m = t.meta!;
+        let kept = 0n;
+        for (const i of accounts) {
+          kept += BigInt(m.preBalances[i]! - m.postBalances[i]!);
+          m.postBalances[i] = m.preBalances[i]!;
+        }
+        m.postBalances[0] = m.postBalances[0]! - Number(kept);
+        return kept;
+      };
+      const reservedIx = (t: SolanaFullTx) => RESERVED.map((r) => ix(t, r));
+      /** The real sweep moving only WSOL: the reserved recipients' own lamports do not change. */
+      const wsolOnly = () => {
+        const t = clone(REAL);
+        return { t, drop: realDrop - keep(t, reservedIx(t)) };
+      };
+      /** WSOL accounts' token amounts left at their pre amounts. */
+      const keepWsolAmounts = (t: SolanaFullTx) => {
+        for (const b of t.meta!.postTokenBalances!) {
+          if (b.mint === SOL_MINT && RESERVED.includes(b.owner!)) b.uiTokenAmount.amount = t.meta!.preTokenBalances!.find((p) => p.accountIndex === b.accountIndex)!.uiTokenAmount.amount;
+        }
+      };
+      const wsolBalance = (owner: string, accountIndex: number, amount: string) => ({ ...REAL.meta!.preTokenBalances![0]!, owner, accountIndex, uiTokenAmount: { ...REAL.meta!.preTokenBalances![0]!.uiTokenAmount, amount } });
+      const noopAt0 = () => {
+        const t = clone(NOOP);
+        t.blockTime = at0;
+        return t;
+      };
+
+      it('a WSOL-only sweep (reserved recipients\' lamports unchanged) moves value: measured beside the no-op, never ignored', async () => {
+        const { t, drop } = wsolOnly();
+        expect(drop).toBe(BigInt(wsolIx(REAL).reduce((s, i) => s + REAL.meta!.preBalances[i]! - REAL.meta!.postBalances[i]!, 0)));
+        const v = (await mayhemSettled(mayhemChain([row(t), noopRow()]), DAY1).result) as Series;
+        expect(v.points[0]!.amount).toBe(Number(drop) / 1e9);
+        expect(v.points[0]!.slice).toMatchObject({ signature: realSig, reserved_decrease_lamports: Number(drop), wsol_lamports: Number(drop), noop_sweeps: 1, noop_signatures: [noopSig] });
+        // Beside a lamport-only sweep, two value-moving sweeps fail.
+        const lamportsOnly = clone(REAL);
+        keep(lamportsOnly, wsolIx(lamportsOnly));
+        keepWsolAmounts(lamportsOnly);
+        const both = mayhemChain([row(t), row(lamportsOnly, { slot: B('2026-12-02') + 2, sig: 'lamports_only' }), noopRow()]);
+        await expect(mayhemSettled(both, DAY1).result).rejects.toThrow(new RegExp(`pump: 2 Mayhem SweepFees txs for 2026-12-01 \\(${realSig}, lamports_only\\) change the lamports or WSOL of the reserved set`));
+      });
+
+      it('a lamport-only sweep (no WSOL moved) moves value: measured alone', async () => {
+        const t = clone(REAL);
+        const wsol = keep(t, wsolIx(t));
+        keepWsolAmounts(t);
+        const v = (await mayhemSettled(mayhemChain([row(t)]), DAY1).result) as Series;
+        expect(v.points[0]!.slice).toMatchObject({ reserved_decrease_lamports: Number(realDrop - wsol), wsol_lamports: 0, wsol_accounts: 8 });
+      });
+
+      it('a WSOL account\'s lamports changing with its WSOL unchanged counts as a change: measured, so its fault is reported', async () => {
+        const { t } = wsolOnly();
+        keepWsolAmounts(t);
+        await expect(mayhemSettled(mayhemChain([row(t)]), DAY1).result).rejects.toThrow(new RegExp(`pump: the Mayhem SweepFees for 2026-12-01 \\(${realSig}\\): WSOL account \\w+ of mayhem_reserved_\\d lost [1-9]\\d* lamports but 0 WSOL`));
+      });
+
+      it('a WSOL amount change with no lamport change counts as a change (both sides, or one side only)', async () => {
+        const t = clone(REAL);
+        keep(t, [...reservedIx(t), ...wsolIx(t)]);
+        await expect(mayhemSettled(mayhemChain([row(t)]), DAY1).result).rejects.toThrow(new RegExp(`pump: the Mayhem SweepFees for 2026-12-01 \\(${realSig}\\): WSOL account \\w+ of mayhem_reserved_\\d lost 0 lamports but [1-9]\\d* WSOL`));
+        // One account with a pre token balance only, every amount and lamport otherwise unchanged.
+        const oneSided = clone(t);
+        keepWsolAmounts(oneSided);
+        const gone = oneSided.meta!.postTokenBalances!.findIndex((b) => b.mint === SOL_MINT && b.owner === RESERVED[0]);
+        oneSided.meta!.postTokenBalances!.splice(gone, 1);
+        await expect(mayhemSettled(mayhemChain([row(oneSided)]), DAY1).result).rejects.toThrow(/WSOL account \w+ of mayhem_reserved_1 has no post token balance but holds [1-9]\d* lamports/);
+      });
+
+      it('token balances that are not a list count as a change: beside the real sweep two fail; alone, the read fails naming the tx', async () => {
+        const t = noopAt0();
+        (t.meta as unknown as { preTokenBalances: unknown }).preTokenBalances = {};
+        await expect(mayhemSettled(mayhemChain([realRow(), row(t, { slot: B('2026-12-02') + 43 })]), DAY1).result).rejects.toThrow(new RegExp(`pump: 2 Mayhem SweepFees txs for 2026-12-01 \\(${realSig}, ${noopSig}\\)`));
+        await expect(mayhemSettled(mayhemChain([row(t)]), DAY1).result).rejects.toThrow(new RegExp(`pump: the Mayhem SweepFees for 2026-12-01 \\(${noopSig}\\): its pre token balances are not a list`));
+      });
+
+      it('a reserved WSOL balance naming a bad account index counts as a change: beside the real sweep two fail; alone, the read fails naming the tx', async () => {
+        const t = noopAt0();
+        t.meta!.preTokenBalances!.push(wsolBalance(RESERVED[0]!, 99, '0'));
+        t.meta!.postTokenBalances!.push(wsolBalance(RESERVED[0]!, 99, '0'));
+        await expect(mayhemSettled(mayhemChain([realRow(), row(t, { slot: B('2026-12-02') + 43 })]), DAY1).result).rejects.toThrow(new RegExp(`pump: 2 Mayhem SweepFees txs for 2026-12-01 \\(${realSig}, ${noopSig}\\)`));
+        await expect(mayhemSettled(mayhemChain([row(t)]), DAY1).result).rejects.toThrow(new RegExp(`pump: the Mayhem SweepFees for 2026-12-01 \\(${noopSig}\\): a pre token balance names account index 99, not one of its 26 keys`));
+      });
+
+      it('a WSOL account owned outside the reserved set changing in a USDC sweep keeps it a no-op', async () => {
+        const t = clone(NOOP);
+        t.meta!.preTokenBalances!.push(wsolBalance(AGENT, 2, '5'));
+        t.meta!.postTokenBalances!.push(wsolBalance(AGENT, 2, '0'));
+        const v = (await mayhemSettled(mayhemChain([realRow(), row(t, { slot: B('2026-12-02') + 43 })]), DAY1).result) as Series;
+        expect(v.points[0]!.slice).toMatchObject({ signature: realSig, reserved_decrease_lamports: Number(realDrop), noop_sweeps: 1, noop_signatures: [noopSig] });
+      });
+    });
+
+    // R18 (R29 review M3): the agent receives the reserved set's lamport drop, less the tx fee when it pays it.
+    describe('the agent\'s inflow is the reserved drop less its fee (R18)', () => {
+      it('a USDC-only sweep at 00:00:00Z whose fee a reserved recipient pays, on a day without a SOL sweep, fails rather than storing 8058 lamports', async () => {
+        const t = clone(NOOP);
+        t.blockTime = dayStartSec('2026-12-02');
+        const keys = t.transaction.message.accountKeys as string[];
+        const m = t.meta!;
+        const payer = keys.indexOf(RESERVED[0]!);
+        // The reserved recipient becomes the fee payer (key 0), the agent the second signer.
+        for (const xs of [keys, m.preBalances, m.postBalances] as unknown[][]) [xs[0], xs[1], xs[payer]] = [xs[payer], xs[0], xs[1]];
+        (t.transaction.message as unknown as { header: { numRequiredSignatures: number } }).header.numRequiredSignatures = 2;
+        m.postBalances[1] = m.preBalances[1]!; // the agent pays nothing
+        m.postBalances[0] = m.preBalances[0]! - 8058; // the reserved payer pays the fee
+        await expect(mayhemSettled(mayhemChain([{ body: t, slot: B('2026-12-02') + 1 }]), DAY1).result).rejects.toThrow(
+          new RegExp(`pump: the Mayhem SweepFees for 2026-12-01 \\(${noopSig}\\): the agent ${AGENT} received 0 lamports, not the reserved set's lamport drop 8058 \\(the fee payer is ${RESERVED[0]}\\)`),
+        );
+      });
+
+      it('an agent inflow off by one lamport from drop − fee fails naming the tx', async () => {
+        const t = clone(REAL);
+        t.meta!.postBalances[0] = t.meta!.postBalances[0]! + 1;
+        const fee = (REAL.meta as unknown as { fee: number }).fee;
+        await expect(mayhemSettled(mayhemChain([{ body: t, slot: B('2026-12-02') + 1 }]), DAY1).result).rejects.toThrow(
+          new RegExp(`pump: the Mayhem SweepFees for 2026-12-01 \\(${realSig}\\): the agent ${AGENT} received 782163670572 lamports, not the reserved set's lamport drop ${realDrop} less the ${fee}-lamport tx fee it pays`),
+        );
+      });
     });
   });
 
@@ -967,6 +1097,7 @@ describe('pump.mayhem_fees_daily', () => {
     expect(preWsol).toBeGreaterThan(0n);
     m.preTokenBalances!.splice(at, 1);
     m.preBalances[i] = 0;
+    m.postBalances[0] = m.postBalances[0]! - Number(preWsol) - m.postBalances[i]!; // the agent funds the new account's rent and gets no pre WSOL (R18)
     const v = (await mayhemSettled(mayhemChain([{ body: t, slot: B('2026-12-06') + 1 }]), DAY5).result) as Series;
     const reserved = BigInt(MAYHEM['2026-12-05'].reserved) - preWsol;
     expect(v.points[0]!.amount).toBe(Number(reserved) / 1e9);

@@ -570,7 +570,9 @@ interface MayhemSweep {
 /**
  * The lamports one SweepFees took out of the reserved recipients and their WSOL accounts (each WSOL account's lamport
  * fall must equal its WSOL fall: the wrapped SOL is its lamports). The tx must be signed by the agent at exactly
- * `atSec` (00:00:00Z); a reserved account missing from it, or one that gains, fails the read.
+ * `atSec` (00:00:00Z); a reserved account missing from it, or one that gains, fails the read. R18: the agent must receive
+ * exactly the reserved set's lamport drop (its WSOL accounts' rent included), less the tx fee when the agent pays it
+ * (key 0); any other inflow fails the read naming the tx.
  */
 function measureSweep(tx: SolanaFullTx, day: string, atSec: number, agent: string, reserved: VaultRef[]): MayhemSweep {
   const sig = tx.transaction.signatures[0]!;
@@ -592,6 +594,8 @@ function measureSweep(tx: SolanaFullTx, day: string, atSec: number, agent: strin
   };
   let total = 0n;
   for (const r of reserved) total += fall(r.address, r.name);
+  // R18: every lamport the reserved set loses (its WSOL accounts' rent included) reaches the agent, less its tx fee.
+  let lamportDrop = total;
   // The reserved recipients' WSOL accounts: the token balances of mint WSOL owned by one of them. Each counts its WSOL
   // fall, a side without a token balance being 0 (an account created or closed in the sweep); its other lamports (the
   // rent reserve) must not move, and the side without a token balance must hold no lamports.
@@ -627,17 +631,29 @@ function measureSweep(tx: SolanaFullTx, day: string, atSec: number, agent: strin
     // The rent reserve (lamports − WSOL) of an account that exists on both sides must not move.
     if (pre !== undefined && post !== undefined && b.pre - b.post !== wrapped) throw new Error(`pump: ${what}: WSOL account ${account} of ${owner} lost ${b.pre - b.post} lamports but ${wrapped} WSOL`);
     wsol += wrapped;
+    lamportDrop += b.pre - b.post;
   }
   total += wsol;
   if (total <= 0n) throw new Error(`pump: ${what} moved nothing out of the reserved recipients`);
   const a = balances.get(agent)!;
+  const agentInflow = a.post - a.pre;
   const fee = (tx.meta as { fee?: unknown } | null)?.fee;
-  return { signature: sig, slot: tx.slot, reserved: total, wsol, wsolAccounts: owners.size, agentInflow: a.post - a.pre, fee: typeof fee === 'number' ? fee : null };
+  const payer = keys[0]!;
+  if (payer === agent) {
+    if (!(typeof fee === 'number' && Number.isSafeInteger(fee) && fee >= 0)) throw new Error(`pump: ${what} has no tx fee (${JSON.stringify(fee)}); the agent's inflow cannot be checked (R18)`);
+    if (agentInflow !== lamportDrop - BigInt(fee)) {
+      throw new Error(`pump: ${what}: the agent ${agent} received ${agentInflow} lamports, not the reserved set's lamport drop ${lamportDrop} less the ${fee}-lamport tx fee it pays (R18)`);
+    }
+  } else if (agentInflow !== lamportDrop) {
+    throw new Error(`pump: ${what}: the agent ${agent} received ${agentInflow} lamports, not the reserved set's lamport drop ${lamportDrop} (the fee payer is ${payer}) (R18)`);
+  }
+  return { signature: sig, slot: tx.slot, reserved: total, wsol, wsolAccounts: owners.size, agentInflow, fee: typeof fee === 'number' ? fee : null };
 }
 
 /**
- * Whether a SweepFees tx moves lamports in the reserved set: a reserved recipient's lamports, or a WSOL account of one
- * (a mint-WSOL token balance it owns) changing lamports or WSOL. One that does not is a no-op re-sweep (R29). A token
+ * Whether a SweepFees tx changes the reserved set (R29: any change, in either direction, counts as value-moving): a
+ * reserved recipient's lamports, or a WSOL account of one (a mint-WSOL token balance it owns) changing lamports or WSOL.
+ * One that changes none of them is a no-op re-sweep (R29; it may move USDC, not measured: R30). A token
  * balance this cannot read counts as moving, so the tx is measured (and its fault reported) rather than ignored.
  */
 function movesReserved(tx: SolanaFullTx, reserved: VaultRef[]): boolean {
@@ -671,9 +687,10 @@ function movesReserved(tx: SolanaFullTx, reserved: VaultRef[]): boolean {
  * the sweep at (d+1) 00:00:00Z holds day d's fees. Day d = Σ the lamport fall of the reserved recipients and their WSOL
  * accounts in that tx (the agent receives it less the tx fee it pays; both are in the slice). The sweep is found among
  * the agent's successful txs in [B(d+1), boundary at (d+1) 00:01:00Z), every one read: exactly one SweepFees there must
- * move lamports in the reserved set; others that move none are no-op re-sweeps (R29: ignored, their tx fee is not a fee,
- * counted in the slice as `noop_sweeps` and warned). None, more than one, or one not at 00:00:00Z fails the read naming
- * the day (a missed sweep would merge two days), never 0.
+ * change the lamports or WSOL of the reserved set (any change counts, R29); others that change none are no-op re-sweeps
+ * (R29: ignored, their tx fee is not a fee, counted in the slice as `noop_sweeps` and warned; they may carry Mayhem USDC
+ * fees, which R6 does not measure, R30). None, more than one, one not at 00:00:00Z, or an agent inflow other than the
+ * reserved drop less its tx fee (R18) fails the read naming the day (a missed sweep would merge two days), never 0.
  */
 async function mayhemFeesDaily(ctx: SourceContext, params: Record<string, unknown>): Promise<SourceValue> {
   const issues = validateMayhem(params);
@@ -726,18 +743,18 @@ async function mayhemFeesDaily(ctx: SourceContext, params: Record<string, unknow
     const sweeps = txs.filter((t): t is SolanaFullTx => t !== null);
     const window = `${isoSec(atMs / 1000)} +60 s, slots ${from.slot}..${until.slot}`;
     if (sweeps.length === 0) throw new Error(`pump: no Mayhem SweepFees by ${agent} for ${day} (none of its ${rows.length} successful txs from ${window}); a missing sweep would merge two days, never 0`);
-    // R29: a SweepFees that moves no lamports in the reserved set is a no-op re-sweep: ignored (its tx fee is not a fee).
+    // R29: a SweepFees that changes no lamports or WSOL of the reserved set is a no-op re-sweep: ignored (its tx fee is not a fee).
     const sigOf = (t: SolanaFullTx) => t.transaction.signatures[0]!;
     const moving = sweeps.filter((t) => movesReserved(t, reserved));
     const noops = sweeps.filter((t) => !moving.includes(t)).map(sigOf);
     if (moving.length === 0) {
       throw new Error(
-        `pump: no Mayhem SweepFees by ${agent} for ${day} moved lamports out of the reserved set (${noops.length} no-op: ${noops.join(', ')}; ` +
+        `pump: no Mayhem SweepFees by ${agent} for ${day} changed the lamports or WSOL of the reserved set (${noops.length} no-op: ${noops.join(', ')}; ` +
           `${rows.length} successful txs from ${window}); a missing sweep would merge two days, never 0`,
       );
     }
     if (moving.length > 1) {
-      throw new Error(`pump: ${moving.length} Mayhem SweepFees txs for ${day} (${moving.map(sigOf).join(', ')}) move lamports out of the reserved set, from ${window}; one a day is expected`);
+      throw new Error(`pump: ${moving.length} Mayhem SweepFees txs for ${day} (${moving.map(sigOf).join(', ')}) change the lamports or WSOL of the reserved set, from ${window}; one a day is expected`);
     }
     const s = measureSweep(moving[0]!, day, atMs / 1000, agent, reserved);
     const sol = Number(s.reserved) / LAMPORTS_PER_SOL;
@@ -753,7 +770,7 @@ async function mayhemFeesDaily(ctx: SourceContext, params: Record<string, unknow
     if (noops.length > 0) {
       warnings.push({
         dedupeKey: `pump:mayhem_noop_sweep:${day}`,
-        detail: { day, noop_sweeps: noops.length, signatures: noops, note: 'SweepFees txs that moved no lamports out of the reserved set: ignored (their tx fee is not a fee)' },
+        detail: { day, noop_sweeps: noops.length, signatures: noops, note: 'SweepFees txs that changed no lamports or WSOL of the reserved set: ignored (their tx fee is not a fee); they may carry Mayhem USDC fees, which R6 does not measure (R30)' },
       });
     }
     const noopNote = noops.length > 0 ? `; ${noops.length} no-op SweepFees ignored (${noops.map((n) => n.slice(0, 8)).join(', ')})` : '';
@@ -1128,8 +1145,9 @@ export const pumpAdapters: AdapterDef[] = [
     paramsDoc:
       'global: contract name (pump Global), reserved: the 8 reserved fee recipient contract names in Global order (reserved_fee_recipient, then reserved_fee_recipients), ' +
       `agent: contract name (the SweepFees signer), price_ref: ${SOL_REF}, days? (3; a backfill's --backfill-days instead), max_scan_days? (1..400, default 3), ` +
-      'rpc_url_env? (ORION_SOL_RPC_URL). Per day d: the one SweepFees the agent signs at (d+1) 00:00:00Z (found in its txs of the next 60 s; SweepFees that move no ' +
-      'lamports in the reserved set are no-op re-sweeps: ignored, counted and warned; none, two, or one not at 00:00:00Z fails): Σ the lamport fall of the reserved recipients and their WSOL accounts, in SOL, at day d\'s mean SOL price.',
+      'rpc_url_env? (ORION_SOL_RPC_URL). Per day d: the one SweepFees the agent signs at (d+1) 00:00:00Z (found in its txs of the next 60 s; SweepFees that change no ' +
+      'lamports or WSOL of the reserved set are no-op re-sweeps: ignored, counted and warned; none, two, one not at 00:00:00Z, or an agent inflow other than ' +
+      'that drop less its tx fee fails): Σ the lamport fall of the reserved recipients and their WSOL accounts, in SOL, at day d\'s mean SOL price.',
     validateParams: validateMayhem,
     run: mayhemFeesDaily,
   },
