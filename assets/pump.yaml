@@ -61,7 +61,7 @@ contracts:
   mayhem_reserved_6: "Fh9HmeLNUMVCvejxCtCL2DbYaRyBFVJ5xrWkLnMH6fdk"
   mayhem_reserved_7: "463MEnMeGyJekNZFQSTUABBEbLnvMTALbT6ZmsxAbAdq"
   mayhem_reserved_8: "6AUH3WEHucYZyC61hqpqYUWVto5qA5hjHuNQ32GNnNxA"
-  mayhem_agent: "Gygj9QQby4j2jryqyqBHvLP7ctv2SaANgh4sCb69BUpA" # the Mayhem agent's trading wallet; signs the daily SweepFees at about 00:00:00Z (R35: up to 60 s late accepted)
+  mayhem_agent: "Gygj9QQby4j2jryqyqBHvLP7ctv2SaANgh4sCb69BUpA" # the Mayhem agent's trading wallet; signs the daily SweepFees at about 00:00:00Z (R35/R36: 10 s early to 60 s late accepted)
   # Terminal: its fee wallet sweeps 50/50 to treasury and buyback and tops up the cashback float.
   terminal_fee: "J5XGHmzrRmnYWbmw45DbYkdZAU2bwERFZ11qCDXPvFB5"
   terminal_cashback: "DoAsxPQgiyAxyaJNvpAAUb2ups6rbJRdYrCPyWxwRxBb"
@@ -229,10 +229,11 @@ metrics:
     staleness_days: 4
     source: { type: adapter, name: pump.pumpswap_fees_daily, params: { global_config: amm_global_config, claimer: fee_claimer, scan_account: fee_claimer_usdc, recipients: [ pfr_1, pfr_2, pfr_3, pfr_4, pfr_5, pfr_6, pfr_7, pfr_8 ], mint: usdc, valid_from: "2026-11-25T21:10:00Z", days: 3 } }
 
-  # Mayhem-mode fees: the one SweepFees mayhem_agent signs at (d+1) 00:00:00Z; day d = the drop of the 8 reserved fee
+  # Mayhem-mode fees: the one SweepFees mayhem_agent signs at about (d+1) 00:00:00Z; day d = the drop of the 8 reserved fee
   # recipients and their WSOL accounts in it (the fees collected; Ruling R18), at the day's mean SOL price, plus the
-  # reserved recipients' USDC drop at par in its SweepFees of the next 60 s (each equal to the agent's USDC gain; Ruling
-  # R34). No SOL sweep (even with a USDC one), two, or one not at 00:00:00Z fails the read. amount = value / the day's
+  # reserved recipients' USDC drop at par in its SweepFees of the same window (each equal to the agent's USDC gain; Ruling
+  # R34). The window is [00:00:00Z − 10 s, +60 s): an early (R36) or late (R35) sweep is the day's, with an advisory. No
+  # SOL sweep in it (even with a USDC one), or two, fails the read. amount = value / the day's
   # mean SOL price (a SOL-equivalent, as Terminal's; the SOL drop is in the row's slice).
   flow_usd.mayhem_fees:
     type: flow

@@ -115,6 +115,10 @@ PASS: every line has every day of 2026-12-01..2026-12-07 from its started; the g
    recipients' USDC drop at par in the window's SweepFees (each equal to the agent's USDC ATA gain, else the day fails);
    the slice's `usdc_sweeps` replaces `noop_sweeps` for these txs (a SweepFees moving neither stays a no-op). The
    proof's Mayhem rows predate R34 (SOL only); stage's backfill measures the USDC.
+   Later (stage backfill): the SOL sweep is at about 00:00:00Z, not exactly. 10-28's landed 4 s late (ruling R35,
+   879eb50) and 10-18's 1 s early at 10-18T23:59:59Z (ruling R36); the window is now [(d+1) 00:00:00Z − 10 s, +60 s),
+   an early or late sweep counted as the day's with an advisory (`pump:mayhem_early_sweep` / `pump:mayhem_late_sweep`).
+   The proof days 12-01..07 were all on time.
 2. **Terminal: the USDC leg (ruling R31, Mike's Q-C).** The first pass had Terminal negative on 12-01 (−$3.0k) and
    12-02 (−$7.9k) and −20..−27% vs DefiLlama on the other days. Cause (`investigate/findings.md` §A): J5XGH's hourly
    SOL→USDC swaps on the PumpSwap SOL/USDC pool into its USDC account HDyBe6…, forwarded within seconds to 899bwz…

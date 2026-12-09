@@ -335,6 +335,13 @@ this rows export: the yield report holds window sums, not days.
   <n> lamports`), which `r6_acceptance.py` compares with the scoping figure. The USDC is in the slice's `usdc_sweeps`
   {count, usdc, usdc_raw, signatures}. A SweepFees that moves neither SOL nor USDC of the reserved set stays a no-op
   (`noop_sweeps`, warned); a window with USDC sweeps but no SOL sweep fails (R18).
+- **Mayhem's sweep time** (rulings R35, R36). The agent signs the SOL sweep at about (d+1) 00:00:00Z, not exactly:
+  stage's backfill met 10-28's 4 s late (00:00:04Z) and 10-18's 1 s early (10-18T23:59:59Z, one slot before B(10-19)).
+  The scan is the agent's txs in [(d+1) 00:00:00Z − 10 s, +60 s); the one SOL sweep anywhere in it is day d's, an early
+  or late one with `early_seconds`/`late_seconds` in the slice and the advisory `pump:mayhem_early_sweep:<day>` /
+  `pump:mayhem_late_sweep:<day>` (totals conserved: each sweep drains everything since the previous one). The source
+  detail keeps `<d> tx <sig> <n> lamports (agent nets …)` with the time note after it; `r6_acceptance.py` also parses
+  a row of the R35 release (note before "(agent nets").
 
 **Rollback.** No migration, so the release R6 replaces runs on the database. But its `pump.yaml` still has the burn
 adapter's DefiLlama `history` param and `flow_usd.llama_revenue`. Its first fetch re-imports DefiLlama's revenue window

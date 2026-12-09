@@ -28,7 +28,7 @@ import {
   anchoredTime, FLAT_USDC_RAW, realB, usdcBalanceTx, SWAP_POOL, TERMINAL_USDC, USDC_EXPECTED, USDC_PARTNER, USDC_REWARDS, type UsdcWorld,
 } from '../helpers/pumpChain.js';
 import {
-  accountsRead, B, b58decode, BUYBACK_WALLET, Chain, CLAIMER, CLAIMS, clone, curveChain, curveRun, GLOBAL_CONFIG, globalConfigData, HEAD, METRIC, PARAMS, PAYER, pumpBase,
+  accountsRead, B, b58decode, naturalTime, BUYBACK_WALLET, Chain, CLAIMER, CLAIMS, clone, curveChain, curveRun, GLOBAL_CONFIG, globalConfigData, HEAD, METRIC, PARAMS, PAYER, pumpBase,
   RECIPIENTS, ROOT, SCANS, snapData, snapTotal, SOL, SOL_REF, swapChain, swapParams, swapRun, SWAP_METRICS, SWEEP_TX, SWEEPER, sweepEventLog, tx, txOf, vaultData,
   VAULT_NAMES, VAULTS, type AgentRow, type ClaimRow, type CurveWorld, type RunOpts, type SwapMint,
 } from '../helpers/pumpChain.js';
@@ -788,6 +788,14 @@ const mayhemSettled = (chain: ReturnType<typeof mayhemChain>, o: RunOpts = {}) =
 /** Day 12-05 alone (its sweep at 12-06 00:00Z): the clock on 12-06, 12-03 and 12-04 stored. */
 const DAY5 = { now: '2026-12-06T03:00:00.000Z', stored: ['2026-12-03', '2026-12-04'] };
 const dayStartSec = (d: string) => Date.parse(`${d}T00:00:00Z`) / 1000;
+const isoAt = (sec: number) => new Date(sec * 1000).toISOString().replace('.000Z', 'Z');
+/** The fake chain's first slot with block time ≥ `sec` (what `boundaryAt` finds). */
+const firstSlotAt = (sec: number) => {
+  let s = B(new Date(sec * 1000).toISOString().slice(0, 10));
+  while (naturalTime(s) >= sec) s -= 1;
+  while (naturalTime(s) < sec) s += 1;
+  return s;
+};
 
 describe('pump.mayhem_fees_daily', () => {
   it('is registered on the log_scan rung (rows onchain by the rung), and reads no EVM chain', () => {
@@ -820,7 +828,7 @@ describe('pump.mayhem_fees_daily', () => {
   });
 
   it('mayhem 12-03 = 723.692717337 SOL from tx 5mWpRNm1 (the reserved accounts\' decrease; the agent nets 723.692702762 after its fee)', async () => {
-    const chain = mayhemChain([sweepRow('2026-12-04'), agentTrade('trade_after', B('2026-12-04') + 3), agentTrade('trade_before', B('2026-12-04') - 3)]);
+    const chain = mayhemChain([sweepRow('2026-12-04'), agentTrade('trade_after', B('2026-12-04') + 3), agentTrade('trade_before', firstSlotAt(dayStartSec('2026-12-04') - 10) - 1)]);
     const r = mayhemSettled(chain, { now: '2026-12-04T03:00:00.000Z', stored: ['2026-12-01', '2026-12-02'] });
     const v = (await r.result) as Series;
     expect(v.points.map((p) => p.day)).toEqual(['2026-12-03']);
@@ -830,7 +838,7 @@ describe('pump.mayhem_fees_daily', () => {
     expect(p.slice).toEqual({
       basis: 'sweep_fees', signature: MAYHEM['2026-12-03'].sig, slot: B('2026-12-04') + 1, block_time: '2026-12-04T00:00:00Z',
       reserved_decrease_lamports: 723_692_717_337, wsol_lamports: 22_591_319_915, wsol_accounts: 8, agent_inflow_lamports: 723_692_702_762, tx_fee_lamports: 14_575,
-      scanned_txs: 2, window_slots: [B('2026-12-04'), expect.any(Number)], usdc_sweeps: { count: 0, usdc: 0, usdc_raw: 0, signatures: [] },
+      scanned_txs: 2, window_slots: [firstSlotAt(dayStartSec('2026-12-04') - 10), firstSlotAt(dayStartSec('2026-12-04') + 60)], usdc_sweeps: { count: 0, usdc: 0, usdc_raw: 0, signatures: [] },
     });
     expect(v.token).toEqual({ tokenRef: SOL_REF, symbol: 'SOL', decimals: 9, coingeckoId: null });
     expect(r.storedAsked).toEqual([MAYHEM_METRIC]);
@@ -862,20 +870,24 @@ describe('pump.mayhem_fees_daily', () => {
 
   it('no sweep at 00:00Z fails, never 0', async () => {
     const chain = mayhemChain([agentTrade('trade_at', B('2026-12-06') + 1)]);
-    await expect(mayhemSettled(chain, DAY5).result).rejects.toThrow(new RegExp(`pump: no Mayhem SweepFees by ${AGENT} for 2026-12-05 \\(none of its 1 successful txs from 2026-12-06T00:00:00Z \\+60 s`));
+    await expect(mayhemSettled(chain, DAY5).result).rejects.toThrow(new RegExp(`pump: no Mayhem SweepFees by ${AGENT} for 2026-12-05 \\(none of its 1 successful txs in \\[2026-12-05T23:59:50Z, 2026-12-06T00:01:00Z\\), slots ${firstSlotAt(dayStartSec('2026-12-06') - 10)}\\.\\.`));
   });
 
-  it('on-time sweeps raise no advisory and carry no late_seconds (R35)', async () => {
+  it('on-time sweeps raise no advisory and carry no late_seconds or early_seconds (R35, R36)', async () => {
     const chain = mayhemChain([sweepRow('2026-12-04'), sweepRow('2026-12-05'), sweepRow('2026-12-06')]);
     const v = (await mayhemSettled(chain, { now: '2026-12-06T03:00:00.000Z', backfillDays: 3 }).result) as Series;
     expect(v.points).toHaveLength(3);
-    for (const p of v.points) expect(p.slice).not.toHaveProperty('late_seconds');
+    for (const p of v.points) {
+      expect(p.slice).not.toHaveProperty('late_seconds');
+      expect(p.slice).not.toHaveProperty('early_seconds');
+    }
     expect(v.warnings).toBeUndefined();
-    expect(v.detail).not.toMatch(/, \d+ s late \(R35\)/);
+    expect(v.detail).not.toMatch(/ s (late|early) \(R3[56]\)/);
   });
 
   // R35: on 2026-10-28 the agent signed the day's sweep 4 s late (4k9aVRSx, slot 462670885, 2026-10-29T00:00:04Z; no
-  // skipped slot: blocks every ~0.4 s from 00:00:00Z). A sweep anywhere in [B(d+1) second, +60 s) is the day's, advised.
+  // skipped slot: blocks every ~0.4 s from 00:00:00Z). A sweep anywhere in [B(d+1) second, +60 s) is the day's, advised
+  // (R36 widened the window to start 10 s before: the early side is below).
   describe('a late sweep (R35)', () => {
     const LATE = tx('mayhem_sweep_at_2026-10-29T00Z_late');
     const LATE_SIG = '4k9aVRSxhNz7DgM5pkGCankZfgRmi9yEFHmmCN3tyFD9M2WsbB7d7TThaQ3sARJhMmeVpCRYxBazBP2ub7DQVKp4';
@@ -913,8 +925,8 @@ describe('pump.mayhem_fees_daily', () => {
       expect(v.detail).toContain('4 s late');
     });
 
-    // The bounds: [boundary second, +60 s). The fixture moved in time (its slot stays in the scanned window).
-    for (const [offset, ok] of [[0, true], [1, true], [59, true], [60, false], [61, false], [-1, false]] as const) {
+    // The bounds: [boundary second − 10 s, +60 s) (R35, R36). The fixture moved in time (its slot stays in the scanned window).
+    for (const [offset, ok] of [[0, true], [1, true], [59, true], [60, false], [61, false], [-1, true], [-10, true], [-11, false]] as const) {
       it(`a sweep at ${offset} s ${ok ? 'is the day\'s' : 'fails'}`, async () => {
         const r = mayhemSettled(mayhemChain([lateRow({ blockTime: dayStartSec('2026-10-29') + offset })]), DAY28);
         if (ok) {
@@ -922,15 +934,21 @@ describe('pump.mayhem_fees_daily', () => {
           expect(v.points[0]!.amount).toBe(317.954871639);
           if (offset === 0) {
             expect(v.points[0]!.slice).not.toHaveProperty('late_seconds');
+            expect(v.points[0]!.slice).not.toHaveProperty('early_seconds');
             expect(v.warnings).toBeUndefined();
-          } else {
+          } else if (offset > 0) {
             expect(v.points[0]!.slice).toMatchObject({ late_seconds: offset });
+            expect(v.points[0]!.slice).not.toHaveProperty('early_seconds');
             expect(v.warnings?.map((w) => w.dedupeKey)).toEqual(['pump:mayhem_late_sweep:2026-10-28']);
+          } else {
+            expect(v.points[0]!.slice).toMatchObject({ early_seconds: -offset });
+            expect(v.points[0]!.slice).not.toHaveProperty('late_seconds');
+            expect(v.warnings?.map((w) => w.dedupeKey)).toEqual(['pump:mayhem_early_sweep:2026-10-28']);
           }
         } else {
           const at = new Date((dayStartSec('2026-10-29') + offset) * 1000).toISOString().replace('.000Z', 'Z');
           await expect(r.result).rejects.toThrow(
-            new RegExp(`pump: the Mayhem SweepFees for 2026-10-28 \\(${LATE_SIG}\\) is at ${at}, not in \\[2026-10-29T00:00:00Z, \\+60 s\\) \\(R35`),
+            new RegExp(`pump: the Mayhem SweepFees for 2026-10-28 \\(${LATE_SIG}\\) is at ${at}, not in \\[2026-10-28T23:59:50Z, 2026-10-29T00:01:00Z\\) \\(R35, R36`),
           );
         }
       });
@@ -940,6 +958,98 @@ describe('pump.mayhem_fees_daily', () => {
       const t = clone(LATE);
       (t as { blockTime: unknown }).blockTime = null;
       await expect(mayhemSettled(mayhemChain([lateRow({ body: t })]), DAY28).result).rejects.toThrow(/pump: the Mayhem SweepFees for 2026-10-28 \(4k9aVRSx\w+\) is at no block time, not in/);
+    });
+  });
+
+  // R36: on 2026-10-18 the agent signed the day's SOL sweep 1 s EARLY (5J6Nstq, slot 458626069, 10-18T23:59:59Z, one
+  // slot before B(10-19) = 458626070) and its USDC sweep 44HPfnD at 10-19T00:00:01Z. The window opens 10 s before
+  // 00:00:00Z: [boundary at −10 s, boundary at +60 s); an early sweep is the day's, advised.
+  describe('an early sweep (R36)', () => {
+    const EARLY = tx('mayhem_sweep_at_2026-10-19T00Z_early');
+    const PAIR = tx('mayhem_usdc_sweep_at_2026-10-19T00Z_early_pair');
+    const EARLY_SIG = '5J6Nstq1X16Z4e4g26kLCPiB842ZbyeTyhYCokMKcdHrU15EaVwrYW6LnqtQ3dFLLpGzh7vfxB9rMaMFSaDiukJk';
+    const PAIR_SIG = '44HPfnDXTCSyXAvjVEbBXHyYooXSdekRaj1uE9mscx6Wx18qPaVLkUbHoqDCDANEygfrcsqxpW84qhJwRsXVehxg';
+    const DROP = 372_872_563_660;
+    const AGENT_NET = 372_872_551_228n;
+    const FEE = 12_432;
+    const USDC_RAW = 1_019_270_372;
+    const PRICE = 56.2869;
+    const AT = dayStartSec('2026-10-19');
+    const DAY18 = { now: '2026-10-19T03:00:00.000Z', stored: ['2026-10-16', '2026-10-17'] };
+    // On the fake chain B(10-19) − 1 is at 23:59:59Z (as on chain), B + 5 at 00:00:01Z.
+    const earlyRow = (o: Partial<AgentRow> = {}): AgentRow => ({ body: EARLY, slot: B('2026-10-19') - 1, ...o });
+    const pairRow = (o: Partial<AgentRow> = {}): AgentRow => ({ body: PAIR, slot: B('2026-10-19') + 5, ...o });
+
+    it('the fixtures: the SOL SweepFees 1 s before 10-19 00:00:00Z draining the reserved set; the USDC one 1 s after', () => {
+      expect(EARLY.transaction.signatures[0]).toBe(EARLY_SIG);
+      expect(EARLY.slot).toBe(458_626_069);
+      expect(EARLY.blockTime).toBe(AT - 1);
+      expect(EARLY.meta!.logMessages).toContain('Program log: Instruction: SweepFees');
+      expect(accountKeysOf(EARLY)[0]).toBe(AGENT);
+      const bal = lamportBalances(EARLY);
+      expect(bal.get(AGENT)!.post - bal.get(AGENT)!.pre).toBe(AGENT_NET);
+      expect((EARLY.meta as unknown as { fee: number }).fee).toBe(FEE);
+      expect(PAIR.transaction.signatures[0]).toBe(PAIR_SIG);
+      expect(PAIR.slot).toBe(458_626_075);
+      expect(PAIR.blockTime).toBe(AT + 1);
+      expect(PAIR.meta!.logMessages).toContain('Program log: Instruction: SweepFees');
+      expect(naturalTime(B('2026-10-19') - 1)).toBe(AT - 1);
+      expect(naturalTime(B('2026-10-19') + 5)).toBe(AT + 1);
+    });
+
+    it('10-18 = P_SOL × 372.872563660 + 1019.270372 USDC, with early_seconds 1 and the advisory', async () => {
+      const v = (await mayhemSettled(mayhemChain([earlyRow(), pairRow()]), DAY18).result) as Series;
+      expect(v.points.map((p) => p.day)).toEqual(['2026-10-18']);
+      const p = v.points[0]!;
+      expect(p.value).toBeCloseTo(372.87256366 * PRICE + 1019.270372, 6);
+      expect(p.amount).toBeCloseTo(372.87256366 + 1019.270372 / PRICE, 9);
+      expect(p.slice).toMatchObject({
+        signature: EARLY_SIG, slot: B('2026-10-19') - 1, block_time: '2026-10-18T23:59:59Z', early_seconds: 1,
+        reserved_decrease_lamports: DROP, agent_inflow_lamports: Number(AGENT_NET), tx_fee_lamports: FEE, scanned_txs: 2,
+        window_slots: [firstSlotAt(AT - 10), firstSlotAt(AT + 60)],
+        usdc_sweeps: { count: 1, usdc: 1019.270372, usdc_raw: USDC_RAW, signatures: [PAIR_SIG] },
+      });
+      expect(p.slice).not.toHaveProperty('late_seconds');
+      expect(v.warnings).toEqual([{
+        dedupeKey: 'pump:mayhem_early_sweep:2026-10-18',
+        detail: { day: '2026-10-18', signature: EARLY_SIG, block_time: '2026-10-18T23:59:59Z', early_seconds: 1, note: expect.stringMatching(/R36/) },
+      }]);
+      expect(v.detail).toContain(`2026-10-18 tx ${EARLY_SIG.slice(0, 8)} ${DROP} lamports (agent nets ${AGENT_NET}, fee ${FEE})`);
+      expect(v.detail).toContain('1 s early (R36)');
+    });
+
+    it('a sweep at −10 s (the window\'s first slot) is the day\'s', async () => {
+      const v = (await mayhemSettled(mayhemChain([earlyRow({ slot: firstSlotAt(AT - 10), blockTime: AT - 10 }), pairRow()]), DAY18).result) as Series;
+      expect(naturalTime(firstSlotAt(AT - 10))).toBe(AT - 10);
+      expect(v.points[0]!.slice).toMatchObject({ early_seconds: 10, block_time: '2026-10-18T23:59:50Z' });
+      expect(v.warnings?.map((w) => w.dedupeKey)).toEqual(['pump:mayhem_early_sweep:2026-10-18']);
+    });
+
+    it('a sweep at −11 s (the slot before the window) is not taken: the day fails with no SOL sweep', async () => {
+      const slot = firstSlotAt(AT - 10) - 1;
+      expect(naturalTime(slot)).toBe(AT - 11);
+      const r = mayhemSettled(mayhemChain([earlyRow({ slot, blockTime: AT - 11 }), pairRow()]), DAY18);
+      await expect(r.result).rejects.toThrow(
+        new RegExp(`pump: no Mayhem SweepFees by ${AGENT} for 2026-10-18 changed the lamports or WSOL of the reserved set: no SOL sweep .*1 USDC-only: ${PAIR_SIG}; 1 successful txs in \\[2026-10-18T23:59:50Z, 2026-10-19T00:01:00Z\\), slots ${firstSlotAt(AT - 10)}\\.\\.`),
+      );
+      const asked = r.http.calls.filter((c) => (c.body as { method: string }).method === 'getTransaction').map((c) => (c.body as { params: [string] }).params[0]);
+      expect(asked).not.toContain(EARLY_SIG);
+    });
+
+    it('adjacent days do not share a sweep: 10-17 on time and 10-18 early in one backfill, each its own; one at −11 s is taken by neither', async () => {
+      // Day 10-17's sweep: a real on-time one moved to 10-18 00:00:00Z (its first slot after B).
+      const on17 = sweepRow('2026-12-04', { slot: B('2026-10-18') + 1, blockTime: AT - 86400 });
+      const v = (await mayhemSettled(mayhemChain([on17, earlyRow(), pairRow()]), { now: '2026-10-19T03:00:00.000Z', stored: ['2026-10-16'] }).result) as Series;
+      expect(v.points.map((p) => p.day)).toEqual(['2026-10-17', '2026-10-18']);
+      expect(v.points.map((p) => (p.slice as { signature: string }).signature)).toEqual([MAYHEM['2026-12-03'].sig, EARLY_SIG]);
+      expect(v.points[0]!.slice).toMatchObject({ scanned_txs: 1, usdc_sweeps: { count: 0 } });
+      expect(v.points[0]!.slice).not.toHaveProperty('early_seconds');
+      const [w17, w18] = v.points.map((p) => (p.slice as { window_slots: [number, number] }).window_slots);
+      expect(w17![1]).toBeLessThan(w18![0]);
+      // 10-18's SOL sweep 11 s early: before 10-18's window, long after 10-17's — neither day takes it.
+      const at11 = firstSlotAt(AT - 10) - 1;
+      const r = mayhemSettled(mayhemChain([on17, earlyRow({ slot: at11, blockTime: AT - 11 }), pairRow()]), { now: '2026-10-19T03:00:00.000Z', stored: ['2026-10-16'] });
+      await expect(r.result).rejects.toThrow(/pump: no Mayhem SweepFees by \w+ for 2026-10-18 changed the lamports or WSOL of the reserved set: no SOL sweep/);
     });
   });
 
@@ -1085,7 +1195,7 @@ describe('pump.mayhem_fees_daily', () => {
 
     it('a window with the USDC sweep but no SOL sweep fails (R18), never USDC alone', async () => {
       await expect(mayhemSettled(mayhemChain([noopRow()]), DAY1).result).rejects.toThrow(
-        new RegExp(`pump: no Mayhem SweepFees by ${AGENT} for 2026-12-01 changed the lamports or WSOL of the reserved set: no SOL sweep \\(a USDC-only sweep does not count as one\\) \\(1 USDC-only: ${noopSig}; 1 successful txs from 2026-12-02T00:00:00Z \\+60 s`),
+        new RegExp(`pump: no Mayhem SweepFees by ${AGENT} for 2026-12-01 changed the lamports or WSOL of the reserved set: no SOL sweep \\(a USDC-only sweep does not count as one\\) \\(1 USDC-only: ${noopSig}; 1 successful txs in \\[2026-12-01T23:59:50Z, 2026-12-02T00:01:00Z\\), slots`),
       );
     });
 
@@ -1101,7 +1211,7 @@ describe('pump.mayhem_fees_daily', () => {
       expect(v.detail).toContain(`1 no-op SweepFees ignored (${noopSig.slice(0, 8)})`);
       // Only a no-op in the window fails.
       await expect(mayhemSettled(mayhemChain([{ body: trueNoop(), slot: B('2026-12-02') + 43 }]), DAY1).result).rejects.toThrow(
-        new RegExp(`pump: no Mayhem SweepFees by ${AGENT} for 2026-12-01 changed the lamports or WSOL of the reserved set: no SOL sweep \\(a USDC-only sweep does not count as one\\) \\(1 no-op: ${noopSig}; 1 successful txs from`),
+        new RegExp(`pump: no Mayhem SweepFees by ${AGENT} for 2026-12-01 changed the lamports or WSOL of the reserved set: no SOL sweep \\(a USDC-only sweep does not count as one\\) \\(1 no-op: ${noopSig}; 1 successful txs in \\[`),
       );
     });
 

@@ -86,8 +86,9 @@ SQL = ("select metric_key, to_char((observed_at - interval $$1 day$$) at time zo
 SWEEPS_RE = re.compile(r"(\d{4}-\d{2}-\d{2}): (\d+) sweeps")
 # Terminal's row detail per day (R31): "<d>: sol_part <SOL> SOL ($<usd>), usdc <USDC> (...".
 TERMINAL_RE = re.compile(r"(\d{4}-\d{2}-\d{2}): sol_part (-?[0-9][0-9.e+-]*) SOL \(\$-?[0-9.]+\), usdc (-?[0-9][0-9.e+-]*) ")
-# Mayhem's row detail per day (R34): "<d> tx <sig8> <reserved drop> lamports (agent nets ...".
-MAYHEM_RE = re.compile(r"(\d{4}-\d{2}-\d{2}) tx \S+ (\d+) lamports \(")
+# Mayhem's row detail per day (R34): "<d> tx <sig8> <reserved drop> lamports (agent nets ...", an early/late day's
+# time note after that group (R36); a row of the R35 release has it before ("lamports at <time>, <s> s late (R35) (agent").
+MAYHEM_RE = re.compile(r"(\d{4}-\d{2}-\d{2}) tx \S+ (\d+) lamports\b")
 
 
 class Bad(Exception):

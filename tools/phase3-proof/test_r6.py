@@ -173,6 +173,30 @@ class Acceptance(unittest.TestCase):
         self.assertEqual(by["2026-12-05"]["scoping"]["mayhem"]["orion"], 758.679885741)
         self.assertAlmostEqual(by["2026-12-05"]["values"]["mayhem"], 758.679885741 * SOL_USD + 294.73)
 
+    def test_mayhem_sol_drop_parsed_on_early_and_late_days_r35_r36(self):
+        """R35 review M1 / R36: an early or late day's detail still yields its SOL drop: the time note now sits after
+        "(agent nets ...)", and a row stored by the R35 release (note before it) parses too."""
+        base = "pump mayhem fees (...): days 2026-12-05; already stored: none; "
+        tail = " + 294.73 USDC in 1 USDC sweep (4BxBev6A); reserved list = Global at slot 1; 9 RPC requests"
+        details = {
+            "early (R36)": base + "2026-12-05 tx 4XLd6af2 758679885741 lamports (agent nets 758679873403, fee 12338), at 2026-12-05T23:59:59Z, 1 s early (R36)" + tail,
+            "late (R35, now)": base + "2026-12-05 tx 4XLd6af2 758679885741 lamports (agent nets 758679873403, fee 12338), at 2026-12-06T00:00:04Z, 4 s late (R35)" + tail,
+            "late (R35 release)": base + "2026-12-05 tx 4XLd6af2 758679885741 lamports at 2026-12-06T00:00:04Z, 4 s late (R35) (agent nets 758679873403, fee 12338)" + tail,
+        }
+        for name, detail in details.items():
+            with self.subTest(name):
+                rows = acc_rows()
+                for x in rows["rows"]:
+                    if x["metric_key"] == "flow_usd.mayhem_fees" and x["day"] == "2026-12-05":
+                        x["value"] = 758.679885741 * SOL_USD + 294.73
+                        x["amount"] = x["value"] / SOL_USD
+                        x["source_detail"] = detail
+                got = r6_acceptance.rows_days(rows, "r")["flow_usd.mayhem_fees"]["2026-12-05"]
+                self.assertEqual(got["solPart"], 758.679885741)
+                rc, out, err = self.run_cli(rows, acc_dl())
+                self.assertEqual(rc, 0, out + err)
+                self.assertIn("mayhem 758.680 vs 758.680 (+0.00%, +0.00 ATA rents)", out)
+
     def test_pass_prints_lines_coverage_children_and_scoping(self):
         rc, out, err = self.run_cli(acc_rows(), acc_dl())
         self.assertEqual(rc, 0, out + err)
