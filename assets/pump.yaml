@@ -244,9 +244,10 @@ metrics:
   # treasury or buyback moved into the fee wallet or cashback (Ruling R19: subtracted, listed and warned), at the day's
   # mean SOL price. USDC part, at par: the change in terminal_usdc + its forwards to terminal_usdc_partner and
   # terminal_usdc_rewards (the swapped SOL at its realised USDC, plus the direct 1% USDC fees). The direct-USDC residual
-  # (change - swap USDC + forwards) must be 0..max_direct_usdc_per_day or the day fails; USDC sent to an unlisted
-  # destination shows only there. Top-ups from other wallets are not visible and count as fees. A day can be negative
-  # (cashback paid above the day's fees): written as measured, with a warning.
+  # (change - swap USDC + forwards) must be 0..max_direct_usdc_per_day or the run fails (no day written); USDC sent to an
+  # unlisted destination shows only there. Top-ups from other wallets are not visible and count as fees. A day can be
+  # negative (cashback paid above the day's fees): written as measured, with a warning. The row's amount is a
+  # SOL-equivalent (value / the day's mean SOL price), not SOL moved: the SOL part is in the row's slice and detail.
   flow_usd.terminal_fees:
     type: flow
     unit: usd

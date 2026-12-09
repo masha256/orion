@@ -12,7 +12,7 @@ import {
   USDC_MINT,
 } from '../../src/ingest/solana/pumpDecode.js';
 import { accountKeysOf, type SolanaFullTx } from '../../src/ingest/solana/reader.js';
-import type { SourceValue } from '../../src/ingest/types.js';
+import type { DailyPoint, SourceValue } from '../../src/ingest/types.js';
 import { USD_TOKEN } from '../../src/db/prices.js';
 import { loadPrices } from '../../src/prices/config.js';
 import { chainOfSource } from '../../src/provenance/locator.js';
@@ -25,7 +25,7 @@ import {
 import {
   AGENT, agentTrade, CASHBACK, FEE_WALLET, MAYHEM_METRIC, mayhemChain, mayhemParams, mayhemRun, mayhemSweep, RESERVED, RESERVED_NAMES, sweepRow, TERMINAL_BUYBACK,
   TERMINAL_EXPECTED, TERMINAL_METRIC, TERMINAL_SWEEPS, terminalChain, terminalParams, terminalRun, TREASURY,
-  realB, SWAP_POOL, TERMINAL_USDC, USDC_EXPECTED, USDC_PARTNER, USDC_REWARDS, type UsdcWorld,
+  anchoredTime, FLAT_USDC_RAW, realB, usdcBalanceTx, SWAP_POOL, TERMINAL_USDC, USDC_EXPECTED, USDC_PARTNER, USDC_REWARDS, type UsdcWorld,
 } from '../helpers/pumpChain.js';
 import {
   accountsRead, B, b58decode, BUYBACK_WALLET, Chain, CLAIMER, CLAIMS, clone, curveChain, curveRun, GLOBAL_CONFIG, globalConfigData, HEAD, METRIC, PARAMS, PAYER, pumpBase,
@@ -1185,7 +1185,7 @@ describe('pump.terminal_fees_daily', () => {
     expect(chainOfSource(pumpBase, { type: 'adapter', name: 'pump.terminal_fees_daily', params: terminalParams() })).toBe('solana:mainnet');
   });
 
-  it('terminal 12-05 SOL part = 443.687447851 SOL to the lamport (fixtures: ΔJ5XGH + ΔDoAsx + the 10 sweeps, each counted once); no HDyBe6 history: USDC part 0', async () => {
+  it('terminal 12-05 SOL part = 443.687447851 SOL to the lamport (fixtures: ΔJ5XGH + ΔDoAsx + the 10 sweeps, each counted once); HDyBe6 flat: USDC part 0', async () => {
     const r = terminalSettled(terminalChain({ sweeps: TERMINAL_SWEEPS }));
     const v = (await r.result) as Series;
     expect(v.points.map((p) => p.day)).toEqual(['2026-12-05']);
@@ -1198,19 +1198,20 @@ describe('pump.terminal_fees_daily', () => {
       basis: 'balances_sweeps_usdc', sol_part_lamports: 443_687_447_851, sol_part_usd: expect.closeTo(443.687447851 * 56.2869, 6),
       fee_wallet_change_lamports: e['J5XGH@2026-12-06']! - e['J5XGH@2026-12-05']!, cashback_change_lamports: e['DoAsx@2026-12-06']! - e['DoAsx@2026-12-05']!,
       sweep_lamports: TERMINAL_EXPECTED.sweeps_lamports, sweeps: 10, other_txs: 0, topup_lamports: 0, topups: [],
-      usdc_part_raw: 0, usdc_part_usd: 0, usdc_start_raw: 0, usdc_end_raw: 0, usdc_change_raw: 0, usdc_no_history_before: ['2026-12-05', '2026-12-06'],
+      usdc_part_raw: 0, usdc_part_usd: 0, usdc_start_raw: FLAT_USDC_RAW, usdc_end_raw: FLAT_USDC_RAW, usdc_change_raw: 0,
       usdc_forwarded_raw: { [USDC_PARTNER]: 0, [USDC_REWARDS]: 0 }, usdc_forwards: [], usdc_direct_raw: 0,
-      swaps: { count: 0, sol_lamports: 0, usdc_raw: 0, signatures: [] }, forwards_without_swap: 0,
+      swaps: { count: 0, sol_lamports: 0, usdc_raw: 0, signatures: [], forwarded_next_day: [] }, forwards_without_swap: 0, forward_of_prior_day_swap: [],
       boundary_slots: [B('2026-12-05'), B('2026-12-06')],
     });
     expect(p.slice).toMatchObject({ fee_wallet_change_lamports: 19_299_772_510, cashback_change_lamports: 42_645_612_624, sweep_lamports: 381_742_062_717 });
     expect(v.token).toEqual({ tokenRef: SOL_REF, symbol: 'SOL', decimals: 9, coingeckoId: null });
     expect(v.warnings).toBeUndefined();
     expect(r.storedAsked).toEqual([TERMINAL_METRIC]);
-    // Each sweep is on both the treasury's and the buyback's history: fetched once (10), plus the 4 boundary balances.
+    // Each sweep is on both the treasury's and the buyback's history: fetched once (10), plus the 4 SOL and 2 HDyBe6
+    // boundary balances.
     const asked = r.http.calls.filter((c) => (c.body as { method: string }).method === 'getTransaction').map((c) => (c.body as { params: [string] }).params[0]);
-    expect(asked).toHaveLength(14);
-    expect(new Set(asked).size).toBe(14);
+    expect(asked).toHaveLength(16);
+    expect(new Set(asked).size).toBe(16);
     expect(v.detail).toContain('top-ups into the fee wallet or the cashback from wallets other than the treasury and the buyback are not visible (not scanned) and count as fees');
   });
 
@@ -1336,7 +1337,7 @@ describe('pump.terminal_fees_daily: the USDC leg (R31, fixtures terminal/usdc/)'
     expect(p.slice).toMatchObject({
       basis: 'balances_sweeps_usdc', sol_part_lamports: 443_687_447_851, sol_part_usd: expect.closeTo(443.687447851 * 56.2869, 6),
       usdc_part_raw: 9_365_510_495, usdc_part_usd: 9365.510495,
-      usdc_start_raw: D5.hdybe6_start_raw, usdc_end_raw: D5.hdybe6_end_raw, usdc_change_raw: D5.delta_hdybe6_raw, usdc_no_history_before: [],
+      usdc_start_raw: D5.hdybe6_start_raw, usdc_end_raw: D5.hdybe6_end_raw, usdc_change_raw: D5.delta_hdybe6_raw,
       usdc_forwarded_raw: { [USDC_PARTNER]: D5.forwards_out_raw['899bwz'], [USDC_REWARDS]: 0 }, usdc_forwards: D5.forwards.map((f) => f.signature),
       usdc_direct_raw: D5.direct_residual_raw,
       swaps: { count: 3, sol_lamports: -D5.swap_sol_j5_lamports, usdc_raw: D5.swap_usdc_in_raw, signatures: D5.swaps.map((x) => x.signature) },
@@ -1381,13 +1382,13 @@ describe('pump.terminal_fees_daily: the USDC leg (R31, fixtures terminal/usdc/)'
       if (sig === BOUNDARY_TX_1206) moveUsdc(b, TERMINAL_USDC, 'post', -1_000_000_000n);
     };
     await expect(usdc5({ edit }).result).rejects.toThrow(
-      /pump: terminal 2026-12-05: direct USDC residual -80578971 raw \(ΔHDyBe6 -80578971 − swap USDC in 8446089466 \+ forwards out 8446089466\) is below 0 .*unlisted .*not written/,
+      /pump: terminal 2026-12-05: direct USDC residual -80578971 raw \(ΔHDyBe6 -80578971 − swap USDC in 8446089466 \+ forwards out 8446089466\) is below 0 .*unlisted .*; this run fails and writes no day \(none of its days\)$/,
     );
   });
 
   it('the residual guard: above max_direct_usdc_per_day fails; at or under it passes', async () => {
     await expect(usdc5({}, { params: { ...terminalParams(), max_direct_usdc_per_day: 919.42 } }).result).rejects.toThrow(
-      /pump: terminal 2026-12-05: direct USDC residual 919421029 raw \(ΔHDyBe6 919421029 − swap USDC in 8446089466 \+ forwards out 8446089466\) is above max_direct_usdc_per_day 919\.42/,
+      /pump: terminal 2026-12-05: direct USDC residual 919421029 raw \(ΔHDyBe6 919421029 − swap USDC in 8446089466 \+ forwards out 8446089466\) is above max_direct_usdc_per_day 919\.42 .*; this run fails and writes no day \(none of its days\)$/,
     );
     const v = (await usdc5({}, { params: { ...terminalParams(), max_direct_usdc_per_day: 919.421029 } }).result) as Series;
     expect(v.points[0]!.slice).toMatchObject({ usdc_direct_raw: 919_421_029 });
@@ -1456,17 +1457,19 @@ describe('pump.terminal_fees_daily: the USDC leg (R31, fixtures terminal/usdc/)'
     const v = (await usdc5({ edit }).result) as Series;
     expect(v.points[0]!.slice).toMatchObject({
       usdc_part_raw: 9_365_510_495, forwards_without_swap: 1, usdc_direct_raw: 919_421_029 + D5.swaps[0]!.usdc_in,
-      swaps: { count: 2, usdc_raw: D5.swap_usdc_in_raw - D5.swaps[0]!.usdc_in },
+      swaps: { count: 2, usdc_raw: D5.swap_usdc_in_raw - D5.swaps[0]!.usdc_in }, forward_of_prior_day_swap: [],
     });
+    // Review M2: the residual holds swap USDC, so it is surfaced before it ever trips the cap.
+    expect(v.warnings).toEqual([{
+      dedupeKey: 'pump:terminal_forward_without_swap:2026-12-05',
+      detail: { day: '2026-12-05', forwards: [D5.swaps[0]!.feeds], note: expect.stringMatching(/no swap of the fee wallet in the 120 s before it.*stays in the direct-USDC residual/) },
+    }]);
   });
 
-  it('before HDyBe6 exists its balance is 0: no successful tx before B(d) → start 0 (the account opened that day)', async () => {
-    const v = (await usdc5({ boundaries: ['2026-12-06'] }).result) as Series;
-    expect(v.points[0]!.slice).toMatchObject({
-      usdc_start_raw: 0, usdc_end_raw: D5.hdybe6_end_raw, usdc_no_history_before: ['2026-12-05'],
-      usdc_part_raw: D5.hdybe6_end_raw + D5.forwards_out_raw['899bwz'], usdc_direct_raw: D5.hdybe6_end_raw,
-    });
-    expect(v.detail).toContain('no successful HDyBe6nbKzQ4cndSYTxZJkVFycP26QdKfyPryfqLYvis tx before a boundary: its balance there is 0');
+  it('no successful HDyBe6 tx before B(d) fails the run naming the account and the boundary, never reads a balance of 0 (review M1)', async () => {
+    await expect(usdc5({ boundaries: ['2026-12-06'] }).result).rejects.toThrow(
+      new RegExp(`pump: terminal_usdc ${TERMINAL_USDC} has no successful tx before the boundary slot ${realB('2026-12-05')}: its USDC balance there is unknown \\(it is not taken as 0\\); this run fails and writes no day \\(none of its days\\)$`),
+    );
   });
 
   it('a negative day counts the USDC part: SOL −15 SOL with 9,365.51 USDC is positive, no warning', async () => {
@@ -1474,6 +1477,93 @@ describe('pump.terminal_fees_daily: the USDC leg (R31, fixtures terminal/usdc/)'
     const v = (await terminalSettled(chain).result) as Series;
     expect(v.points[0]!.value).toBeCloseTo(-15 * 56.2869 + 9365.510495, 6);
     expect(v.warnings).toBeUndefined();
+  });
+});
+
+// ---- pump.terminal_fees_daily: a swap and its forward on either side of midnight (review I1, R32) -------------------
+
+describe('pump.terminal_fees_daily: a swap before B(d+1) whose forward lands after it (review I1, R32)', () => {
+  // 12-02's last pair: the swap 4tD1Z5… (slot 476759528, 23:51:51) and its forward 5K3GdR… (slot 476759556, 5 s later). A
+  // synthetic clock puts B(12-03) on the slot right after the swap and B(12-04) right after the real B(12-03) block, so
+  // "12-03" is 12-02's last ~8 minutes: the swap is day 12-02's, its forward day 12-03's. Real bodies and real balances
+  // throughout; the two days together are exactly the real 12-02.
+  const SWAP = D2.swaps.at(-1)!;
+  const FWD = D2.forwards.at(-1)!;
+  const B4 = realB('2026-12-03') + 1;
+  const T = (d: string) => Date.parse(`${d}T00:00:00Z`) / 1000;
+  const flat: [number, number] = [600 * SOL, 1000 * SOL];
+  /** The world with B(12-03) on slot `b3` (default: right after the swap); a run of `days` days ending 12-03 or 12-02. */
+  const clock = (b3: number) => anchoredTime([
+    [realB('2026-12-02'), T('2026-12-02')], [b3, T('2026-12-03')],
+    [realB('2026-12-03'), T('2026-12-03') + (USDC_EXPECTED.boundaries['2026-12-03']!.blockTime - SWAP.blockTime)], [B4, T('2026-12-04')],
+  ]);
+  const straddle = (cap: number, o: { b3?: number; days?: 1 | 2; usdc?: Partial<UsdcWorld> } = {}) => {
+    const b3 = o.b3 ?? SWAP.slot + 1;
+    const time = clock(b3);
+    const at = (d: string) => ({ '2026-12-02': realB('2026-12-02'), '2026-12-03': b3, '2026-12-04': B4 })[d]!;
+    const chain = terminalChain({ real: false, at, balances: { '2026-12-02': flat, '2026-12-03': flat, '2026-12-04': flat }, usdc: { days: ['2026-12-02'], time, ...o.usdc } });
+    const days = o.days ?? 2;
+    const r = terminalRun(chain, { now: `2026-12-0${2 + days}T03:00:00.000Z`, stored: [], params: { ...terminalParams(), days, max_direct_usdc_per_day: cap } });
+    return { ...r, result: settle(r.result) };
+  };
+  const B3 = SWAP.slot + 1;
+
+  it('the synthetic clock: the swap is the last HDyBe6 row before B(12-03), its forward 5 s after it', () => {
+    const time = clock(B3);
+    expect(SWAP.feeds).toBe(FWD.signature);
+    expect([time(SWAP.slot), time(B3), time(FWD.slot)]).toEqual([T('2026-12-03') - 1, T('2026-12-03'), T('2026-12-03') + 5]);
+  });
+
+  it('day d: the swap joins its guard set (listed as forwarded next day), never the value; day d+1 labels the forward; both residuals sane at a 1,600 cap', async () => {
+    const v = (await straddle(1600).result) as Series;
+    expect(v.points.map((p) => p.day)).toEqual(['2026-12-02', '2026-12-03']);
+    const [d, e] = v.points as [DailyPoint, DailyPoint];
+    expect(d.slice).toMatchObject({
+      usdc_start_raw: D2.hdybe6_start_raw, usdc_forwards: D2.forwards.slice(0, -1).map((f) => f.signature),
+      swaps: { count: 17, usdc_raw: D2.swap_usdc_in_raw, signatures: D2.swaps.map((x) => x.signature), forwarded_next_day: [SWAP.signature] },
+      forwards_without_swap: 0, forward_of_prior_day_swap: [], boundary_slots: [realB('2026-12-02'), B3],
+    });
+    expect(e.slice).toMatchObject({
+      usdc_start_raw: (d.slice as { usdc_end_raw: number }).usdc_end_raw, usdc_end_raw: D2.hdybe6_end_raw, usdc_forwards: [FWD.signature],
+      usdc_forwarded_raw: { [USDC_PARTNER]: -FWD.hd_delta, [USDC_REWARDS]: 0 },
+      swaps: { count: 0, usdc_raw: 0, signatures: [], forwarded_next_day: [] },
+      forwards_without_swap: 0, forward_of_prior_day_swap: [{ forward: FWD.signature, swap: SWAP.signature }], boundary_slots: [B3, B4],
+    });
+    // Together they are the real 12-02 (USDC part 51,901.847188, residual 1,512.064717); each residual is in 0..1,600.
+    const num = (p: DailyPoint, k: string) => (p.slice as Record<string, number>)[k]!;
+    expect(num(d, 'usdc_part_raw') + num(e, 'usdc_part_raw')).toBe(51_901_847_188);
+    expect(num(d, 'usdc_direct_raw') + num(e, 'usdc_direct_raw')).toBe(D2.direct_residual_raw);
+    expect([num(d, 'usdc_direct_raw'), num(e, 'usdc_direct_raw')]).toEqual([1_503_749_334, 8_315_383]); // 1,503.749334 + 8.315383
+    // The swap's USDC is day d's value (ΔHDyBe6 holds it), the forward's outflow cancels in day d+1.
+    expect(num(d, 'usdc_part_raw')).toBe(num(d, 'usdc_change_raw') + D2.forwards.slice(0, -1).reduce((a, f) => a - f.hd_delta, 0));
+    expect(num(e, 'usdc_part_raw')).toBe(num(e, 'usdc_direct_raw'));
+    // Without the swap in day d's guard set its USDC (1,236.201537) would stay in d's residual: over the 1,600 cap.
+    expect(num(d, 'usdc_direct_raw') + SWAP.usdc_in).toBeGreaterThan(1_600_000_000);
+    expect(v.warnings).toBeUndefined();
+    expect(v.detail).toContain('1 swap forwarded after B(d+1)');
+    expect(v.detail).toContain('1 forward of a prior-day swap');
+  });
+
+  it('a later tx on both lists the fee wallet did not sign is not a forward: day d keeps the swap\'s USDC in its residual (over 1,600: fails)', async () => {
+    const edit = (sig: string, b: SolanaFullTx) => {
+      if (sig === FWD.signature) (b.transaction.message.accountKeys as string[])[0] = PAYER;
+    };
+    await expect(straddle(1600, { days: 1, usdc: { edit } }).result).rejects.toThrow(/pump: terminal 2026-12-02: direct USDC residual 2739950871 raw .* is above max_direct_usdc_per_day 1600 .*this run fails and writes no day/);
+  });
+
+  it('a later forward whose swap is itself after B(d+1) leaves day d alone: the pair is all day d+1\'s', async () => {
+    // B(12-03) on the swap's own slot: the swap and its forward are both 12-03's. HDyBe6's balance before it is its pre
+    // balance in the swap (a stand-in row one slot earlier holds it).
+    const body = (JSON.parse(readFileSync(`${ROOT}/tests/fixtures/pump/terminal/usdc/swaps_2026-12-02.json`, 'utf8')) as SolanaFullTx[]).find((t) => t.transaction.signatures[0] === SWAP.signature)!;
+    const i = accountKeysOf(body).indexOf(TERMINAL_USDC);
+    const pre = Number((body.meta!.preTokenBalances as { accountIndex: number; uiTokenAmount: { amount: string } }[]).find((b) => b.accountIndex === i)!.uiTokenAmount.amount);
+    const stand = usdcBalanceTx('hd_before_swap', SWAP.slot - 1, pre) as unknown as SolanaFullTx;
+    const v = (await straddle(10_000, { b3: SWAP.slot, usdc: { extra: [{ on: [TERMINAL_USDC], body: stand }] } }).result) as Series;
+    const [d, e] = v.points as [DailyPoint, DailyPoint];
+    expect(d.slice).toMatchObject({ usdc_end_raw: pre, swaps: { count: 16, forwarded_next_day: [] }, forward_of_prior_day_swap: [], forwards_without_swap: 0 });
+    expect(e.slice).toMatchObject({ usdc_start_raw: pre, usdc_forwards: [FWD.signature], swaps: { count: 1, signatures: [SWAP.signature], forwarded_next_day: [] }, forward_of_prior_day_swap: [], forwards_without_swap: 0 });
+    const num = (p: DailyPoint, k: string) => (p.slice as Record<string, number>)[k]!;
+    expect(num(d, 'usdc_direct_raw') + num(e, 'usdc_direct_raw')).toBe(D2.direct_residual_raw);
   });
 });
 

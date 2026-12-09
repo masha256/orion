@@ -270,7 +270,8 @@ Status at the R6 build (`ret-22-pump-revenue`, Task 9 RET-272; history step `too
   forwarded within seconds to 899bwz… (E6HyA4) or Y112Hn… (EkEoyR). The SOL formula booked the swapped SOL as lost fees
   (12-01/02 negative; −20…−27% on other days). Fix: Terminal = P_SOL × [ΔJ5XGH + ΔDoAsx + sweeps − top-ups] + [ΔHDyBe6 +
   forwards to the two USDC accounts] (USDC at par), with a guard on the direct-USDC residual (ΔHDyBe6 − swap USDC +
-  forwards, 0..10,000 USDC a day, else the day fails). Over 12-01..07 that is $272.3k vs DefiLlama $252.5k (+7.8%): DefiLlama
+  forwards, 0..10,000 USDC a day, else the run fails; a swap forwarded in the first 120 s after midnight stays its own
+  day's, R32). Over 12-01..07 that is $272.3k vs DefiLlama $252.5k (+7.8%): DefiLlama
   counts SOL only and so omits Terminal's direct 1% USDC fees (~$0.9-3.1k/day). An HDyBe6 outflow to an unlisted
   destination shows only through the residual guard (stated in the row's detail). Open for Mike: whether the USDC
   disbursements (E6HyA4 partner-style lumps, EkEoyR small payouts) are revenue or a cost (investigation §D(1)).

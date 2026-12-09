@@ -267,8 +267,8 @@ that dry run, nothing purged). The order matters:
      yesterday, x calls per day / `R6_RATE`, default 8/s) ends before the next closed window opens: the daemon never
      pre-empts a job, so a step started late would hold up the nightly. A STOP there is a timing stop: rerun after the
      named time. The per-day call estimates are curve ~3k, app fee ~4.5k, Mayhem ~1.1k, PumpSwap ~1-1.2k each,
-     Terminal ~0.2k (its USDC leg adds ~10-45: HDyBe6's ~5 signature pages, one page per destination, the forwards and
-     their swaps).
+     Terminal ~0.2k (its USDC leg adds ~15-50: HDyBe6's ~5 signature pages, one page per destination, the forwards and
+     their swaps, and the first 120 s after the day's end: one boundary search and one signature page each).
    - Before each job, the script reads `jobs` and STOPs if a pump backfill job is already queued or running (e.g. one
      left running after an ssh drop mid-wait): wait for it to end, then rerun.
    - The duplicate guard sees only the newest 100 job slots of `jobs` (about 4 days); an older queued or running job
@@ -304,8 +304,13 @@ this rows export: the yield report holds window sums, not days.
   read (the forwards), plus each forward's swap (the 120 s walk back, as the fixture capture). **An HDyBe6 outflow to a
   destination not listed is not read**: it lowers ΔHDyBe6 and shows only through the guard on the direct-USDC residual
   (ΔHDyBe6 − swap USDC + forwards, the 1% USDC fees, $0.9-3.1k/day measured): below 0 or above
-  `max_direct_usdc_per_day` (10,000) fails the day; an unlisted outflow smaller than the residual lowers the day unseen.
-  A swap whose forward lands after B(d+1) sits in day d's residual. Before HDyBe6's first successful tx its balance is 0.
+  `max_direct_usdc_per_day` (10,000) fails the run (the throw aborts it: no day of the run is written, yesterday
+  included); an unlisted outflow smaller than the residual lowers the day unseen (ruling R33). A swap whose forward lands
+  in the first 120 s after B(d+1) is still day d's guard swap (R32: HDyBe6 and the destinations are also listed over that
+  window), and day d+1 labels that forward `forward_of_prior_day_swap`; a forward with no swap found at all is warned
+  (`pump:terminal_forward_without_swap:<d>`), its USDC in the residual. A J5 tx that swaps and forwards in one
+  transaction fails the run at the forward's debit = credit check (fail-safe; pump.fun has not done so). No successful
+  HDyBe6 tx before a boundary fails the run (its balance is never taken as 0).
   With the USDC leg, Terminal is above DefiLlama's SOL-only Terminal child by about the direct USDC fees (+7.8% over
   12-01..07 in the investigation); the former −27% was the uncounted swaps.
 - **Curve backfill days rely on the sole-sweeper scan** (`basis: sweeper_scan`, ruling R6). A past day's figure is the

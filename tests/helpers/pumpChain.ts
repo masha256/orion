@@ -484,7 +484,8 @@ export const SWAP_POOL = 'Gf7sXMoP8iRw4iiXmJ1nq4vxcRycbGXy5RL8a8LnTd3v';
 export interface UsdcDayExpected {
   hdybe6_start_raw: number; hdybe6_end_raw: number; delta_hdybe6_raw: number; swap_usdc_in_raw: number; swap_count: number;
   swap_sol_j5_lamports: number; forwards_out_raw: { '899bwz': number; Y112Hn: number }; forwards_count: number; direct_residual_raw: number;
-  forwards: { signature: string; hd_delta: number }[]; swaps: { signature: string; usdc_in: number; j5_lamports: number; feeds: string }[];
+  forwards: { signature: string; slot: number; blockTime: number; hd_delta: number }[];
+  swaps: { signature: string; slot: number; blockTime: number; usdc_in: number; j5_lamports: number; feeds: string }[];
   swap_search_tx_reads: number;
 }
 export const USDC_EXPECTED = json('terminal/usdc/expected_usdc.json') as {
@@ -506,6 +507,8 @@ export interface UsdcWorld {
   edit?: (sig: string, body: SolanaFullTx) => void;
   /** Extra rows and bodies on HDyBe6's and the destinations' histories. */
   extra?: { on: string[]; body: SolanaFullTx; err?: unknown }[];
+  /** The chain's block times (default `usdcTime`): a synthetic clock moves a boundary between two real txs. */
+  time?: (slot: number) => number;
 }
 
 export interface TerminalWorld {
@@ -515,10 +518,24 @@ export interface TerminalWorld {
   balances?: Record<string, [number, number]>;
   /** Txs on the treasury's and the buyback wallet's histories (each under every one of the two it touches). */
   sweeps?: unknown[];
-  /** HDyBe6's USDC leg from the fixtures (none: HDyBe6 has no history, its balance is 0 at every boundary). */
+  /**
+   * HDyBe6's USDC leg from the fixtures. None: HDyBe6 holds a flat FLAT_USDC_RAW at every boundary (one synthetic tx 3
+   * slots before each of 12-05, 12-06 and the `balances` days), with no forward or swap: USDC part 0.
+   */
   usdc?: UsdcWorld;
   /** The boundary slot of a synthetic balance day (default B(day)). */
   at?: (day: string) => number;
+}
+
+/** HDyBe6's balance in the SOL-only worlds (no USDC fixtures): the same at every boundary. */
+export const FLAT_USDC_RAW = 1_000_000_000;
+/** A user's tx leaving HDyBe6 (J5XGH's USDC account) at `raw` before and after. */
+export function usdcBalanceTx(sig: string, slot: number, raw: number) {
+  const body = txOf(sig, slot, [PAYER, TERMINAL_USDC], [10 * SOL, 2_039_280], [10 * SOL - 5000, 2_039_280]);
+  const bal = { accountIndex: 1, mint: USDC_MINT, owner: FEE_WALLET, uiTokenAmount: { amount: String(raw), decimals: 6 } };
+  (body.meta as { preTokenBalances: unknown[] }).preTokenBalances = [clone(bal)];
+  (body.meta as { postTokenBalances: unknown[] }).postTokenBalances = [clone(bal)];
+  return body;
 }
 
 /** A user's trade on HDyBe6's history that J5 did not sign (the swap search reads and discards it). */
@@ -526,7 +543,7 @@ const userTrade = (sig: string, slot: number) => txOf(sig, slot, [PAYER, TERMINA
 
 /** Loads the USDC fixtures of `w` onto the chain (real slots; the chain's clock is `usdcTime`). */
 function loadUsdc(c: Chain, w: UsdcWorld): void {
-  c.timeOf = usdcTime;
+  c.timeOf = w.time ?? usdcTime;
   const bodies = new Map<string, SolanaFullTx>();
   const put = (t: SolanaFullTx) => {
     const b = clone(t);
@@ -575,6 +592,12 @@ export function terminalChain(w: TerminalWorld = {}): Chain {
     }
   }
   if (w.usdc) loadUsdc(c, w.usdc);
+  else {
+    for (const day of new Set(['2026-12-05', '2026-12-06', ...Object.keys(w.balances ?? {})])) {
+      const s = (w.at ?? B)(day) - 3;
+      c.add(TERMINAL_USDC, { signature: `hd_${day}`, slot: s, pos: 1, err: null }, usdcBalanceTx(`hd_${day}`, s, FLAT_USDC_RAW));
+    }
+  }
   for (const [day, [j, d]] of Object.entries(w.balances ?? {})) {
     const s = (w.at ?? B)(day) - 2;
     c.add(FEE_WALLET, { signature: `fw_${day}`, slot: s, pos: 1, err: null }, txOf(`fw_${day}`, s, [PAYER, FEE_WALLET], [10 * SOL, j - 1], [10 * SOL - 5000, j]));
