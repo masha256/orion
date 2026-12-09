@@ -1,0 +1,580 @@
+{
+ "mint": "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v",
+ "decimals": 6,
+ "accounts": {
+  "HDyBe6": "HDyBe6nbKzQ4cndSYTxZJkVFycP26QdKfyPryfqLYvis",
+  "899bwz": "899bwzifM2yhweQcM7hvPAFRv3ju2wGdhPuycBnS4aVW",
+  "Y112Hn": "Y112HnGYngcMG6NX6wLSUUzKKJeqzKaGRz8V6fSu198",
+  "J5XGH": "J5XGHmzrRmnYWbmw45DbYkdZAU2bwERFZ11qCDXPvFB5",
+  "pool": "Gf7sXMoP8iRw4iiXmJ1nq4vxcRycbGXy5RL8a8LnTd3v"
+ },
+ "boundaries": {
+  "2026-12-02": {
+   "slot": 476359056,
+   "signature": "5y4MZCpG7xJjFwhbpAa3qp61XRmKTW5sm2GrBaN31QHjReKWEPNmRYueU56roDkXNc1bUadANDbL4JsxKCCGqVPE",
+   "blockTime": 1796169600
+  },
+  "2026-12-03": {
+   "slot": 476761816,
+   "signature": "3i9X4YHDv1GiJw3uHhGNd8c74QxrE25YH587LVMhPdLqP7ZYrfEEQkWViJsYg983XjoHZpTzG3m36n6XjcFHBosm",
+   "blockTime": 1796256000
+  },
+  "2026-12-05": {
+   "slot": 477567109,
+   "signature": "65N3dD7EZeocWJyRBgpodLRRwmDUyraUiq5a1XbSdXesPVdydNea9Pb479kjqe9vNxDVeULyP1f8RdQMeVWWwz5z",
+   "blockTime": 1796428800
+  },
+  "2026-12-06": {
+   "slot": 477971213,
+   "signature": "MQ7kbgbY9gAXSqr8uU4dVXF3K3NK16rMHq1wkPSRqP7m3DCzPpe3r9bW5RZToyVYe9Qtc5XSUUtYpDEFYjp2Fgc",
+   "blockTime": 1796515200
+  }
+ },
+ "balances_raw": {
+  "HDyBe6@2026-12-02": 2724677921,
+  "HDyBe6@2026-12-03": 1405788330,
+  "HDyBe6@2026-12-05": 314940472,
+  "HDyBe6@2026-12-06": 1234361501
+ },
+ "boundary_txs": {
+  "2026-12-02": {
+   "signature": "YajXRsJE2vh5KDz6aUGz52YvDkx9b6QnQgniQNb7Xcg9jCThL8BWvZGkjtKQ1YjqkWv3ABVvgk7THhgN2kBbQ6T",
+   "slot": 476358886,
+   "blockTime": 1796169562,
+   "tx_version_param": 1
+  },
+  "2026-12-03": {
+   "signature": "4D7MSyqbGErY5cdSWgQHtrub1dudkem5Qkm6bypPF9QjhMLcV1dKfsQ4hB1VwmiqNn9BFh4qLSEcFQFpsxd9gDj3",
+   "slot": 476761740,
+   "blockTime": 1796255984,
+   "tx_version_param": 1
+  },
+  "2026-12-05": {
+   "signature": "Ao2SkujcUFRKoANj7W5JRQBupFYfMvfgVVp4kXRDQ78HhGvXQJ7WZ1nWizeUuP4xSBSRJxTKmiBVr5XaeoTsL2t",
+   "slot": 477567033,
+   "blockTime": 1796428784,
+   "tx_version_param": 1
+  },
+  "2026-12-06": {
+   "signature": "4fEthwnkPxhYfCfcaY4CnCpmrjjqYAko5xVvj96rkDK5xAsW22iJvPWKGCB9ciBBUDX3ozcKJ29PfrtrfrcqKBp6",
+   "slot": 477971159,
+   "blockTime": 1796515188,
+   "tx_version_param": 1
+  }
+ },
+ "days": {
+  "2026-12-02": {
+   "window": [
+    476359056,
+    476761816
+   ],
+   "sig_counts": {
+    "HDyBe6": 4881,
+    "899bwz": 31,
+    "Y112Hn": 236
+   },
+   "sig_ok_counts": {
+    "HDyBe6": 2063,
+    "899bwz": 31,
+    "Y112Hn": 236
+   },
+   "sig_pages": {
+    "HDyBe6": 5,
+    "899bwz": 1,
+    "Y112Hn": 1
+   },
+   "hdybe6_start_raw": 2724677921,
+   "hdybe6_end_raw": 1405788330,
+   "delta_hdybe6_raw": -1318889591,
+   "swap_usdc_in_raw": 50389782471,
+   "swap_count": 17,
+   "swap_sol_j5_lamports": -701099337528,
+   "swap_sol_j5_lamports_ex_fee": -701097552528,
+   "forwards_out_raw": {
+    "899bwz": 43201906040,
+    "Y112Hn": 10018830739
+   },
+   "forwards_count": 17,
+   "forwards_failed": [],
+   "direct_residual_raw": 1512064717,
+   "forwards": [
+    {
+     "signature": "2pd75ap6jDVMJW2Z8cGCtQ8d6wEHgAtzPveKdLqvaXSRBaqZZqg33smj77EcYYt9X6ekMHY3DNtVVAUxEcVrZ773",
+     "slot": 476360156,
+     "blockTime": 1796169836,
+     "ok": true,
+     "hd_delta": -3611519334,
+     "dest_delta": {
+      "899bwz": 3611519334
+     },
+     "tx_version_param": 1
+    },
+    {
+     "signature": "4hwdYdHzXf9wM3HvXJhNrV2uF7eDiTwy7dZKVEgyRwukejim2E1E6Z6uufcGosrF2fssxhc2LhLy5dMD9r8hnqzo",
+     "slot": 476376936,
+     "blockTime": 1796173444,
+     "ok": true,
+     "hd_delta": -3611698393,
+     "dest_delta": {
+      "899bwz": 3611698393
+     },
+     "tx_version_param": 1
+    },
+    {
+     "signature": "5UqEfi7SouaVv8tuvLFzQUqB5dsufgeSoUB7k7fxhpb6Gzzko5pafQBpM6KKbFS11BqpyXMEt4aUpgFcqRCJ3ARQ",
+     "slot": 476393767,
+     "blockTime": 1796177051,
+     "ok": true,
+     "hd_delta": -10018830739,
+     "dest_delta": {
+      "Y112Hn": 10018830739
+     },
+     "tx_version_param": 1
+    },
+    {
+     "signature": "36kf4n89zaS2bzVwe291oQMs5XBucrthqaF2yfW9T2189tLRvmZMz6oRrZE47kSBjwuKRAL4MxBjzKoJ7AoboNSK",
+     "slot": 476393797,
+     "blockTime": 1796177057,
+     "ok": true,
+     "hd_delta": -3093875687,
+     "dest_delta": {
+      "899bwz": 3093875687
+     },
+     "tx_version_param": 1
+    },
+    {
+     "signature": "8DbvtgrRr4VxVdKF6gqHV5SvP99mNJfXyT2bqC17aa6fxguE7FSqXC5CJrM5NMVeSmqXcJVNzozN7g3wWRdKGxf",
+     "slot": 476410644,
+     "blockTime": 1796180664,
+     "ok": true,
+     "hd_delta": -3602409435,
+     "dest_delta": {
+      "899bwz": 3602409435
+     },
+     "tx_version_param": 1
+    },
+    {
+     "signature": "5kFoYA3yS53GTgbSqQJ4bXLDU7x1dZibRGBPwCNq2T1JPiHNn4C7VvbxTyeK2mEZgooPtN7Wc3ngnhjRmmL5ovre",
+     "slot": 476461059,
+     "blockTime": 1796191473,
+     "ok": true,
+     "hd_delta": -1245837301,
+     "dest_delta": {
+      "899bwz": 1245837301
+     },
+     "tx_version_param": 1
+    },
+    {
+     "signature": "5eXWpu7hHctdwRaoqMHoh7ZxovPBfs9gDSjJzozXosgswduw97jSfNnUxM8PDdv6d53bGkUg7WLDAb6FcQTLneU4",
+     "slot": 476494719,
+     "blockTime": 1796198681,
+     "ok": true,
+     "hd_delta": -1064181954,
+     "dest_delta": {
+      "899bwz": 1064181954
+     },
+     "tx_version_param": 1
+    },
+    {
+     "signature": "2mGzj6TRMSYwTqr2TswqYDG8B9oyeY881uH24wgmYqeSrUcCfSJzRP1iZcXZy4taEYEK2gdDfTFBXW1oYYurQBrS",
+     "slot": 476524414,
+     "blockTime": 1796205044,
+     "ok": true,
+     "hd_delta": -741226966,
+     "dest_delta": {
+      "899bwz": 741226966
+     },
+     "tx_version_param": 1
+    },
+    {
+     "signature": "3YAqKC1UisCgvByWKsMnVSRAtSYkSRybPKK9UQsRAMuCHzEZ21oVeNstaT4mW3Xp6V7PgWurukc27TEczL7k5sSD",
+     "slot": 476541197,
+     "blockTime": 1796208651,
+     "ok": true,
+     "hd_delta": -1594150706,
+     "dest_delta": {
+      "899bwz": 1594150706
+     },
+     "tx_version_param": 1
+    },
+    {
+     "signature": "5t4Erv32hgi21yiAeeNHGrpHSG9hRySybcpkXzUrZ1VKcfrNus2HRHq5tGGbPydCaaTU6r9vF4fbRGFySWphQFkU",
+     "slot": 476574874,
+     "blockTime": 1796215860,
+     "ok": true,
+     "hd_delta": -2355815995,
+     "dest_delta": {
+      "899bwz": 2355815995
+     },
+     "tx_version_param": 1
+    },
+    {
+     "signature": "3JH29fy7b9rgtYJE1ZRU6NCetSLDkfNk7JaG1775pitTwj4UsMeECk1gga7kNZKaQFfwGtFn964ZpGMFzFx6gRgA",
+     "slot": 476608522,
+     "blockTime": 1796223068,
+     "ok": true,
+     "hd_delta": -3397576542,
+     "dest_delta": {
+      "899bwz": 3397576542
+     },
+     "tx_version_param": 1
+    },
+    {
+     "signature": "5obgisAvaV5hRN7JsJs4aGcRpx89npa1EAXSVMfRC7HGXwTyhCCuNxUHXNKKdmxEGKppqCXQva4f16SUmGmyAJ3D",
+     "slot": 476642131,
+     "blockTime": 1796230276,
+     "ok": true,
+     "hd_delta": -3616068663,
+     "dest_delta": {
+      "899bwz": 3616068663
+     },
+     "tx_version_param": 1
+    },
+    {
+     "signature": "2iY7fYJAFVgTFYSpR8ETtoDUP2ZwmtZrPkFGubmBhCt7k6UnnoJ29weyam8niUYpPkX2VNxJPSjjkwkEV7fVzhGW",
+     "slot": 476658912,
+     "blockTime": 1796233884,
+     "ok": true,
+     "hd_delta": -3595644740,
+     "dest_delta": {
+      "899bwz": 3595644740
+     },
+     "tx_version_param": 1
+    },
+    {
+     "signature": "5SkF5BYhhizhhLit8t44VZ3vnAtQu41sEN7kZu8h6UtmQiQwD4Wz1JZQ8UGw7v99J6btBfNruakQ2hoYJFYM542g",
+     "slot": 476692486,
+     "blockTime": 1796241092,
+     "ok": true,
+     "hd_delta": -3325468344,
+     "dest_delta": {
+      "899bwz": 3325468344
+     },
+     "tx_version_param": 1
+    },
+    {
+     "signature": "3M85dMZp2gr1oYw7eApJJwVnPu9Uo52b3rQ2SErg3sZL8NgEmxmr79xdcsFyjzrDGftAJjmc1FR7bBBdmMVPQyRy",
+     "slot": 476726003,
+     "blockTime": 1796248301,
+     "ok": true,
+     "hd_delta": -3554785182,
+     "dest_delta": {
+      "899bwz": 3554785182
+     },
+     "tx_version_param": 1
+    },
+    {
+     "signature": "4utLsWPxK2SBEq8dd5ZfYTAR4uNoeLxwPa4pzN2SVjoR28bYGL6pvCNbBZ4YxCggvcVtzoP5Tqm4erRji5EuVGMV",
+     "slot": 476742804,
+     "blockTime": 1796251908,
+     "ok": true,
+     "hd_delta": -3554495495,
+     "dest_delta": {
+      "899bwz": 3554495495
+     },
+     "tx_version_param": 1
+    },
+    {
+     "signature": "5K3GdRQpuq4rxp9vHFUxg6giNsqsz3hjjeS44gKqdLjpWwvLqYFzWEEAvyqVxLA4AycWvRgG6Kq4qhoTVEaTAbFe",
+     "slot": 476759556,
+     "blockTime": 1796255516,
+     "ok": true,
+     "hd_delta": -1237151303,
+     "dest_delta": {
+      "899bwz": 1237151303
+     },
+     "tx_version_param": 1
+    }
+   ],
+   "swaps": [
+    {
+     "signature": "uLb8zbWuwwihvyyccKhzZG1KKenXTXvz5hVaVf5ttz6DbCjaQJ8XxV8xBp791NwYssYktwP2zCYUAg8YfYAM6FM",
+     "slot": 476360130,
+     "blockTime": 1796169831,
+     "usdc_in": 3611519334,
+     "j5_lamports": -50000106000,
+     "fee": 105000,
+     "feeds": "2pd75ap6jDVMJW2Z8cGCtQ8d6wEHgAtzPveKdLqvaXSRBaqZZqg33smj77EcYYt9X6ekMHY3DNtVVAUxEcVrZ773",
+     "tx_version_param": 1
+    },
+    {
+     "signature": "4k1dYtNDTsTJPBUq2vNEUCngcFypmrYZXgtU65JVHd67sdrcsBVvMFp3jEdgcHLzCShm37k24N9h7pWDpaTD3vsv",
+     "slot": 476376909,
+     "blockTime": 1796173438,
+     "usdc_in": 3611698393,
+     "j5_lamports": -50000106000,
+     "fee": 105000,
+     "feeds": "4hwdYdHzXf9wM3HvXJhNrV2uF7eDiTwy7dZKVEgyRwukejim2E1E6Z6uufcGosrF2fssxhc2LhLy5dMD9r8hnqzo",
+     "tx_version_param": 1
+    },
+    {
+     "signature": "5uXEPrxyHPdb74TCATPXc7msTztrHjUoUUKb6SULnDLMNcvkKuGmJTuoSMJ1AbtCi1WNRFENgcL5DZspDeHs6b5o",
+     "slot": 476393739,
+     "blockTime": 1796177045,
+     "usdc_in": 7188826197,
+     "j5_lamports": -100000106000,
+     "fee": 105000,
+     "feeds": "5UqEfi7SouaVv8tuvLFzQUqB5dsufgeSoUB7k7fxhpb6Gzzko5pafQBpM6KKbFS11BqpyXMEt4aUpgFcqRCJ3ARQ",
+     "tx_version_param": 1
+    },
+    {
+     "signature": "3XBdS1Xe1YdUcSmBXm4MvkXtHxBEH8ehBpJYtKyPJjdkQowqWM4uPNKjBHc9NiHsKBM1EBfutQ4NFJdum9BMPw7h",
+     "slot": 476393770,
+     "blockTime": 1796177051,
+     "usdc_in": 3093875687,
+     "j5_lamports": -43136355993,
+     "fee": 105000,
+     "feeds": "36kf4n89zaS2bzVwe291oQMs5XBucrthqaF2yfW9T2189tLRvmZMz6oRrZE47kSBjwuKRAL4MxBjzKoJ7AoboNSK",
+     "tx_version_param": 1
+    },
+    {
+     "signature": "2Vc5QsAXtEyPqbzQq9b5xnkYZcqahmoctUnUMc7ntbiReKwUC21KLaEevAFMVqSemj3D9cojh9TQqfjLfYLJZyww",
+     "slot": 476410616,
+     "blockTime": 1796180658,
+     "usdc_in": 3602409435,
+     "j5_lamports": -50000106000,
+     "fee": 105000,
+     "feeds": "8DbvtgrRr4VxVdKF6gqHV5SvP99mNJfXyT2bqC17aa6fxguE7FSqXC5CJrM5NMVeSmqXcJVNzozN7g3wWRdKGxf",
+     "tx_version_param": 1
+    },
+    {
+     "signature": "2qbgvwNNY8Eqk18hZKaLC6iYQosiGqPNnQV69wGnS1st1gX42GNpQuNf3xa6GEuQXmKhYxAExFKxprbDehxUNukZ",
+     "slot": 476461032,
+     "blockTime": 1796191467,
+     "usdc_in": 1245837301,
+     "j5_lamports": -17252821540,
+     "fee": 105000,
+     "feeds": "5kFoYA3yS53GTgbSqQJ4bXLDU7x1dZibRGBPwCNq2T1JPiHNn4C7VvbxTyeK2mEZgooPtN7Wc3ngnhjRmmL5ovre",
+     "tx_version_param": 1
+    },
+    {
+     "signature": "4ReHvTE7CsdZzYtNsCmFJmfCr8TtLzKWS7FTdiD4TWiTbwFrhsvqxzfKLCPc8ZsJ2EDJPKNvLSkjKPixxHToyqXM",
+     "slot": 476494692,
+     "blockTime": 1796198675,
+     "usdc_in": 1064181954,
+     "j5_lamports": -14531991413,
+     "fee": 105000,
+     "feeds": "5eXWpu7hHctdwRaoqMHoh7ZxovPBfs9gDSjJzozXosgswduw97jSfNnUxM8PDdv6d53bGkUg7WLDAb6FcQTLneU4",
+     "tx_version_param": 1
+    },
+    {
+     "signature": "2QDAqcxQzMKLKqBqLauqnKKsP6HqWSRXzDEfEtXwGz9egU3G5dGy1ur3Skbq6amBJqr47Lrn9ZMXawJ5GtUioz1a",
+     "slot": 476524388,
+     "blockTime": 1796205038,
+     "usdc_in": 741226966,
+     "j5_lamports": -10278875134,
+     "fee": 105000,
+     "feeds": "2mGzj6TRMSYwTqr2TswqYDG8B9oyeY881uH24wgmYqeSrUcCfSJzRP1iZcXZy4taEYEK2gdDfTFBXW1oYYurQBrS",
+     "tx_version_param": 1
+    },
+    {
+     "signature": "2kESuKmLK8KssyBWKiU1TTSgsZn8bdMj33RZXuJZvhxnFoq9kLBg9J3BdHegueU5Sr8gBKr7oyKG2K46tCUZAxpU",
+     "slot": 476541170,
+     "blockTime": 1796208645,
+     "usdc_in": 1594150706,
+     "j5_lamports": -22148159321,
+     "fee": 105000,
+     "feeds": "3YAqKC1UisCgvByWKsMnVSRAtSYkSRybPKK9UQsRAMuCHzEZ21oVeNstaT4mW3Xp6V7PgWurukc27TEczL7k5sSD",
+     "tx_version_param": 1
+    },
+    {
+     "signature": "25gDMs8AbSRtkFSbCeh7iBbVTDMAYsqposoVoUXwhTemVdA4w3mfEnL9CLvvcQwuwpkrnG1QmJBuRidpApyqiNLX",
+     "slot": 476574847,
+     "blockTime": 1796215854,
+     "usdc_in": 2355815995,
+     "j5_lamports": -32667324576,
+     "fee": 105000,
+     "feeds": "5t4Erv32hgi21yiAeeNHGrpHSG9hRySybcpkXzUrZ1VKcfrNus2HRHq5tGGbPydCaaTU6r9vF4fbRGFySWphQFkU",
+     "tx_version_param": 1
+    },
+    {
+     "signature": "3qGwYseP9BehUxuhQnNMNQ7vJU2syEY2GkqT9qT4Un8euDKg5vaXLPvG2E4zGULrJm9ZUNMVr9q7rz4wTzsKX147",
+     "slot": 476608494,
+     "blockTime": 1796223062,
+     "usdc_in": 3397576542,
+     "j5_lamports": -47392063602,
+     "fee": 105000,
+     "feeds": "3JH29fy7b9rgtYJE1ZRU6NCetSLDkfNk7JaG1775pitTwj4UsMeECk1gga7kNZKaQFfwGtFn964ZpGMFzFx6gRgA",
+     "tx_version_param": 1
+    },
+    {
+     "signature": "4RVMAEFHgA4fxJP9G6fcF9vbmiBofMggQKjs7LKzyMu957MUT6ttwPMMX4C3aFVvMH5rPVa6j8W3o12F29H7PXBx",
+     "slot": 476642104,
+     "blockTime": 1796230270,
+     "usdc_in": 3616068663,
+     "j5_lamports": -50000106000,
+     "fee": 105000,
+     "feeds": "5obgisAvaV5hRN7JsJs4aGcRpx89npa1EAXSVMfRC7HGXwTyhCCuNxUHXNKKdmxEGKppqCXQva4f16SUmGmyAJ3D",
+     "tx_version_param": 1
+    },
+    {
+     "signature": "2Ao31A9H44p2FbWkmdqKFEiKioiPAc6M9mJsSNNcxcmcANhtXWgauThYkvF45MEgmu4Skyydhh7pbiv2vYjYtUDZ",
+     "slot": 476658885,
+     "blockTime": 1796233878,
+     "usdc_in": 3595644740,
+     "j5_lamports": -50000106000,
+     "fee": 105000,
+     "feeds": "2iY7fYJAFVgTFYSpR8ETtoDUP2ZwmtZrPkFGubmBhCt7k6UnnoJ29weyam8niUYpPkX2VNxJPSjjkwkEV7fVzhGW",
+     "tx_version_param": 1
+    },
+    {
+     "signature": "4WbgeTFXBRvbZFz2roEbQ3ZTBNVY1WpXSdzcTpRyoxWcSCaHzRFsmsCggkVfNgpgWe5Ad5su1kK3cMY8vb5RTYRm",
+     "slot": 476692458,
+     "blockTime": 1796241086,
+     "usdc_in": 3325468344,
+     "j5_lamports": -46089905919,
+     "fee": 105000,
+     "feeds": "5SkF5BYhhizhhLit8t44VZ3vnAtQu41sEN7kZu8h6UtmQiQwD4Wz1JZQ8UGw7v99J6btBfNruakQ2hoYJFYM542g",
+     "tx_version_param": 1
+    },
+    {
+     "signature": "5JjBZ9MBBByWurR7j8H8BNWxnfutZ5QgLBnuuns7uJ86XxcBxcCMoQMcuXmU8WdDkh9ebus6YFkEHu4sHc6KX8nh",
+     "slot": 476725975,
+     "blockTime": 1796248295,
+     "usdc_in": 3554785182,
+     "j5_lamports": -50000106000,
+     "fee": 105000,
+     "feeds": "3M85dMZp2gr1oYw7eApJJwVnPu9Uo52b3rQ2SErg3sZL8NgEmxmr79xdcsFyjzrDGftAJjmc1FR7bBBdmMVPQyRy",
+     "tx_version_param": 1
+    },
+    {
+     "signature": "3K7Hm7uZqFrpgTmq5gGeZNrXnecGEQSrLvPnSeSuvMaaiCL5syNHXzCZMwP9Msfy4wwqoq58P7XtrBvmGTWU3Cs2",
+     "slot": 476742779,
+     "blockTime": 1796251902,
+     "usdc_in": 3554495495,
+     "j5_lamports": -50000106000,
+     "fee": 105000,
+     "feeds": "4utLsWPxK2SBEq8dd5ZfYTAR4uNoeLxwPa4pzN2SVjoR28bYGL6pvCNbBZ4YxCggvcVtzoP5Tqm4erRji5EuVGMV",
+     "tx_version_param": 1
+    },
+    {
+     "signature": "4tD1Z5mWSipMkGtVvaHEC3n9ntFguZCssZnJizPRDTERed3dtUEcmmApgRkn5pjaNwH1zZSpP89SvApFkCe9ZCRf",
+     "slot": 476759528,
+     "blockTime": 1796255511,
+     "usdc_in": 1236201537,
+     "j5_lamports": -17600992030,
+     "fee": 105000,
+     "feeds": "5K3GdRQpuq4rxp9vHFUxg6giNsqsz3hjjeS44gKqdLjpWwvLqYFzWEEAvyqVxLA4AycWvRgG6Kq4qhoTVEaTAbFe",
+     "tx_version_param": 1
+    }
+   ],
+   "swap_search_tx_reads": 20,
+   "swap_search_discarded": 3
+  },
+  "2026-12-05": {
+   "window": [
+    477567109,
+    477971213
+   ],
+   "sig_counts": {
+    "HDyBe6": 4883,
+    "899bwz": 8,
+    "Y112Hn": 163
+   },
+   "sig_ok_counts": {
+    "HDyBe6": 2592,
+    "899bwz": 8,
+    "Y112Hn": 163
+   },
+   "sig_pages": {
+    "HDyBe6": 5,
+    "899bwz": 1,
+    "Y112Hn": 1
+   },
+   "hdybe6_start_raw": 314940472,
+   "hdybe6_end_raw": 1234361501,
+   "delta_hdybe6_raw": 919421029,
+   "swap_usdc_in_raw": 8446089466,
+   "swap_count": 3,
+   "swap_sol_j5_lamports": -150000318000,
+   "swap_sol_j5_lamports_ex_fee": -150000003000,
+   "forwards_out_raw": {
+    "899bwz": 8446089466,
+    "Y112Hn": 0
+   },
+   "forwards_count": 3,
+   "forwards_failed": [],
+   "direct_residual_raw": 919421029,
+   "forwards": [
+    {
+     "signature": "61UYt1b83WXkhahnn1foVYd21rCXLagUaW2Fc5Jk1czP1MuUvxTxJfhvfr9Q2urpDmi496xzpqq8wCMxcn6B27sr",
+     "slot": 477740132,
+     "blockTime": 1796465816,
+     "ok": true,
+     "hd_delta": -2845468633,
+     "dest_delta": {
+      "899bwz": 2845468633
+     },
+     "tx_version_param": 1
+    },
+    {
+     "signature": "5sYDTYyJSY5jYC5PtGSpvawQquDYqgcAn4tkdFvvwk1LNWKxXag5HKZWdUSqtSmcd9aX5juPPLSstKiSeQ3z23ef",
+     "slot": 477757019,
+     "blockTime": 1796469423,
+     "ok": true,
+     "hd_delta": -2823967193,
+     "dest_delta": {
+      "899bwz": 2823967193
+     },
+     "tx_version_param": 1
+    },
+    {
+     "signature": "3w9UN3mhRBCnGgJQEapXDxjgVFfbzPhmKrbQQiStntMTGM466hZXbBTJhTGfqZz6ypiXc4ZQHSbf9Sh9fQjbx21g",
+     "slot": 477773925,
+     "blockTime": 1796473031,
+     "ok": true,
+     "hd_delta": -2776653640,
+     "dest_delta": {
+      "899bwz": 2776653640
+     },
+     "tx_version_param": 1
+    }
+   ],
+   "swaps": [
+    {
+     "signature": "3zdP1xy8sTUdbeVPsUXKPH42zNBL8c6tf5G6bu9h6GTevRH5GeQ4fx4TFd2no5jmZdPwEG4hz2HcXqRViz5DJpHj",
+     "slot": 477740106,
+     "blockTime": 1796465811,
+     "usdc_in": 2845468633,
+     "j5_lamports": -50000106000,
+     "fee": 105000,
+     "feeds": "61UYt1b83WXkhahnn1foVYd21rCXLagUaW2Fc5Jk1czP1MuUvxTxJfhvfr9Q2urpDmi496xzpqq8wCMxcn6B27sr",
+     "tx_version_param": 1
+    },
+    {
+     "signature": "3susN95HYLjN3VaJphqdAgwZkmphhbxwN9gvmHd1iwcak2GNX2Ytsh8nE1TLGrNg2LaGCoqMBwMvE2xFTc7yC8Ut",
+     "slot": 477756993,
+     "blockTime": 1796469418,
+     "usdc_in": 2823967193,
+     "j5_lamports": -50000106000,
+     "fee": 105000,
+     "feeds": "5sYDTYyJSY5jYC5PtGSpvawQquDYqgcAn4tkdFvvwk1LNWKxXag5HKZWdUSqtSmcd9aX5juPPLSstKiSeQ3z23ef",
+     "tx_version_param": 1
+    },
+    {
+     "signature": "ZYmsZeLC6EEwUcJzMXrSjY9kMYi254tQ2gbpimHiNt6L2ykVeJwn1viv6csZXmPrJSPFxiNv7AmP3v8SbiMPHse",
+     "slot": 477773898,
+     "blockTime": 1796473025,
+     "usdc_in": 2776653640,
+     "j5_lamports": -50000106000,
+     "fee": 105000,
+     "feeds": "3w9UN3mhRBCnGgJQEapXDxjgVFfbzPhmKrbQQiStntMTGM466hZXbBTJhTGfqZz6ypiXc4ZQHSbf9Sh9fQjbx21g",
+     "tx_version_param": 1
+    }
+   ],
+   "swap_search_tx_reads": 3,
+   "swap_search_discarded": 0
+  }
+ },
+ "rpc_calls": {
+  "getBlock": 4,
+  "getSignaturesForAddress": 18,
+  "getTransaction": 94
+ },
+ "tx_request": {
+  "encoding": "json",
+  "commitment": "finalized",
+  "maxSupportedTransactionVersion": "0, refetched with 1 only where 0 is refused (tx_version_param per tx)"
+ },
+ "rpc_calls_note": "getTransaction 94 = 47 distinct txs (4 boundary + 20 forwards + 20 swaps + 3 discarded user trades), each asked first with maxSupportedTransactionVersion 0 (refused: all are version 1) then with 1"
+}

@@ -18,5 +18,36 @@ file. Transactions are full `getTransaction` results (`encoding: json`, `maxSupp
 | `app_fee/sample_2026-12-05.json` | 25 of the 400 KfHbT5-signed USDC sweeps into `4iWr1P…`, the 2 non-fee inflows (incl. the 5,000,000 USDC top-up), 5 payouts | `app_fee/expected.json`: sample 12,593.923405 USDC; full day 169,612.781983 USDC |
 | `day-totals.json` | full-day scoping figures per line (curve, PumpSwap claims, Mayhem, Terminal, app fee) | for README/acceptance, not for unit sums |
 
+## terminal/usdc (R31: Terminal's USDC leg)
+
+What: J5XGH's USDC ATA `HDyBe6nbKzQ4cndSYTxZJkVFycP26QdKfyPryfqLYvis` on fee days 2026-12-02 and 2026-12-05, window
+[B(d), B(d+1)). J5 swaps SOL→USDC (`term9YPb…` Route + PumpSwap pool `Gf7sXMoP8iRw4iiXmJ1nq4vxcRycbGXy5RL8a8LnTd3v`) into
+HDyBe6 and forwards the USDC to `899bwzifM2yhweQcM7hvPAFRv3ju2wGdhPuycBnS4aVW` (owner E6HyA4…) or
+`Y112HnGYngcMG6NX6wLSUUzKKJeqzKaGRz8V6fSu198` (owner EkEoyR…). Captured 2026-12-09 (UTC) read-only, finalized, ≤ 8 req/s,
+from Orion's own RPC (no URL/key in any file; no pump.fun host). Script:
+`~/.hermes/profiles/raymond/workspace/orion/phase3-proof/r6/usdc-fixtures/capture.py`.
+
+| file | what | RPC |
+|---|---|---|
+| `sigs_<HDyBe6\|899bwz\|Y112Hn>_<D>.json` | every signature (ok and failed) with B(D).slot ≤ slot < B(D+1).slot, newest first, fields signature/slot/blockTime/err (`signaturesBetween` rows) | getSignaturesForAddress, limit 1000, `before` = B(D+1)'s first signature, paged |
+| `forwards_<D>.json` | getTransaction of every signature in HDyBe6 ∩ (899bwz ∪ Y112Hn): the J5-signed USDC forwards, slot order | getTransaction |
+| `swaps_<D>.json` | the J5-signed swap feeding each forward: the newest successful HDyBe6 tx before the forward (≤ 120 s) that J5 signed, credits HDyBe6 and includes the pool; slot order | getTransaction (plus 3 discarded reads of user trades on 12-02) |
+| `boundary_HDyBe6_<D>.json` | HDyBe6's newest successful tx before B(D) (`lastSuccessBefore`); its `postTokenBalances` give the USDC balance at B(D). D = 12-02, 12-03, 12-05, 12-06 | getSignaturesForAddress limit 100 before B(D)'s first sig; getTransaction |
+| `expected_usdc.json` | boundaries, raw balances, per-day ΔHDyBe6, swap USDC in, forwards per destination, direct residual, swap SOL, per-tx rows | — |
+
+Transactions are full `getTransaction` results (`encoding: json`, finalized). Every captured tx is a version-1
+transaction: `maxSupportedTransactionVersion: 0` is refused for them, so each was re-read with `1` (the reader's setting).
+Boundaries are the `bounds.json` slots (first block at/after 00:00:00Z), first signature from getBlock.
+
+| day | ΔHDyBe6 | swap USDC in (n, J5 SOL) | → 899bwz | → Y112Hn | direct residual |
+|---|---|---|---|---|---|
+| 12-02 | −1,318.889591 | 50,389.782471 (17, −701.099337528) | 43,201.906040 | 10,018.830739 | 1,512.064717 |
+| 12-05 | +919.421029 | 8,446.089466 (3, −150.000318) | 8,446.089466 | 0 | 919.421029 |
+
+Direct residual = ΔHDyBe6 − swap USDC in + forwards out (Terminal's 1 % fee on USDC-quoted trades). The 20 swaps equal the
+J5 balance-drill's swap list, and the HDyBe6 lists equal the investigation's (r6/investigate). RPC calls: getBlock 4,
+getSignaturesForAddress 18, getTransaction 94 (47 distinct txs, each asked with version 0 first and refused; see
+`expected_usdc.json` `rpc_calls`).
+
 Boundary note (measured): a boundary taken ~20 s late (slot search stopped 11 slots past the first block at 00:00:00Z)
 moved the Terminal balances by ~0.02-0.05 SOL; the exact first block reproduces the scoping total to the lamport.

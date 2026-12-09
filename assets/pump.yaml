@@ -67,6 +67,12 @@ contracts:
   terminal_cashback: "DoAsxPQgiyAxyaJNvpAAUb2ups6rbJRdYrCPyWxwRxBb"
   terminal_treasury: "GKFwoagcyRMbgTurc11uSkzrh79AgrL72bF6M7JJaMvu"
   terminal_buyback: "78hoB7emUo7zF5kdNf9TFxzpLRKCy8Jgft5cu69Byuax" # also buys and burns PUMP
+  # Terminal's USDC leg (Ruling R31): USDC-quoted trades pay 1% into terminal_fee's USDC account, and terminal_fee swaps SOL
+  # to USDC there on PumpSwap's SOL/USDC pool, then forwards that USDC within seconds to one of two USDC accounts.
+  terminal_usdc: "HDyBe6nbKzQ4cndSYTxZJkVFycP26QdKfyPryfqLYvis" # terminal_fee's USDC token account
+  terminal_usdc_partner: "899bwzifM2yhweQcM7hvPAFRv3ju2wGdhPuycBnS4aVW" # USDC account of E6HyA4... (partner-style lump payouts)
+  terminal_usdc_rewards: "Y112HnGYngcMG6NX6wLSUUzKKJeqzKaGRz8V6fSu198" # USDC account of EkEoyR... (small USDC payouts)
+  terminal_swap_pool: "Gf7sXMoP8iRw4iiXmJ1nq4vxcRycbGXy5RL8a8LnTd3v" # PumpSwap SOL/USDC pool the swaps use
   # App fee (web + mobile): the fee wallet swaps to USDC and sweeps it into a rewards wallet's USDC account.
   app_fee_wallet: "KfHbT5Jrr5SV3CDkQVCLiSNWyVv5DmuVaCzbAHrzMFQ" # the app fee wallet since 2026-10-19; signs the sweeps (never scanned)
   app_fee_usdc_in: "4iWr1Pc2cjnPxTUwbfSUZRGX9ffMAZwqpWyorfca2faN" # USDC token account the sweeps pay (of the rewards wallet BNrYN...)
@@ -233,16 +239,20 @@ metrics:
     staleness_days: 4
     source: { type: adapter, name: pump.mayhem_fees_daily, params: { global: pump_global, reserved: [ mayhem_reserved_1, mayhem_reserved_2, mayhem_reserved_3, mayhem_reserved_4, mayhem_reserved_5, mayhem_reserved_6, mayhem_reserved_7, mayhem_reserved_8 ], agent: mayhem_agent, price_ref: "solana:mainnet/So11111111111111111111111111111111111111112", days: 3 } }
 
-  # Terminal fees net of cashback: the change in terminal_fee + terminal_cashback between boundaries + the fee wallet's
-  # sweeps to treasury and buyback, less any top-up or refund the treasury or buyback moved into the fee wallet or
-  # cashback (Ruling R19: subtracted, listed and warned). Top-ups from other wallets are not visible and count as fees. A
-  # day can be negative (cashback paid above the day's fees): written as measured, with a warning.
+  # Terminal fees net of cashback, SOL part + USDC part (Ruling R31). SOL part: the change in terminal_fee +
+  # terminal_cashback between boundaries + the fee wallet's sweeps to treasury and buyback, less any top-up or refund the
+  # treasury or buyback moved into the fee wallet or cashback (Ruling R19: subtracted, listed and warned), at the day's
+  # mean SOL price. USDC part, at par: the change in terminal_usdc + its forwards to terminal_usdc_partner and
+  # terminal_usdc_rewards (the swapped SOL at its realised USDC, plus the direct 1% USDC fees). The direct-USDC residual
+  # (change - swap USDC + forwards) must be 0..max_direct_usdc_per_day or the day fails; USDC sent to an unlisted
+  # destination shows only there. Top-ups from other wallets are not visible and count as fees. A day can be negative
+  # (cashback paid above the day's fees): written as measured, with a warning.
   flow_usd.terminal_fees:
     type: flow
     unit: usd
     cadence: daily
     staleness_days: 4
-    source: { type: adapter, name: pump.terminal_fees_daily, params: { fee_wallet: terminal_fee, cashback: terminal_cashback, treasury: terminal_treasury, buyback: terminal_buyback, price_ref: "solana:mainnet/So11111111111111111111111111111111111111112", days: 3 } }
+    source: { type: adapter, name: pump.terminal_fees_daily, params: { fee_wallet: terminal_fee, cashback: terminal_cashback, treasury: terminal_treasury, buyback: terminal_buyback, usdc_account: terminal_usdc, usdc_destinations: [ terminal_usdc_partner, terminal_usdc_rewards ], swap_pool: terminal_swap_pool, max_direct_usdc_per_day: 10000, price_ref: "solana:mainnet/So11111111111111111111111111111111111111112", days: 3 } }
 
   # App fee (web + mobile, 0.45 percent): the sum of USDC into app_fee_usdc_in in txs app_fee_wallet signed, in dollars
   # at par; other inflows (a treasury top-up, reward payouts back) are excluded. None before 2026-10-19 20:17Z (the fee
@@ -279,7 +289,7 @@ income_statement:
     - { id: pumpswap_usdc, label: "PumpSwap protocol fee, USDC claims", metric: flow_usd.pumpswap_fees_usdc, settlement: daily, started: "2026-11-26" }
     - { id: app, label: "app fee, web + mobile (0.45%)", metric: flow_usd.app_fees, settlement: daily, started: "2026-10-20" }
     - { id: mayhem, label: "Mayhem-mode fees (the reserved recipients' daily sweep to the Mayhem agent's wallet)", metric: flow_usd.mayhem_fees, settlement: daily, started: "2026-10-17" }
-    - { id: terminal, label: "Terminal fees net of cashback (treasury/buyback top-ups subtracted)", metric: flow_usd.terminal_fees, settlement: daily, started: "2026-10-17" }
+    - { id: terminal, label: "Terminal fees net of cashback: SOL (treasury/buyback top-ups subtracted) + its USDC leg (swapped SOL at its USDC, direct USDC fees)", metric: flow_usd.terminal_fees, settlement: daily, started: "2026-10-17" }
   cost_of_revenue:
     - { id: creators, to: creators, not_measured: "creator fees: per-creator vaults; the curve rate is creator-set 30-100 bps and PumpSwap's is tiered per pool" }
     - { id: lps, to: lps, not_measured: "PumpSwap LP fees stay in each pool's reserves; rates tiered per pool by market cap" }

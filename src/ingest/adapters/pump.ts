@@ -794,13 +794,23 @@ async function mayhemFeesDaily(ctx: SourceContext, params: Record<string, unknow
 
 const TERMINAL = 'pump.terminal_fees_daily';
 const TERMINAL_ROLES = ['fee_wallet', 'cashback', 'treasury', 'buyback'] as const;
+/** The direct-USDC residual a day may hold before the read fails (R31): ~$0.9-3.1k measured 12-01..07. */
+const DEFAULT_MAX_DIRECT_USDC = 10_000;
+/** The swap feeding a USDC forward lies at most this far before it (measured ~5-6 s; the fixture capture's rule). */
+const SWAP_LOOKBACK_SEC = 120;
 
 function validateTerminal(p: Record<string, unknown>, ctx?: AdapterValidateContext): string[] {
-  const out = commonParamIssues(p, [...TERMINAL_ROLES], ctx);
-  for (const k of TERMINAL_ROLES) if (!isName(p[k])) out.push(`${k} must be a contract name`);
-  if (TERMINAL_ROLES.every((k) => isName(p[k])) && new Set(TERMINAL_ROLES.map((k) => p[k])).size !== TERMINAL_ROLES.length) {
-    out.push('fee_wallet, cashback, treasury and buyback must be four different contracts');
+  const out = commonParamIssues(p, [...TERMINAL_ROLES, 'usdc_account', 'usdc_destinations', 'swap_pool', 'max_direct_usdc_per_day'], ctx);
+  for (const k of [...TERMINAL_ROLES, 'usdc_account', 'swap_pool']) if (!isName(p[k])) out.push(`${k} must be a contract name`);
+  const dests = p.usdc_destinations;
+  const destsOk = Array.isArray(dests) && dests.length > 0 && dests.every(isName) && new Set(dests).size === dests.length;
+  if (!destsOk) out.push('usdc_destinations must be a list of distinct contract names (at least one)');
+  const names = [...TERMINAL_ROLES, 'usdc_account', 'swap_pool'].map((k) => p[k]);
+  if (names.every(isName) && destsOk && new Set([...names, ...(dests as string[])]).size !== names.length + (dests as string[]).length) {
+    out.push('fee_wallet, cashback, treasury, buyback, usdc_account, swap_pool and each usdc_destinations entry must be different contracts');
   }
+  const cap = p.max_direct_usdc_per_day;
+  if (cap !== undefined && !(typeof cap === 'number' && Number.isFinite(cap) && cap > 0)) out.push('max_direct_usdc_per_day must be a positive number of USDC (default 10000)');
   return out;
 }
 
@@ -878,22 +888,169 @@ async function terminalScan(reader: SolanaReader, b0: Boundary, b1: Boundary, w:
   return { lamports, sweeps, other, topupLamports, topups };
 }
 
+/** Terminal's USDC leg (R31): the fee wallet's USDC account, where its forwards may go, and the pool its swaps use. */
+interface TerminalUsdc {
+  account: VaultRef;
+  destinations: VaultRef[];
+  pool: string;
+}
+
 /**
- * pump.fun Terminal's fees per closed UTC day, in SOL (scoping d-uncovered-fees.md §1.3). Trade fees accrue in the fee
- * wallet (J5XGH…), which sweeps them at irregular times 50/50 to the treasury and the buyback wallet and tops up the
- * cashback float (DoAsx…) that pays users. Day d = ΔJ5XGH + ΔDoAsx + Σ sweeps in [B(d), B(d+1)), each balance the
- * wallet's postBalance in its newest successful tx before the boundary block (`lamportsAt`); the fee wallet's top-ups of
- * the cashback cancel out. Lamports the treasury or the buyback wallet send into the fee wallet or the cashback (a top-up
- * or refund, any signer, R19) are not fees: subtracted, listed in the slice, and warned `pump:terminal_topup:<d>`. Such
- * flows from any other wallet are not visible (the fee wallet's and the cashback's own ~25k txs a day are not scanned)
- * and count as fees: the row detail says so. A day with no sweep is the balance changes alone; a negative day (cashback
- * paid above the day's fees) is written as measured (the adapter is `signed`) with an AdapterWarning
- * `pump:terminal_negative:<d>`.
+ * `address`'s USDC (raw) on one side of a tx, from its token balances; null when the tx holds no token balance of it on
+ * that side (or not the address at all). The entry must be USDC with an integer amount, and of `owner` when given.
+ */
+function usdcSide(tx: SolanaFullTx, address: string, side: 'pre' | 'post', owner?: string): bigint | null {
+  const sig = tx.transaction.signatures[0]!;
+  const index = accountKeysOf(tx).indexOf(address);
+  if (index < 0) return null;
+  const list = side === 'pre' ? tx.meta?.preTokenBalances : tx.meta?.postTokenBalances;
+  if (!Array.isArray(list)) throw new Error(`pump: terminal transaction ${sig}: its ${side} token balances are not a list`);
+  let found: bigint | null = null;
+  for (const b of list) {
+    if ((b as { accountIndex?: unknown }).accountIndex !== index) continue;
+    if (b.mint !== USDC_MINT) throw new Error(`pump: terminal transaction ${sig}: the ${side} token balance of ${address} is of mint ${String(b.mint)}, not USDC ${USDC_MINT}`);
+    if (owner !== undefined && b.owner !== owner) throw new Error(`pump: terminal transaction ${sig}: ${address} is owned by ${String(b.owner)}, not the fee wallet ${owner}`);
+    const amount = (b.uiTokenAmount as { amount?: unknown } | undefined)?.amount;
+    if (!(typeof amount === 'string' && /^\d+$/.test(amount))) throw new Error(`pump: terminal transaction ${sig}: a ${side} token balance of ${address} has no integer amount (${JSON.stringify(amount)})`);
+    if (found !== null) throw new Error(`pump: terminal transaction ${sig}: two ${side} token balances of ${address}`);
+    found = BigInt(amount);
+  }
+  return found;
+}
+
+/** `address`'s USDC change in a tx (a side with no balance is 0: created or closed in it); null when the tx does not hold it. */
+function usdcChange(tx: SolanaFullTx, address: string): bigint | null {
+  if (!accountKeysOf(tx).includes(address)) return null;
+  return (usdcSide(tx, address, 'post') ?? 0n) - (usdcSide(tx, address, 'pre') ?? 0n);
+}
+
+/**
+ * The USDC account's balance at a boundary: its post USDC balance in its newest successful tx before the boundary block.
+ * Null when its history holds no successful tx before the boundary: the account did not exist yet, so its balance there
+ * is 0 (R31; the caller says so in the row).
+ */
+async function usdcAt(reader: SolanaReader, account: VaultRef, owner: string, at: Boundary): Promise<bigint | null> {
+  const last = await reader.lastSuccessBefore(account.address, at);
+  if (last === null) return null;
+  const sig = last.signature;
+  const tx = await reader.transaction(sig);
+  if (tx === null) throw new Error(`pump: transaction ${sig} of ${account.name} ${account.address} was not found`);
+  if (tx.meta?.err !== null) throw new Error(`pump: transaction ${sig} of ${account.name} ${account.address} failed on chain (${JSON.stringify(tx.meta?.err ?? 'no meta')}), its signature row said it succeeded`);
+  if (!(typeof tx.slot === 'number' && tx.slot < at.slot)) throw new Error(`pump: transaction ${sig} of ${account.name} ${account.address} is at slot ${tx.slot}, not before the boundary slot ${at.slot}`);
+  const b = usdcSide(tx, account.address, 'post', owner);
+  if (b === null) throw new Error(`pump: transaction ${sig} holds no post USDC balance of ${account.name} ${account.address}`);
+  return b;
+}
+
+/** The day's USDC forwards out of the fee wallet's USDC account and the swaps that fed them (R31). */
+interface TerminalUsdcFlows {
+  forwarded: Map<string, bigint>;
+  forwards: string[];
+  swaps: { count: number; solLamports: bigint; usdcRaw: bigint; signatures: string[] };
+  withoutSwap: number;
+}
+
+/**
+ * The fee wallet's USDC forwards in [B(d), B(d+1)) and the swaps feeding them (R31), cheaply: the signatures of the USDC
+ * account (HDyBe6…, ~5k a day, ~5 pages) and of each listed destination (one page each) are listed; only the successful
+ * txs on both lists (the forwards, 2-17 a day) are read. Each forward must be signed by the fee wallet and debit the USDC
+ * account exactly what the listed destinations are credited (net), else the day fails naming it; one moving nothing is
+ * not a forward. A tx moving USDC from the
+ * account to a destination NOT listed is on no destination list: never read, it lowers ΔHDyBe6 and shows only through the
+ * caller's residual guard. For the guard, each forward's swap is found as the fixture capture did (tests/fixtures/pump
+ * README, terminal/usdc): walking the account's successful txs back from the forward (strictly earlier slots, forwards
+ * skipped) for at most 120 s, the newest one the fee wallet signed that holds the swap pool and credits the account; a
+ * swap already matched ends the walk. A forward with no swap found is counted (`withoutSwap`), its USDC stays in the
+ * residual.
+ */
+async function terminalUsdcFlows(reader: SolanaReader, b0: Boundary, b1: Boundary, feeWallet: string, u: TerminalUsdc): Promise<TerminalUsdcFlows> {
+  const hd = u.account.address;
+  const ok = (await reader.signaturesBetween(hd, b0, b1)).filter((r) => r.err === null); // newest first
+  const toDest = new Set<string>();
+  for (const d of u.destinations) for (const r of await reader.signaturesBetween(d.address, b0, b1)) toDest.add(r.signature);
+  const fwdRows = ok.filter((r) => toDest.has(r.signature)).reverse(); // oldest first
+  const fwdTxs = await mapConcurrent(fwdRows, FETCH_CONCURRENCY, (r) => windowTx(reader, r.signature, b0, b1, 'terminal USDC forward'));
+  const forwarded = new Map(u.destinations.map((d) => [d.address, 0n]));
+  const moved: string[] = [];
+  fwdTxs.forEach((tx, i) => {
+    const sig = fwdRows[i]!.signature;
+    const pre = usdcSide(tx, hd, 'pre', feeWallet);
+    const post = usdcSide(tx, hd, 'post', feeWallet);
+    if (pre === null || post === null) throw new Error(`pump: terminal USDC forward ${sig} holds no ${pre === null ? 'pre' : 'post'} USDC balance of ${hd}`);
+    const credits = u.destinations.map((d) => [d.address, usdcChange(tx, d.address) ?? 0n] as const);
+    const credit = credits.reduce((a, [, c]) => a + c, 0n);
+    // Net flows: a J5-signed return from a destination would count negative, exactly as it moved.
+    if (pre - post !== credit) {
+      throw new Error(`pump: terminal USDC forward ${sig}: ${hd} was debited ${pre - post} but the listed destinations were credited ${credit} (raw USDC: ${credits.map(([a, c]) => `${a} ${c}`).join(', ')}); the day is not written`);
+    }
+    if (credit === 0n) return;
+    if (!signersOf(tx).includes(feeWallet)) throw new Error(`pump: terminal USDC forward ${sig} is not signed by the fee wallet ${feeWallet}`);
+    moved.push(sig);
+    for (const [a, c] of credits) forwarded.set(a, forwarded.get(a)! + c);
+  });
+
+  const isForward = new Set(fwdRows.map((r) => r.signature));
+  const matched = new Set<string>();
+  const swaps = { count: 0, solLamports: 0n, usdcRaw: 0n, signatures: [] as string[] };
+  let withoutSwap = 0;
+  for (const f of fwdRows.filter((r) => moved.includes(r.signature))) {
+    if (f.blockTime === null) throw new Error(`pump: terminal USDC forward ${f.signature} has no block time in ${hd}'s signature rows`);
+    let found = false;
+    for (const x of ok) {
+      if (x.slot >= f.slot || isForward.has(x.signature)) continue;
+      if (x.blockTime === null) throw new Error(`pump: ${hd}'s signature row ${x.signature} has no block time`);
+      if (x.blockTime < f.blockTime - SWAP_LOOKBACK_SEC || matched.has(x.signature)) break;
+      const tx = await windowTx(reader, x.signature, b0, b1, 'terminal USDC swap');
+      if (!signersOf(tx).includes(feeWallet) || !accountKeysOf(tx).includes(u.pool)) continue;
+      const credit = usdcChange(tx, hd);
+      if (credit === null || credit <= 0n) continue;
+      const lam = lamportBalances(tx).get(feeWallet);
+      matched.add(x.signature);
+      swaps.count++;
+      swaps.usdcRaw += credit;
+      swaps.solLamports += lam ? lam.pre - lam.post : 0n;
+      swaps.signatures.push(x.signature);
+      found = true;
+      break;
+    }
+    if (!found) withoutSwap++;
+  }
+  return { forwarded, forwards: moved, swaps, withoutSwap };
+}
+
+/**
+ * pump.fun Terminal's fees per closed UTC day (scoping d-uncovered-fees.md §1.3; R31). Trade fees accrue in the fee wallet
+ * (J5XGH…) as SOL, and as USDC in its USDC account (HDyBe6…) for USDC-quoted trades. The fee wallet sweeps SOL at irregular
+ * times 50/50 to the treasury and the buyback wallet, tops up the cashback float (DoAsx…) that pays users, and swaps SOL
+ * to USDC on the PumpSwap SOL/USDC pool (`swap_pool`) into its USDC account, forwarding that USDC within seconds to the
+ * `usdc_destinations` (899bwz…, Y112Hn…). Day d = P_SOL(d) × SOL part + USDC part (USDC at par):
+ * - SOL part = ΔJ5XGH + ΔDoAsx + Σ sweeps in [B(d), B(d+1)), each balance the wallet's postBalance in its newest successful
+ *   tx before the boundary block (`lamportsAt`); the fee wallet's top-ups of the cashback cancel out. Lamports the
+ *   treasury or the buyback wallet send into the fee wallet or the cashback (a top-up or refund, any signer, R19) are not
+ *   fees: subtracted, listed in the slice, and warned `pump:terminal_topup:<d>`. Such flows from any other wallet are not
+ *   visible (the fee wallet's and the cashback's own ~25k txs a day are not scanned) and count as fees.
+ * - USDC part = ΔHDyBe6 (post USDC balance of its newest successful tx before each boundary; none: the account did not
+ *   exist yet, balance 0) + Σ the day's forwards to the listed destinations (`terminalUsdcFlows`). The swapped SOL left
+ *   ΔJ5XGH, so it counts once, at its realised USDC.
+ * Guard: the direct-USDC residual ΔHDyBe6 − swap USDC in + forwards out (the 1 % fee on USDC-quoted trades, $0.9-3.1k a
+ * day measured) must be within [0, max_direct_usdc_per_day] (default 10000), else the day fails naming the figures. An
+ * HDyBe6 outflow to an unlisted destination is seen only through this residual (row detail says so).
+ * The row is SOL-tokened: `amount` = value ÷ P_SOL(d) (the SOL part plus the USDC part in SOL at the day's mean price), so
+ * the chain view's daily_mean (amount × the day's 24-hour mean) gives the value back; the parts are in the slice and the
+ * detail. A negative day (cashback paid above the day's fees) is written as measured (the adapter is `signed`) with an
+ * AdapterWarning `pump:terminal_negative:<d>`.
  */
 async function terminalFeesDaily(ctx: SourceContext, params: Record<string, unknown>): Promise<SourceValue> {
   const issues = validateTerminal(params);
   if (issues.length > 0) throw new Error(`params: ${issues.join('; ')}`);
   const w = Object.fromEntries(TERMINAL_ROLES.map((k) => [k, contractRef(ctx, params[k] as string)])) as Record<(typeof TERMINAL_ROLES)[number], VaultRef>;
+  const u: TerminalUsdc = {
+    account: contractRef(ctx, params.usdc_account as string),
+    destinations: (params.usdc_destinations as string[]).map((n) => contractRef(ctx, n)),
+    pool: ctx.contract(params.swap_pool as string),
+  };
+  const cap = typeof params.max_direct_usdc_per_day === 'number' ? params.max_direct_usdc_per_day : DEFAULT_MAX_DIRECT_USDC;
+  const capRaw = BigInt(Math.round(cap * 10 ** USDC_DECIMALS));
 
   const plan = await planScanDays(ctx, TERMINAL, params);
   const reader = pumpReader(ctx, params);
@@ -911,43 +1068,99 @@ async function terminalFeesDaily(ctx: SourceContext, params: Record<string, unkn
     }
     return p;
   };
+  const usdcMemo = new Map<number, Promise<bigint | null>>();
+  const usdcBalanceAt = (b: Boundary) => {
+    let p = usdcMemo.get(b.slot);
+    if (!p) {
+      p = usdcAt(reader, u.account, w.fee_wallet.address, b);
+      usdcMemo.set(b.slot, p);
+    }
+    return p;
+  };
+  const short = (a: string) => `${a.slice(0, 8)}…`;
   const points: DailyPoint[] = [];
   const warnings: AdapterWarning[] = [];
+  const read: string[] = [];
+  let noHistory = false;
   for (const day of plan.todo) {
     const price = priced.get(day);
     if (price === undefined) continue;
     const b0 = await boundary(day);
     const b1 = await boundary(addDays(day, 1));
+    // SOL part.
     const feeWallet = (await balanceAt(w.fee_wallet, b1)) - (await balanceAt(w.fee_wallet, b0));
     const cashback = (await balanceAt(w.cashback, b1)) - (await balanceAt(w.cashback, b0));
     const swept = await terminalScan(reader, b0, b1, w);
-    const total = feeWallet + cashback + swept.lamports - swept.topupLamports;
-    const sol = Number(total) / LAMPORTS_PER_SOL;
+    const solLamports = feeWallet + cashback + swept.lamports - swept.topupLamports;
+    const sol = Number(solLamports) / LAMPORTS_PER_SOL;
+    const solUsd = sol * price;
+    // USDC part (R31).
+    const start = await usdcBalanceAt(b0);
+    const end = await usdcBalanceAt(b1);
+    const absent = [...(start === null ? [day] : []), ...(end === null ? [addDays(day, 1)] : [])];
+    if (absent.length > 0) noHistory = true;
+    const change = (end ?? 0n) - (start ?? 0n);
+    const flows = await terminalUsdcFlows(reader, b0, b1, w.fee_wallet.address, u);
+    const forwardedRaw = [...flows.forwarded.values()].reduce((a, b) => a + b, 0n);
+    const usdcRaw = change + forwardedRaw;
+    const direct = change - flows.swaps.usdcRaw + forwardedRaw;
+    const figures = `direct USDC residual ${direct} raw (ΔHDyBe6 ${change} − swap USDC in ${flows.swaps.usdcRaw} + forwards out ${forwardedRaw})`;
+    if (direct < 0n) {
+      throw new Error(`pump: terminal ${day}: ${figures} is below 0 (an outflow of ${u.account.address} to an unlisted destination, or an unlisted inflow taken for a swap?); the day is not written`);
+    }
+    if (direct > capRaw) {
+      throw new Error(`pump: terminal ${day}: ${figures} is above max_direct_usdc_per_day ${cap} (an unlisted inflow, or a swap whose forward was missed?); the day is not written`);
+    }
+    const usdcUsd = Number(usdcRaw) / 10 ** USDC_DECIMALS;
+    const value = solUsd + usdcUsd;
     const parts = {
-      total_lamports: lamportsJson(total, 'total'), fee_wallet_change_lamports: lamportsJson(feeWallet, 'fee wallet change'),
+      sol_part_lamports: lamportsJson(solLamports, 'SOL part'), fee_wallet_change_lamports: lamportsJson(feeWallet, 'fee wallet change'),
       cashback_change_lamports: lamportsJson(cashback, 'cashback change'), sweep_lamports: lamportsJson(swept.lamports, 'sweeps'),
     };
     const topups = { topup_lamports: lamportsJson(swept.topupLamports, 'top-ups'), topups: swept.topups.map((t) => ({ ...t })) };
+    const swaps = { count: flows.swaps.count, sol_lamports: lamportsJson(flows.swaps.solLamports, 'swapped SOL'), usdc_raw: rawJson(flows.swaps.usdcRaw, 'swap USDC'), signatures: flows.swaps.signatures };
     points.push({
-      day, value: sol * price, amount: sol,
-      slice: { basis: 'balances_and_sweeps', ...parts, sweeps: swept.sweeps, other_txs: swept.other, ...topups, boundary_slots: [b0.slot, b1.slot] },
+      day, value, amount: usdcRaw === 0n ? sol : sol + usdcUsd / price,
+      slice: {
+        basis: 'balances_sweeps_usdc', ...parts, sol_part_usd: solUsd, sweeps: swept.sweeps, other_txs: swept.other, ...topups,
+        usdc_part_raw: rawJson(usdcRaw, 'USDC part'), usdc_part_usd: usdcUsd,
+        usdc_start_raw: rawJson(start ?? 0n, 'USDC at start'), usdc_end_raw: rawJson(end ?? 0n, 'USDC at end'), usdc_change_raw: rawJson(change, 'USDC change'), usdc_no_history_before: absent,
+        usdc_forwarded_raw: Object.fromEntries([...flows.forwarded].map(([a, n]) => [a, rawJson(n, `USDC forwarded to ${a}`)])), usdc_forwards: flows.forwards,
+        usdc_direct_raw: rawJson(direct, 'direct USDC'), swaps, forwards_without_swap: flows.withoutSwap,
+        boundary_slots: [b0.slot, b1.slot],
+      },
     });
+    const fwd = [...flows.forwarded].map(([a, n]) => `${short(a)} ${Number(n) / 10 ** USDC_DECIMALS}`).join(', ');
+    read.push(
+      `${day}: sol_part ${sol} SOL ($${solUsd.toFixed(2)}), usdc ${usdcUsd} (ΔUSDC account ${Number(change) / 10 ** USDC_DECIMALS}; forwarded ${fwd}; direct ${Number(direct) / 10 ** USDC_DECIMALS}; ` +
+        `${flows.swaps.count} swaps ${Number(flows.swaps.solLamports) / LAMPORTS_PER_SOL} SOL → ${Number(flows.swaps.usdcRaw) / 10 ** USDC_DECIMALS} USDC` +
+        `${flows.withoutSwap > 0 ? `, ${flows.withoutSwap} forwards without a swap` : ''}; forwards ${list(flows.forwards.map(short))})`,
+    );
     if (swept.topups.length > 0) {
       warnings.push({ dedupeKey: `pump:terminal_topup:${day}`, detail: { day, ...topups, note: 'treasury/buyback lamports into the fee wallet or the cashback: not fees, subtracted' } });
     }
-    if (total < 0n) warnings.push({ dedupeKey: `pump:terminal_negative:${day}`, detail: { day, ...parts, note: 'cashback paid out above the day\'s fees: written as measured' } });
+    if (value < 0) {
+      warnings.push({
+        dedupeKey: `pump:terminal_negative:${day}`,
+        detail: { day, ...parts, usdc_part_raw: rawJson(usdcRaw, 'USDC part'), value_usd: value, note: 'cashback paid out above the day\'s fees (SOL part × price + USDC part < 0): written as measured' },
+      });
+    }
   }
 
   const left = plan.remaining > 0 ? `; ${plan.remaining} missing day${plan.remaining === 1 ? '' : 's'} left for later runs (max_scan_days)` : '';
   const miss = unpriced.length > 0 ? `; no price (fewer than 24 chain hours of ${SOL_REF}) for ${unpriced.join(', ')}` : '';
+  const absentNote = noHistory ? `; no successful ${u.account.address} tx before a boundary: its balance there is 0 (the account did not exist yet)` : '';
   return {
     kind: 'daily_series',
     points,
     token: SOL_TOKEN,
     detail:
-      `pump terminal fees (SOL, Δ${w.fee_wallet.address} + Δ${w.cashback.address} + its sweeps to ${w.treasury.address} and ${w.buyback.address} ` +
-      `− their top-ups of the two): days ${list(points.map((p) => p.day))}; already stored: ${list(plan.stored)}${left}${miss}; ${reader.stats.requests} RPC requests; ` +
-      'limit: top-ups into the fee wallet or the cashback from wallets other than the treasury and the buyback are not visible (not scanned) and count as fees',
+      `pump terminal fees (SOL part: Δ${w.fee_wallet.address} + Δ${w.cashback.address} + its sweeps to ${w.treasury.address} and ${w.buyback.address} ` +
+      `− their top-ups of the two, at the day's mean SOL price; USDC part at par: Δ${u.account.address} + its forwards to ${u.destinations.map((d) => d.address).join(', ')}; ` +
+      `amount in SOL = value / price): days ${list(points.map((p) => p.day))}; already stored: ${list(plan.stored)}${left}${miss}${absentNote}; ${list(read)}; ${reader.stats.requests} RPC requests; ` +
+      'limit: top-ups into the fee wallet or the cashback from wallets other than the treasury and the buyback are not visible (not scanned) and count as fees; ' +
+      `USDC outflows of ${u.account.address} to destinations not listed are not read: they show only through the direct-USDC residual guard ` +
+      `(ΔUSDC account − swap USDC in + forwards out within 0..${cap} USDC a day, else the day fails), so an unlisted outflow smaller than the residual lowers the day unseen`,
     ...(warnings.length > 0 ? { warnings } : {}),
   };
 }
@@ -1158,10 +1371,13 @@ export const pumpAdapters: AdapterDef[] = [
     signed: () => true,
     paramsDoc:
       'fee_wallet: contract name (Terminal\'s fee wallet), cashback: contract name (the cashback float it tops up), treasury and buyback: contract names (where it ' +
-      `sweeps), price_ref: ${SOL_REF}, days? (3; a backfill's --backfill-days instead), max_scan_days? (1..400, default 3), rpc_url_env? (ORION_SOL_RPC_URL). ` +
-      'Per day: Δfee_wallet + Δcashback between day boundaries (each wallet\'s last successful tx before the boundary) + Σ lamports the fee wallet\'s txs moved to ' +
-      'treasury and buyback in the day − Σ lamports the treasury or buyback moved into the fee wallet or cashback (top-ups/refunds, any signer: listed and warned), ' +
-      'in SOL, at the day\'s mean SOL price; a negative day is written and warned. Top-ups from other wallets are not visible and count as fees.',
+      'sweeps), usdc_account: contract name (the fee wallet\'s USDC account), usdc_destinations: contract names (where it forwards USDC), swap_pool: contract name (the pool ' +
+      `its SOL→USDC swaps use), max_direct_usdc_per_day? (default 10000), price_ref: ${SOL_REF}, days? (3; a backfill's --backfill-days instead), max_scan_days? (1..400, default 3), ` +
+      'rpc_url_env? (ORION_SOL_RPC_URL). Per day: SOL part = Δfee_wallet + Δcashback between day boundaries (each wallet\'s last successful tx before the boundary) + Σ lamports ' +
+      'the fee wallet\'s txs moved to treasury and buyback in the day − Σ lamports the treasury or buyback moved into the fee wallet or cashback (top-ups/refunds, any signer: ' +
+      'listed and warned), at the day\'s mean SOL price; plus USDC part at par = Δusdc_account (0 before its first tx) + Σ its forwards to usdc_destinations (each signed by the ' +
+      'fee wallet, debit = credit, else the day fails); amount = value in SOL. The direct-USDC residual (Δusdc_account − the swaps\' USDC + forwards) must be 0..max_direct_usdc_per_day, ' +
+      'else the day fails; USDC sent to an unlisted destination shows only there. A negative day is written and warned. Top-ups from other wallets are not visible and count as fees.',
     validateParams: validateTerminal,
     run: terminalFeesDaily,
   },

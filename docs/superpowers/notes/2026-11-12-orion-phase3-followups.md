@@ -265,10 +265,16 @@ Status at the R6 build (`ret-22-pump-revenue`, Task 9 RET-272; history step `too
   The R2 note "R4-R7: the DefiLlama revenue series": PUMP's part closed; CRV (R7) carried.
 - **The PUMP price hole 2026-11-30T06:00Z: CLOSED by the release** (read budget 8 -> 32), refilled at rollout
   (`backfill-prices` PUMP 11-30..12-01, checked over sql-ro by the script).
-- **Terminal −27% vs DefiLlama: CARRIED (open).** DefiLlama counts non-internal inflows to J5XGH + DoAsx less DoAsx
-  outflows; Orion counts ΔJ5XGH + ΔDoAsx + sweeps, less treasury/buyback top-ups (ruling R19). A top-up from another wallet
-  is invisible to Orion (counted as fees). The cause of the gap is not found yet. `r6_acceptance.py` reports it per day
-  and window; it is not tuned to.
+- **Terminal −27% vs DefiLlama: RESOLVED (ruling R31, Mike's Q-C).** Cause: a fourth J5XGH outflow, hourly SOL→USDC
+  swaps (`term9YPb…` Route on the PumpSwap SOL/USDC pool Gf7sXM…, 50-100 SOL each) into J5's USDC account HDyBe6…, the USDC
+  forwarded within seconds to 899bwz… (E6HyA4) or Y112Hn… (EkEoyR). The SOL formula booked the swapped SOL as lost fees
+  (12-01/02 negative; −20…−27% on other days). Fix: Terminal = P_SOL × [ΔJ5XGH + ΔDoAsx + sweeps − top-ups] + [ΔHDyBe6 +
+  forwards to the two USDC accounts] (USDC at par), with a guard on the direct-USDC residual (ΔHDyBe6 − swap USDC +
+  forwards, 0..10,000 USDC a day, else the day fails). Over 12-01..07 that is $272.3k vs DefiLlama $252.5k (+7.8%): DefiLlama
+  counts SOL only and so omits Terminal's direct 1% USDC fees (~$0.9-3.1k/day). An HDyBe6 outflow to an unlisted
+  destination shows only through the residual guard (stated in the row's detail). Open for Mike: whether the USDC
+  disbursements (E6HyA4 partner-style lumps, EkEoyR small payouts) are revenue or a cost (investigation §D(1)).
+  A top-up into J5XGH/DoAsx from a wallet other than treasury/buyback is still invisible (counted as fees, R19).
 - **Burn +25% vs the buyback halves: CARRIED (open).** On 12-05 the supply drop came to ~$366k against ~$292k of curve
   + PumpSwap + Terminal buyback halves. Either more than half the fees buys PUMP, or another source funds the burn. It
   is reported per day and window.

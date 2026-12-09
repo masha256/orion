@@ -163,7 +163,7 @@ describe('assets/pump.yaml', () => {
     // Re-pinned (Phase 3 R6 Task 7, RET-270): the burn adapters' DefiLlama `history` param removed.
     // Re-pinned (Phase 3 R6 Task 8, RET-271): the five first-party revenue lines and their contracts, DefiLlama's revenue
     // removed, the burn-wallet monitors replaced, the income statement's new lines; the hash input gains the SOL entry.
-    expect(loadAsset(ROOT, 'pump').hash).toBe('81d216f3d454989bf309fe1dc313e4fc059f0e9bf3e20e76610c6d56ae03f741');
+    expect(loadAsset(ROOT, 'pump').hash).toBe('10b1fdc9e9da2ebb3b368ff65635c076c627fe763bf569301094437c299d4288');
   });
 
   it('reads revenue first party: five products (PumpSwap one source per claimed mint), each from its own named accounts (Phase 3 R6)', () => {
@@ -204,6 +204,12 @@ describe('assets/pump.yaml', () => {
     expect(named(['fee_wallet', 'cashback', 'treasury', 'buyback'].map((k) => paramsOf('flow_usd.terminal_fees')[k]))).toEqual([
       'J5XGHmzrRmnYWbmw45DbYkdZAU2bwERFZ11qCDXPvFB5', 'DoAsxPQgiyAxyaJNvpAAUb2ups6rbJRdYrCPyWxwRxBb', 'GKFwoagcyRMbgTurc11uSkzrh79AgrL72bF6M7JJaMvu', '78hoB7emUo7zF5kdNf9TFxzpLRKCy8Jgft5cu69Byuax',
     ]);
+    // Terminal's USDC leg (R31): J5XGH's USDC account, the two forward destinations, the swap pool, the residual cap.
+    const term = paramsOf('flow_usd.terminal_fees');
+    expect(named([term.usdc_account, ...(term.usdc_destinations as string[]), term.swap_pool])).toEqual([
+      'HDyBe6nbKzQ4cndSYTxZJkVFycP26QdKfyPryfqLYvis', '899bwzifM2yhweQcM7hvPAFRv3ju2wGdhPuycBnS4aVW', 'Y112HnGYngcMG6NX6wLSUUzKKJeqzKaGRz8V6fSu198', 'Gf7sXMoP8iRw4iiXmJ1nq4vxcRycbGXy5RL8a8LnTd3v',
+    ]);
+    expect(term.max_direct_usdc_per_day).toBe(10000);
 
     // The burn-wallet monitors moved to the wallets that burn now (rows of the old two kept, not configured).
     for (const k of ['burn_wallet_a_pump', 'burn_wallet_b_pump']) expect(config.metrics[k], k).toBeUndefined();

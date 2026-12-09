@@ -51,6 +51,27 @@ export const T0 = 1796428800;
 export const S0 = 477567109;
 export const SLOTS_PER_DAY = 477971213 - S0;
 export const naturalTime = (s: number) => T0 + Math.floor(((s - S0) * 86400) / SLOTS_PER_DAY);
+/**
+ * Block times through real (slot, time) anchors, linear between two and at SLOTS_PER_DAY outside them: each anchor's slot
+ * is the first at or after its time, as on chain (its previous slot is a second or more earlier).
+ */
+export function anchoredTime(anchors: [number, number][]): (slot: number) => number {
+  const a = [...anchors].sort((x, y) => x[0] - y[0]);
+  return (s) => {
+    const i = a.findIndex(([slot]) => slot > s);
+    if (i === 0 || a.length === 1) {
+      const [s0, t0] = a[0]!;
+      return t0 + Math.floor(((s - s0) * 86400) / SLOTS_PER_DAY);
+    }
+    if (i < 0) {
+      const [s1, t1] = a.at(-1)!;
+      return t1 + Math.floor(((s - s1) * 86400) / SLOTS_PER_DAY);
+    }
+    const [s0, t0] = a[i - 1]!;
+    const [s1, t1] = a[i]!;
+    return t0 + Math.floor(((s - s0) * (t1 - t0)) / (s1 - s0));
+  };
+}
 export const B = (day: string) => S0 + Math.round((Date.parse(`${day}T00:00:00Z`) / 1000 - T0) / 86400) * SLOTS_PER_DAY;
 export const NOW = '2026-12-07T03:00:00.000Z';
 export const HEAD = B('2026-12-07') + 14_000;
@@ -69,6 +90,10 @@ export class Chain {
   /** getTransaction answers after this many ms (0: at once); the most such requests ever open at a time is kept. */
   txLatencyMs = 0;
   txInFlightMax = 0;
+  /** A slot's block time (default `naturalTime`; `anchoredTime` puts other real boundaries on their real slots). */
+  timeOf: (slot: number) => number = naturalTime;
+  /** The body of a tx with a signature row but no body here (default none: getTransaction answers null). */
+  txFallback: ((sig: string) => unknown) | null = null;
 
   add(address: string, row: Row, body?: unknown): void {
     this.rows.set(address, [...(this.rows.get(address) ?? []), row]);
@@ -86,12 +111,12 @@ export class Chain {
             return ok(this.head);
           case 'getBlockTime': {
             const s = params[0] as number;
-            return s > this.head ? { jsonrpc: '2.0', id: 1, error: { code: -32004, message: `Block not available for slot ${s}` } } : ok(naturalTime(s));
+            return s > this.head ? { jsonrpc: '2.0', id: 1, error: { code: -32004, message: `Block not available for slot ${s}` } } : ok(this.timeOf(s));
           }
           case 'getBlock': {
             const s = params[0] as number;
             const mine = [...this.rows.values()].flat().filter((r) => r.slot === s).sort((a, b) => a.pos - b.pos);
-            return ok({ blockTime: naturalTime(s), signatures: [`first${s}`, ...new Set(mine.map((r) => r.signature))] });
+            return ok({ blockTime: this.timeOf(s), signatures: [`first${s}`, ...new Set(mine.map((r) => r.signature))] });
           }
           case 'getSignaturesForAddress': {
             const [address, opts] = params as [string, { before?: string; limit: number }];
@@ -101,10 +126,12 @@ export class Chain {
               if (!b) throw new Error(`fake chain: unknown before ${opts.before}`);
               rows = rows.filter((r) => r.slot < b.slot || (r.slot === b.slot && r.pos < b.pos));
             }
-            return ok(rows.slice(0, opts.limit).map((r) => ({ signature: r.signature, slot: r.slot, err: r.err, blockTime: naturalTime(r.slot), memo: null, confirmationStatus: 'finalized' })));
+            return ok(rows.slice(0, opts.limit).map((r) => ({ signature: r.signature, slot: r.slot, err: r.err, blockTime: this.timeOf(r.slot), memo: null, confirmationStatus: 'finalized' })));
           }
-          case 'getTransaction':
-            return ok(this.txs.get(params[0] as string) ?? null);
+          case 'getTransaction': {
+            const sig = params[0] as string;
+            return ok(this.txs.get(sig) ?? (this.txFallback ? this.txFallback(sig) : null) ?? null);
+          }
           case 'getMultipleAccounts': {
             const read = this.reads[Math.min(accountCalls++, this.reads.length - 1)]!;
             const keys = params[0] as string[];
@@ -440,20 +467,102 @@ export const TREASURY = 'GKFwoagcyRMbgTurc11uSkzrh79AgrL72bF6M7JJaMvu';
 export const TERMINAL_BUYBACK = '78hoB7emUo7zF5kdNf9TFxzpLRKCy8Jgft5cu69Byuax';
 export const TERMINAL_METRIC = 'flow_usd.terminal_fees';
 export const terminalParams = (): Record<string, unknown> => ({
-  fee_wallet: 'terminal_fee_wallet', cashback: 'terminal_cashback', treasury: 'terminal_treasury', buyback: 'terminal_buyback', price_ref: SOL_REF, days: 3,
+  fee_wallet: 'terminal_fee_wallet', cashback: 'terminal_cashback', treasury: 'terminal_treasury', buyback: 'terminal_buyback',
+  usdc_account: 'terminal_usdc', usdc_destinations: ['terminal_usdc_partner', 'terminal_usdc_rewards'], swap_pool: 'terminal_swap_pool', price_ref: SOL_REF, days: 3,
 });
 export const TERMINAL_SWEEPS = json('terminal/sweeps_2026-12-05.json') as SolanaFullTx[];
 export const TERMINAL_EXPECTED = json('terminal/expected.json') as { balances: Record<string, number>; sweeps_lamports: number; sweep_txs: number; terminal_sol_2026_12_05: number };
 const boundaryTx = (acct: 'J5XGH' | 'DoAsx', day: string) => json(`terminal/boundary_${acct}_${day}.json`) as SolanaFullTx;
 
+// Terminal's USDC leg (R31; fixtures terminal/usdc/): J5XGH swaps SOL→USDC on the PumpSwap SOL/USDC pool into its USDC
+// account HDyBe6 and forwards the USDC to 899bwz (E6HyA4's) or Y112Hn (EkEoyR's); users' USDC-quoted trades pay 1 % into
+// HDyBe6 directly.
+export const TERMINAL_USDC = 'HDyBe6nbKzQ4cndSYTxZJkVFycP26QdKfyPryfqLYvis';
+export const USDC_PARTNER = '899bwzifM2yhweQcM7hvPAFRv3ju2wGdhPuycBnS4aVW';
+export const USDC_REWARDS = 'Y112HnGYngcMG6NX6wLSUUzKKJeqzKaGRz8V6fSu198';
+export const SWAP_POOL = 'Gf7sXMoP8iRw4iiXmJ1nq4vxcRycbGXy5RL8a8LnTd3v';
+export interface UsdcDayExpected {
+  hdybe6_start_raw: number; hdybe6_end_raw: number; delta_hdybe6_raw: number; swap_usdc_in_raw: number; swap_count: number;
+  swap_sol_j5_lamports: number; forwards_out_raw: { '899bwz': number; Y112Hn: number }; forwards_count: number; direct_residual_raw: number;
+  forwards: { signature: string; hd_delta: number }[]; swaps: { signature: string; usdc_in: number; j5_lamports: number; feeds: string }[];
+  swap_search_tx_reads: number;
+}
+export const USDC_EXPECTED = json('terminal/usdc/expected_usdc.json') as {
+  boundaries: Record<string, { slot: number; signature: string; blockTime: number }>;
+  days: Record<string, UsdcDayExpected>;
+};
+const usdcFix = <T>(name: string) => json(`terminal/usdc/${name}.json`) as T;
+/** Block times with the four real boundaries of the USDC fixtures (12-02, 12-03, 12-05, 12-06) on their real slots. */
+export const usdcTime = anchoredTime(Object.values(USDC_EXPECTED.boundaries).map((b) => [b.slot, b.blockTime]));
+/** B(d) of the USDC fixtures' days (the real slot). */
+export const realB = (day: string) => USDC_EXPECTED.boundaries[day]!.slot;
+
+export interface UsdcWorld {
+  /** Fee days whose HDyBe6 / 899bwz / Y112Hn signature rows, forwards and swaps are loaded. */
+  days: string[];
+  /** Boundaries whose HDyBe6 boundary tx (its newest successful tx before B) is loaded (default: each day's and the next). */
+  boundaries?: string[];
+  /** Edits a fixture tx body before it is loaded (forwards, swaps, boundary txs), by signature. */
+  edit?: (sig: string, body: SolanaFullTx) => void;
+  /** Extra rows and bodies on HDyBe6's and the destinations' histories. */
+  extra?: { on: string[]; body: SolanaFullTx; err?: unknown }[];
+}
+
 export interface TerminalWorld {
   /** The real boundary txs of J5XGH and DoAsx before B(12-05) and B(12-06) (default true). */
   real?: boolean;
-  /** Synthetic balances [fee wallet, cashback] at a day's boundary (their last tx 2 slots before it). */
+  /** Synthetic balances [fee wallet, cashback] at a day's boundary (their last tx 2 slots before it; `at` the boundary slot). */
   balances?: Record<string, [number, number]>;
   /** Txs on the treasury's and the buyback wallet's histories (each under every one of the two it touches). */
   sweeps?: unknown[];
+  /** HDyBe6's USDC leg from the fixtures (none: HDyBe6 has no history, its balance is 0 at every boundary). */
+  usdc?: UsdcWorld;
+  /** The boundary slot of a synthetic balance day (default B(day)). */
+  at?: (day: string) => number;
 }
+
+/** A user's trade on HDyBe6's history that J5 did not sign (the swap search reads and discards it). */
+const userTrade = (sig: string, slot: number) => txOf(sig, slot, [PAYER, TERMINAL_USDC], [10 * SOL, 2_039_280], [10 * SOL - 5000, 2_039_280]);
+
+/** Loads the USDC fixtures of `w` onto the chain (real slots; the chain's clock is `usdcTime`). */
+function loadUsdc(c: Chain, w: UsdcWorld): void {
+  c.timeOf = usdcTime;
+  const bodies = new Map<string, SolanaFullTx>();
+  const put = (t: SolanaFullTx) => {
+    const b = clone(t);
+    w.edit?.(b.transaction.signatures[0]!, b);
+    bodies.set(b.transaction.signatures[0]!, b);
+  };
+  const rowSlots = new Map<string, number>();
+  for (const day of w.days) {
+    for (const t of usdcFix<SolanaFullTx[]>(`forwards_${day}`)) put(t);
+    for (const t of usdcFix<SolanaFullTx[]>(`swaps_${day}`)) put(t);
+    for (const [short, address] of [['HDyBe6', TERMINAL_USDC], ['899bwz', USDC_PARTNER], ['Y112Hn', USDC_REWARDS]] as const) {
+      const rows = usdcFix<{ signature: string; slot: number; err: unknown }[]>(`sigs_${short}_${day}`); // newest first
+      rows.forEach((r, i) => {
+        c.add(address, { signature: r.signature, slot: r.slot, pos: rows.length - i, err: r.err });
+        rowSlots.set(r.signature, r.slot);
+      });
+    }
+  }
+  const bounds = w.boundaries ?? [...new Set(w.days.flatMap((d) => [d, addDaysIso(d, 1)]))];
+  for (const day of bounds) {
+    const t = usdcFix<SolanaFullTx>(`boundary_HDyBe6_${day}`);
+    put(t);
+    const sig = t.transaction.signatures[0]!;
+    if (!rowSlots.has(sig)) c.add(TERMINAL_USDC, { signature: sig, slot: t.slot, pos: 0, err: null });
+  }
+  for (const x of w.extra ?? []) {
+    const sig = x.body.transaction.signatures[0]!;
+    bodies.set(sig, x.body);
+    for (const a of x.on) c.add(a, { signature: sig, slot: x.body.slot, pos: 1_000_000, err: x.err ?? null });
+    rowSlots.set(sig, x.body.slot);
+  }
+  for (const [sig, b] of bodies) c.txs.set(sig, b);
+  c.txFallback = (sig) => (rowSlots.has(sig) ? userTrade(sig, rowSlots.get(sig)!) : null);
+}
+
+const addDaysIso = (day: string, n: number) => new Date(Date.parse(`${day}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
 
 export function terminalChain(w: TerminalWorld = {}): Chain {
   const c = new Chain();
@@ -465,8 +574,9 @@ export function terminalChain(w: TerminalWorld = {}): Chain {
       }
     }
   }
+  if (w.usdc) loadUsdc(c, w.usdc);
   for (const [day, [j, d]] of Object.entries(w.balances ?? {})) {
-    const s = B(day) - 2;
+    const s = (w.at ?? B)(day) - 2;
     c.add(FEE_WALLET, { signature: `fw_${day}`, slot: s, pos: 1, err: null }, txOf(`fw_${day}`, s, [PAYER, FEE_WALLET], [10 * SOL, j - 1], [10 * SOL - 5000, j]));
     c.add(CASHBACK, { signature: `cb_${day}`, slot: s, pos: 2, err: null }, txOf(`cb_${day}`, s, [PAYER, CASHBACK], [10 * SOL, d - 1], [10 * SOL - 5000, d]));
   }
@@ -482,7 +592,8 @@ export function terminalChain(w: TerminalWorld = {}): Chain {
 export function terminalAsset(params: Record<string, unknown>, contracts: Record<string, string> = {}): AssetConfig {
   return {
     ...pumpBase,
-    contracts: { ...pumpBase.contracts, terminal_fee_wallet: FEE_WALLET, terminal_cashback: CASHBACK, terminal_treasury: TREASURY, terminal_buyback: TERMINAL_BUYBACK, ...contracts },
+    contracts: { ...pumpBase.contracts, terminal_fee_wallet: FEE_WALLET, terminal_cashback: CASHBACK, terminal_treasury: TREASURY, terminal_buyback: TERMINAL_BUYBACK,
+      terminal_usdc: TERMINAL_USDC, terminal_usdc_partner: USDC_PARTNER, terminal_usdc_rewards: USDC_REWARDS, terminal_swap_pool: SWAP_POOL, ...contracts },
     metrics: { ...pumpBase.metrics, [TERMINAL_METRIC]: flowMetric('pump.terminal_fees_daily', params) },
   } as unknown as AssetConfig;
 }

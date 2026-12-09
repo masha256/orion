@@ -131,6 +131,28 @@ class Acceptance(unittest.TestCase):
         for word in ("urllib", "http.client", "requests", "socket"):
             self.assertNotIn(f"import {word}", src)
 
+    def test_terminal_split_from_the_row_detail_r31(self):
+        """R31: the Terminal row's amount is value / price (SOL part + USDC leg); scoping compares the SOL part parsed from
+        the detail, the halves take the SOL part only, and the split is printed."""
+        rows = acc_rows()
+        for x in rows["rows"]:
+            if x["metric_key"] == "flow_usd.terminal_fees" and x["day"] == "2026-12-05":
+                x["value"] = 443.687447851 * SOL_USD + 9365.510495
+                x["amount"] = x["value"] / SOL_USD
+                x["source_detail"] = ("pump terminal fees (...): days 2026-12-05; 2026-12-05: sol_part 443.687447851 SOL ($44368.74), "
+                                      "usdc 9365.510495 (ΔUSDC account 919.421029; forwarded 899bwzif… 8446.089466, Y112HnGY… 0; direct 919.421029; "
+                                      "3 swaps 150.000318 SOL → 8446.089466 USDC; forwards 61UYt1b8…); 56 RPC requests; limit: ...")
+        rc, out, err = self.run_cli(rows, acc_dl())
+        self.assertEqual(rc, 0, out + err)
+        self.assertIn("terminal 443.687 vs 443.687 (+0.00%)", out)  # the SOL part, not the amount (537.343)
+        self.assertIn("2026-12-05: PumpSwap 170,000 vs 180,000 (-5.56%); Terminal 53,734 vs 30,010 (+79.05%)", out)
+        self.assertIn("Terminal split (R31", out)
+        self.assertIn("  2026-12-05: SOL part 44,369 + USDC leg 9,366 = 53,734", out)
+        # Halves unchanged by the USDC leg: 500,000 vs (683,918 + 170,000 + 44,369) / 2 = 449,143.
+        self.assertRegex(out, r"2026-12-05: burn vs halves \+11\.32%")
+        rc, out, err = self.run_cli(acc_rows(), acc_dl())
+        self.assertNotIn("Terminal split", out)  # rows without the split: as before
+
     def test_pass_prints_lines_coverage_children_and_scoping(self):
         rc, out, err = self.run_cli(acc_rows(), acc_dl())
         self.assertEqual(rc, 0, out + err)

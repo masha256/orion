@@ -25,7 +25,7 @@ fetches, the runs, the purge and backfill rehearsals) are the controller's; this
 | `r5-allowlist.json` | The R5 gate, SKELETON: HYPE only, every entry a `todo` placeholder (inert); Task 7 (controller) fills exact paths and values from the prod-copy proof. The 12 other assets have no entry. |
 | `test_r5.py`, `fixtures/r5/` | All of the above: the acceptance tables and its one failure (a missing inflow day), the backfill script in `--fake` mode (happy path in order backfill -> verify -> purge, every STOP, nothing purged after one), and the skeleton allowlist. `python3 -m unittest tools/phase3-proof/test_r5.py`; `fixtures/r5/generate.py` rewrites the acceptance fixtures. |
 | `r6-backfill.sh <stage\|prod> [--expect-purge <n>] [--keep-burn-history] [--fake <dir>]`, `r6_check.py` | Phase 3 R6's history step on an env already on the R6 release: refuses the backfill gate and the RPC quiet windows (r4_check.py's rule); SOL prices `job run-now backfill-prices --from 2026-10-16 --to <today> --refs <SOL>` (when a day lacks its 24 chain hours) and PUMP `--from 2026-11-30 --to 2026-12-01` (while the 11-30T06:00Z hour is unpriced), each waited for and checked over sql-ro; per revenue line that misses a day, cheapest first (mayhem, terminal, pumpswap sol, pumpswap usdc, curve, app), `job run-now backfill pump --metrics <m> --backfill-days <n>` for n = 7, 14, 21, ... up to the line's span (ruling R24: one job per ~7-day step, each waited for, each checked to `fit` before the next closed window; resumable per step), refusing while a pump backfill job is already queued or running (`jobs`); the burn pair's refill from 2026-11-29; the sql-ro check of one active one-day row per day from each line's `started` to yesterday; then the purges: `flow_usd.llama_revenue` (all) and, unless `--keep-burn-history`, the burn pair's `contract_state` rows `--until 2026-10-17` (exactly `--expect-purge` live rows each, default 363), dry runs, one typed `yes`, `--yes` == dry run, exports printed, none left, first burn row 2026-10-18T00:00Z. Sources r3-lib.sh. |
-| `r6_acceptance.py <rows json> <dl-devref json> <FROM..TO> [--usdc-scan <json>] [--json]` | DEV-ONLY, offline (saved files only): per day and over the window, PUMP's six lines vs the scoping figures (curve, Mayhem reserved drop, Terminal SOL; app USDC and sweeps; PumpSwap as reference only) and DefiLlama's children, coverage of DefiLlama's parent total, the burn vs the buyback halves; the PumpSwap USDC line vs a fresh AT8Sy scan when given. Reports every gap, never fails on one; exit 1 only when a line (or `flow_usd.buyback`) misses a day on or after its `started`. `--print-sql` prints the sql-ro export the rows file is. |
+| `r6_acceptance.py <rows json> <dl-devref json> <FROM..TO> [--usdc-scan <json>] [--json]` | DEV-ONLY, offline (saved files only): per day and over the window, PUMP's six lines vs the scoping figures (curve, Mayhem reserved drop, Terminal's SOL part; app USDC and sweeps; PumpSwap as reference only) and DefiLlama's children, coverage of DefiLlama's parent total, the burn vs the buyback halves; the PumpSwap USDC line vs a fresh AT8Sy scan when given. Reports every gap, never fails on one; exit 1 only when a line (or `flow_usd.buyback`) misses a day on or after its `started`. `--print-sql` prints the sql-ro export the rows file is. |
 | `r6-allowlist.json` | The R6 gate, SKELETON: PUMP only, every entry a `todo` placeholder (inert); Task 10 (controller) fills exact paths and values from the prod-copy proof. The 12 other assets have no entry. |
 | `test_r6.py` | All of the above, on synthetic inputs built in the test: the acceptance tables and their one failure (a missing line-day), the checks (queries, `--backfill-days`, `started` days against assets/pump.yaml), the backfill script in `--fake` mode (happy path in order prices -> lines -> burn -> verify -> purge, `--keep-burn-history`, reruns, every STOP, nothing purged after one), and the skeleton allowlist. `python3 -m unittest tools/phase3-proof/test_r6.py` |
 
@@ -267,7 +267,8 @@ that dry run, nothing purged). The order matters:
      yesterday, x calls per day / `R6_RATE`, default 8/s) ends before the next closed window opens: the daemon never
      pre-empts a job, so a step started late would hold up the nightly. A STOP there is a timing stop: rerun after the
      named time. The per-day call estimates are curve ~3k, app fee ~4.5k, Mayhem ~1.1k, PumpSwap ~1-1.2k each,
-     Terminal ~0.2k.
+     Terminal ~0.2k (its USDC leg adds ~10-45: HDyBe6's ~5 signature pages, one page per destination, the forwards and
+     their swaps).
    - Before each job, the script reads `jobs` and STOPs if a pump backfill job is already queued or running (e.g. one
      left running after an ssh drop mid-wait): wait for it to end, then rerun.
    - The duplicate guard sees only the newest 100 job slots of `jobs` (about 4 days); an older queued or running job
@@ -295,7 +296,18 @@ this rows export: the yield report holds window sums, not days.
 
 - **Terminal top-ups from other wallets are invisible.** Ruling R19 subtracts lamports that the scanned treasury/buyback
   transactions move into J5XGH or DoAsx. A top-up from any other wallet would need scans of DoAsx/J5XGH (~25k tx/day),
-  so it is counted as fees. DefiLlama's Terminal child is ~27% higher at scoping (open, reported, not tuned to).
+  so it is counted as fees.
+- **Terminal's USDC leg (ruling R31).** J5XGH swaps SOL to USDC (PumpSwap pool Gf7sXM…) into its USDC account HDyBe6…
+  and forwards it within seconds to 899bwz… (E6HyA4's) or Y112Hn… (EkEoyR's); USDC-quoted trades pay 1% into HDyBe6
+  directly. The day adds ΔHDyBe6 + those forwards, at par, to P_SOL × the SOL part; the row's `amount` is the value in SOL
+  (value / price), the SOL part is in its detail (`<d>: sol_part <n> SOL`). Only HDyBe6 ∩ destination signatures are
+  read (the forwards), plus each forward's swap (the 120 s walk back, as the fixture capture). **An HDyBe6 outflow to a
+  destination not listed is not read**: it lowers ΔHDyBe6 and shows only through the guard on the direct-USDC residual
+  (ΔHDyBe6 − swap USDC + forwards, the 1% USDC fees, $0.9-3.1k/day measured): below 0 or above
+  `max_direct_usdc_per_day` (10,000) fails the day; an unlisted outflow smaller than the residual lowers the day unseen.
+  A swap whose forward lands after B(d+1) sits in day d's residual. Before HDyBe6's first successful tx its balance is 0.
+  With the USDC leg, Terminal is above DefiLlama's SOL-only Terminal child by about the direct USDC fees (+7.8% over
+  12-01..07 in the investigation); the former −27% was the uncounted swaps.
 - **Curve backfill days rely on the sole-sweeper scan** (`basis: sweeper_scan`, ruling R6). A past day's figure is the
   sweeps by the configured sweeper plus the vaults' balance change. The live check (sweeps == Δtotal_claimed) only
   covers the run's own span, so a second sweeper before 11-04 would undercount a backfilled day.

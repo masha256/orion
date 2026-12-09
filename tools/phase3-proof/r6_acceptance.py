@@ -19,17 +19,22 @@ Per day d of FROM..TO:
   the agent's inflow is that less the sweep tx's fee), the difference also in closed WSOL ATAs' rents (0.00203928 SOL
   each, not fees: a difference of whole rents is expected); a day whose figure is only rounded (MAYHEM_ROUNDED) is
   printed as such with no rent reading, rounding being up to +-2.45 rents;
-  Terminal SOL (12-05 443.687447851); app fee USDC and sweep count (12-05 169,612.781983 / 400, the count parsed from
+  Terminal SOL (12-05 443.687447851) against the row's SOL part (ruling R31: the row's amount is value / price, SOL
+  part + USDC leg; the SOL part is parsed from the source detail's `<d>: sol_part <n> SOL`, the amount on a row
+  without it); app fee USDC and sweep count (12-05 169,612.781983 / 400, the count parsed from
   the row's source detail when it lists it). PumpSwap: scoping scanned the WSOL ATA AKJRX, which misses USDC-only
   claims (ruling R16), so its USD figures are printed as REFERENCE ONLY; the USDC line is compared against a fresh scan
   of the USDC ATA AT8Sy when `--usdc-scan` gives one;
-- against DefiLlama's children (DEV-REF): PumpSwap (sol + usdc) vs `PumpSwap`; Terminal vs `Terminal` (every chain);
+- against DefiLlama's children (DEV-REF): PumpSwap (sol + usdc) vs `PumpSwap`; Terminal vs `Terminal` (every chain;
+  Orion's Terminal holds its USDC leg, R31: DefiLlama counts SOL only, so the direct USDC fees, ~$0.9-3.1k a day, are
+  Orion's excess; the split SOL part / USDC leg is printed when the rows carry it);
   curve + Mayhem + app vs `pump.fun` + `pump.fun Mobile App` (DefiLlama's pump.fun child holds the curve fee, Mayhem,
   graduation and the web app fee); coverage = orion / DefiLlama's parent total (scoping 12-05: 87.0%);
-- burn vs buyback halves: flow_usd.buyback (the supply drop, USD) against half of curve + PumpSwap + Terminal (the
-  buyback share at 5000 bps, spec M2; Mayhem and the app fee have no buyback half); scoping 12-05: +25%, an open item.
-The whole window: the same sums. It REPORTS every gap and never fails on one (spec 8.3: the Terminal -27% and the ~13%
-residual are reported, not tuned to). Exit 1 only when a line misses a day of the window on or after its `started`
+- burn vs buyback halves: flow_usd.buyback (the supply drop, USD) against half of curve + PumpSwap + Terminal's SOL
+  part (the buyback share at 5000 bps, spec M2; Terminal's USDC leg is forwarded, not swept to the buyback; Mayhem and
+  the app fee have no buyback half); scoping 12-05: +25%, an open item.
+The whole window: the same sums. It REPORTS every gap and never fails on one (spec 8.3: the ~13% residual is reported, not
+tuned to; Terminal's former -27% was its uncounted USDC leg, fixed by R31). Exit 1 only when a line misses a day of the window on or after its `started`
 (no row, or a null value), or flow_usd.buyback misses one; 0 otherwise; 2 on bad input.
 
 <rows json>: the eight metrics' active one-day rows exported over sql-ro with --print-sql. Shape: a list
@@ -78,6 +83,8 @@ SQL = ("select metric_key, to_char((observed_at - interval $$1 day$$) at time zo
        + ", ".join(f"$${m}$$" for m in METRICS)
        + ") and period_days = 1 and superseded_by is null and status <> $$rejected$$ order by 1, 2")
 SWEEPS_RE = re.compile(r"(\d{4}-\d{2}-\d{2}): (\d+) sweeps")
+# Terminal's row detail per day (R31): "<d>: sol_part <SOL> SOL ($<usd>), usdc <USDC> (...".
+TERMINAL_RE = re.compile(r"(\d{4}-\d{2}-\d{2}): sol_part (-?[0-9][0-9.e+-]*) SOL \(\$-?[0-9.]+\), usdc (-?[0-9][0-9.e+-]*) ")
 
 
 class Bad(Exception):
@@ -166,11 +173,16 @@ def rows_days(doc, where):
         if d in out[m]:
             raise Bad(f"{where}: two rows of {m} for {d} (export active rows only: --print-sql)")
         sweeps = None
+        split = None
         detail = r.get("source_detail")
         if m == LINES["app"] and isinstance(detail, str):
             hit = {k: int(n) for k, n in SWEEPS_RE.findall(detail)}
             sweeps = hit.get(d)
-        out[m][d] = {"value": None if v is None else float(v), "amount": None if a is None else float(a), "sweeps": sweeps}
+        if m == LINES["terminal"] and isinstance(detail, str):
+            hit = {k: (float(s), float(u)) for k, s, u in TERMINAL_RE.findall(detail)}
+            split = hit.get(d)
+        out[m][d] = {"value": None if v is None else float(v), "amount": None if a is None else float(a), "sweeps": sweeps,
+                     "solPart": split[0] if split else None, "usdc": split[1] if split else None}
     return out
 
 
@@ -214,7 +226,10 @@ def compare(rows, dl, lo, hi, scan=None):
         have = [v for v in val.values() if v is not None]
         orion = sum(have) if have else None
         ps = None if val["pumpswap_sol"] is None and val["pumpswap_usdc"] is None else (val["pumpswap_sol"] or 0.0) + (val["pumpswap_usdc"] or 0.0)
-        halves_in = [val["curve"], ps, val["terminal"]]
+        term = line["terminal"]
+        term_usdc = term["usdc"] if term else None
+        term_sol_usd = None if val["terminal"] is None else val["terminal"] - (term_usdc or 0.0)
+        halves_in = [val["curve"], ps, term_sol_usd]
         halves = BUYBACK_SHARE * sum(v for v in halves_in if v is not None) if any(v is not None for v in halves_in) else None
         ref = dl.get(d)
         kids = ref["children"] if ref else {}
@@ -227,8 +242,8 @@ def compare(rows, dl, lo, hi, scan=None):
         for k in ("curve", "mayhem", "terminal"):
             s = SCOPING[k].get(d)
             if s is not None:
-                scoping[k] = {"scoping": s, "orion": amt[k], "diff": None if amt[k] is None else amt[k] - s,
-                              "rel": rel(amt[k], s)}
+                o = term["solPart"] if k == "terminal" and term and term["solPart"] is not None else amt[k]
+                scoping[k] = {"scoping": s, "orion": o, "diff": None if o is None else o - s, "rel": rel(o, s)}
         if d in SCOPING["app"]:
             s = SCOPING["app"][d]
             scoping["app"] = {"scoping": s, "orion": val["app"], "diff": None if val["app"] is None else val["app"] - s,
@@ -243,6 +258,7 @@ def compare(rows, dl, lo, hi, scan=None):
             "day": d, "values": val, "amounts": amt, "orion": orion, "dl": ref["total"] if ref else None,
             "coverage": share(orion, ref["total"] if ref else None), "pumpswap": ps, "dlPumpswap": kids.get("PumpSwap"),
             "terminalVsDl": rel(val["terminal"], kids.get("Terminal")), "dlTerminal": kids.get("Terminal"),
+            "terminalSolUsd": term_sol_usd if term_usdc is not None else None, "terminalUsdc": term_usdc,
             "pumpFunLines": cma_sum, "dlPumpFun": pump_fun, "pumpFunVsDl": rel(cma_sum, pump_fun),
             "pumpswapVsDl": rel(ps, kids.get("PumpSwap")), "pumpswapScopingRef": SCOPING_PUMPSWAP_REF.get(d),
             "usdcScan": usdc, "usdcVsScan": rel(val["pumpswap_usdc"], usdc),
@@ -332,6 +348,12 @@ def print_text(r):
         print(f"  {x['day']}: PumpSwap {money(x['pumpswap'])} vs {money(x['dlPumpswap'])} ({pct(x['pumpswapVsDl'])}); "
               f"Terminal {money(x['values']['terminal'])} vs {money(x['dlTerminal'])} ({pct(x['terminalVsDl'])}); "
               f"curve+mayhem+app {money(x['pumpFunLines'])} vs pump.fun+Mobile App {money(x['dlPumpFun'])} ({pct(x['pumpFunVsDl'])})")
+    split = [x for x in r["days"] if x["terminalUsdc"] is not None]
+    if split:
+        print()
+        print("Terminal split (R31: SOL part at the day's price + USDC leg at par; DefiLlama's Terminal counts SOL balances only):")
+        for x in split:
+            print(f"  {x['day']}: SOL part {money(x['terminalSolUsd'])} + USDC leg {money(x['terminalUsdc'])} = {money(x['values']['terminal'])}")
     rows_s = [x for x in r["days"] if x["scoping"] or x["pumpswapScopingRef"] is not None or x["usdcScan"] is not None]
     if rows_s:
         print()
