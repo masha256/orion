@@ -125,10 +125,11 @@ export const PARITY_PATHS: Record<string, PathPair[]> = {
     ...flowPair('af_buyback', 'af_buyback'), ...flowPair('reserve_yield_paid', 'reserve_yield'),
   ],
   link: [...commonPairs('hold'), ...revStream('onchain_fees'), holderIncome('reserve', 'reserve'), ...flowPair('reserve', 'reserve')],
-  // Phase 3 R6 (RET-22): PUMP's revenue is read first party on Solana (five products, PumpSwap as two lines, the rest
-  // not_measured), so its v2 revenue figures differ from any v1 release's on purpose (the R6 proof is flatdiff with a PUMP
-  // allowlist). v1's one revenue stream (`protocol`, DefiLlama's dailyRevenue for all products) has no counterpart line;
-  // the burn (holders `buyback`, its holder flow) reads the same series as before and keeps its pairs.
+  // Phase 3 R6 (RET-22): PUMP's revenue is read first party on Solana (five products, PumpSwap as two lines; what RPC
+  // can't read has no line, ruling R25), so its v2 revenue figures differ from any v1 release's on purpose (the R6
+  // proof is flatdiff with a PUMP allowlist). v1's one revenue stream (`protocol`, DefiLlama's dailyRevenue for all
+  // products) has no counterpart line; the burn (holders `buyback`, its holder flow) reads the same series as before
+  // and keeps its pairs.
   pump: [...commonPairs('burn'), holderIncome('buyback', 'buyback'), ...flowPair('buyback', 'buyback')],
   // SKY's v1 protocol income is a remainder of the very series its holders lines read (revenue streams less the same
   // streams), so it is 0 only up to rounding (-1e-10 on synthetic data); v2 lists no protocol section and reports an

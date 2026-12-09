@@ -802,6 +802,12 @@ const SWAP_LOOKBACK_SEC = 120;
 /** A Terminal throw aborts the adapter's whole run (review I1): no day of it is written, yesterday included. */
 const NO_DAY_WRITTEN = 'this run fails and writes no day (none of its days)';
 
+/** `windowTx` for Terminal: its data-integrity throws also say the run fails and writes no day. */
+const terminalTx = (reader: SolanaReader, sig: string, from: Boundary, until: Boundary, what: string): Promise<SolanaFullTx> =>
+  windowTx(reader, sig, from, until, what).catch((e: unknown) => {
+    throw new Error(`${e instanceof Error ? e.message : String(e)}; ${NO_DAY_WRITTEN}`);
+  });
+
 function validateTerminal(p: Record<string, unknown>, ctx?: AdapterValidateContext): string[] {
   const out = commonParamIssues(p, [...TERMINAL_ROLES, 'usdc_account', 'usdc_destinations', 'swap_pool', 'max_direct_usdc_per_day'], ctx);
   for (const k of [...TERMINAL_ROLES, 'usdc_account', 'swap_pool']) if (!isName(p[k])) out.push(`${k} must be a contract name`);
@@ -846,11 +852,11 @@ async function terminalScan(reader: SolanaReader, b0: Boundary, b1: Boundary, w:
   let topupLamports = 0n;
   const topups: TerminalTopup[] = [];
   for (const [sig] of [...rows].sort((x, y) => x[1] - y[1] || (x[0] < y[0] ? -1 : 1))) {
-    const tx = await windowTx(reader, sig, b0, b1, 'terminal');
+    const tx = await terminalTx(reader, sig, b0, b1, 'terminal');
     const balances = lamportBalances(tx);
     const payer = accountKeysOf(tx)[0];
     const rawFee = (tx.meta as { fee?: unknown } | null)?.fee;
-    if (!(typeof rawFee === 'number' && Number.isSafeInteger(rawFee) && rawFee >= 0)) throw new Error(`pump: terminal transaction ${sig} has no tx fee in its meta`);
+    if (!(typeof rawFee === 'number' && Number.isSafeInteger(rawFee) && rawFee >= 0)) throw new Error(`pump: terminal transaction ${sig} has no tx fee in its meta; ${NO_DAY_WRITTEN}`);
     const fee = BigInt(rawFee);
     // Change of `a` in this tx, its tx fee (if it paid it) given back.
     const change = (a: VaultRef) => {
@@ -884,7 +890,7 @@ async function terminalScan(reader: SolanaReader, b0: Boundary, b1: Boundary, w:
     }
     const f = balances.get(w.fee_wallet.address)!;
     const lost = f.pre - f.post + intoFeeWallet;
-    if (lost < moved) throw new Error(`pump: terminal tx ${sig} moved ${moved} lamports to the treasury and buyback, but the fee wallet ${w.fee_wallet.address} lost ${lost}`);
+    if (lost < moved) throw new Error(`pump: terminal tx ${sig} moved ${moved} lamports to the treasury and buyback, but the fee wallet ${w.fee_wallet.address} lost ${lost}; ${NO_DAY_WRITTEN}`);
     lamports += moved;
     sweeps++;
   }
@@ -907,15 +913,15 @@ function usdcSide(tx: SolanaFullTx, address: string, side: 'pre' | 'post', owner
   const index = accountKeysOf(tx).indexOf(address);
   if (index < 0) return null;
   const list = side === 'pre' ? tx.meta?.preTokenBalances : tx.meta?.postTokenBalances;
-  if (!Array.isArray(list)) throw new Error(`pump: terminal transaction ${sig}: its ${side} token balances are not a list`);
+  if (!Array.isArray(list)) throw new Error(`pump: terminal transaction ${sig}: its ${side} token balances are not a list; ${NO_DAY_WRITTEN}`);
   let found: bigint | null = null;
   for (const b of list) {
     if ((b as { accountIndex?: unknown }).accountIndex !== index) continue;
-    if (b.mint !== USDC_MINT) throw new Error(`pump: terminal transaction ${sig}: the ${side} token balance of ${address} is of mint ${String(b.mint)}, not USDC ${USDC_MINT}`);
-    if (owner !== undefined && b.owner !== owner) throw new Error(`pump: terminal transaction ${sig}: ${address} is owned by ${String(b.owner)}, not the fee wallet ${owner}`);
+    if (b.mint !== USDC_MINT) throw new Error(`pump: terminal transaction ${sig}: the ${side} token balance of ${address} is of mint ${String(b.mint)}, not USDC ${USDC_MINT}; ${NO_DAY_WRITTEN}`);
+    if (owner !== undefined && b.owner !== owner) throw new Error(`pump: terminal transaction ${sig}: ${address} is owned by ${String(b.owner)}, not the fee wallet ${owner}; ${NO_DAY_WRITTEN}`);
     const amount = (b.uiTokenAmount as { amount?: unknown } | undefined)?.amount;
-    if (!(typeof amount === 'string' && /^\d+$/.test(amount))) throw new Error(`pump: terminal transaction ${sig}: a ${side} token balance of ${address} has no integer amount (${JSON.stringify(amount)})`);
-    if (found !== null) throw new Error(`pump: terminal transaction ${sig}: two ${side} token balances of ${address}`);
+    if (!(typeof amount === 'string' && /^\d+$/.test(amount))) throw new Error(`pump: terminal transaction ${sig}: a ${side} token balance of ${address} has no integer amount (${JSON.stringify(amount)}); ${NO_DAY_WRITTEN}`);
+    if (found !== null) throw new Error(`pump: terminal transaction ${sig}: two ${side} token balances of ${address}; ${NO_DAY_WRITTEN}`);
     found = BigInt(amount);
   }
   return found;
@@ -939,11 +945,11 @@ async function usdcAt(reader: SolanaReader, account: VaultRef, owner: string, at
   }
   const sig = last.signature;
   const tx = await reader.transaction(sig);
-  if (tx === null) throw new Error(`pump: transaction ${sig} of ${account.name} ${account.address} was not found`);
-  if (tx.meta?.err !== null) throw new Error(`pump: transaction ${sig} of ${account.name} ${account.address} failed on chain (${JSON.stringify(tx.meta?.err ?? 'no meta')}), its signature row said it succeeded`);
-  if (!(typeof tx.slot === 'number' && tx.slot < at.slot)) throw new Error(`pump: transaction ${sig} of ${account.name} ${account.address} is at slot ${tx.slot}, not before the boundary slot ${at.slot}`);
+  if (tx === null) throw new Error(`pump: transaction ${sig} of ${account.name} ${account.address} was not found; ${NO_DAY_WRITTEN}`);
+  if (tx.meta?.err !== null) throw new Error(`pump: transaction ${sig} of ${account.name} ${account.address} failed on chain (${JSON.stringify(tx.meta?.err ?? 'no meta')}), its signature row said it succeeded; ${NO_DAY_WRITTEN}`);
+  if (!(typeof tx.slot === 'number' && tx.slot < at.slot)) throw new Error(`pump: transaction ${sig} of ${account.name} ${account.address} is at slot ${tx.slot}, not before the boundary slot ${at.slot}; ${NO_DAY_WRITTEN}`);
   const b = usdcSide(tx, account.address, 'post', owner);
-  if (b === null) throw new Error(`pump: transaction ${sig} holds no post USDC balance of ${account.name} ${account.address}`);
+  if (b === null) throw new Error(`pump: transaction ${sig} holds no post USDC balance of ${account.name} ${account.address}; ${NO_DAY_WRITTEN}`);
   return b;
 }
 
@@ -974,10 +980,10 @@ async function walkToSwap(
   read: (sig: string) => Promise<SolanaFullTx>, feeWallet: string, u: TerminalUsdc,
 ): Promise<SwapHit | 'stop' | 'exhausted'> {
   const hd = u.account.address;
-  if (f.blockTime === null) throw new Error(`pump: terminal USDC forward ${f.signature} has no block time in ${hd}'s signature rows`);
+  if (f.blockTime === null) throw new Error(`pump: terminal USDC forward ${f.signature} has no block time in ${hd}'s signature rows; ${NO_DAY_WRITTEN}`);
   for (const x of rows) {
     if (x.slot >= f.slot || skip.has(x.signature)) continue;
-    if (x.blockTime === null) throw new Error(`pump: ${hd}'s signature row ${x.signature} has no block time`);
+    if (x.blockTime === null) throw new Error(`pump: ${hd}'s signature row ${x.signature} has no block time; ${NO_DAY_WRITTEN}`);
     if (x.blockTime < f.blockTime - SWAP_LOOKBACK_SEC || matched.has(x.signature)) return 'stop';
     const tx = await read(x.signature);
     if (!signersOf(tx).includes(feeWallet) || !accountKeysOf(tx).includes(u.pool)) continue;
@@ -1025,7 +1031,7 @@ async function terminalUsdcFlows(reader: SolanaReader, b0: Boundary, b1: Boundar
   const reading = (from: Boundary, until: Boundary, what: string) => (sig: string) => {
     let p = txMemo.get(sig);
     if (!p) {
-      p = windowTx(reader, sig, from, until, what);
+      p = terminalTx(reader, sig, from, until, what);
       txMemo.set(sig, p);
     }
     return p;

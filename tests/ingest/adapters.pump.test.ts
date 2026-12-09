@@ -1472,6 +1472,22 @@ describe('pump.terminal_fees_daily: the USDC leg (R31, fixtures terminal/usdc/)'
     );
   });
 
+  it('the data-integrity throws say the run fails and writes no day (a boundary tx without the balance; a forward failed on chain)', async () => {
+    const noBalance = (sig: string, b: SolanaFullTx) => {
+      if (sig === BOUNDARY_TX_1206) (b.meta as { postTokenBalances: unknown[] }).postTokenBalances = [];
+    };
+    await expect(usdc5({ edit: noBalance }).result).rejects.toThrow(
+      new RegExp(`pump: transaction ${BOUNDARY_TX_1206} holds no post USDC balance of terminal_usdc ${TERMINAL_USDC}; this run fails and writes no day \\(none of its days\\)$`),
+    );
+    const f = D5.forwards[0]!.signature;
+    const failed = (sig: string, b: SolanaFullTx) => {
+      if (sig === f) (b.meta as { err: unknown }).err = { InstructionError: [0, 'Custom'] };
+    };
+    await expect(usdc5({ edit: failed }).result).rejects.toThrow(
+      new RegExp(`pump: terminal USDC forward transaction ${f} failed on chain .*its signature row said it succeeded; this run fails and writes no day \\(none of its days\\)$`),
+    );
+  });
+
   it('a negative day counts the USDC part: SOL −15 SOL with 9,365.51 USDC is positive, no warning', async () => {
     const chain = terminalChain({ real: false, balances: { '2026-12-05': [600 * SOL, 1000 * SOL], '2026-12-06': [605 * SOL, 980 * SOL] }, usdc: USDC_5() });
     const v = (await terminalSettled(chain).result) as Series;
@@ -1564,6 +1580,24 @@ describe('pump.terminal_fees_daily: a swap before B(d+1) whose forward lands aft
     expect(e.slice).toMatchObject({ usdc_start_raw: pre, usdc_forwards: [FWD.signature], swaps: { count: 1, signatures: [SWAP.signature], forwarded_next_day: [] }, forward_of_prior_day_swap: [], forwards_without_swap: 0 });
     const num = (p: DailyPoint, k: string) => (p.slice as Record<string, number>)[k]!;
     expect(num(d, 'usdc_direct_raw') + num(e, 'usdc_direct_raw')).toBe(D2.direct_residual_raw);
+  });
+
+  it('two late forwards walking back to one swap take it once: the late walk stops at a swap it already matched (R31 re-review)', async () => {
+    // A twin of the late forward one slot after it (same body, so the fee wallet signed it and 899bwz gained USDC): its
+    // walk back passes both late forwards (skipped) and reaches the swap the first one took. Taking it again would count
+    // the swap twice in day d's guard set (count 18, its USDC subtracted twice from the residual); value is unaffected.
+    const forwards = JSON.parse(readFileSync(`${ROOT}/tests/fixtures/pump/terminal/usdc/forwards_2026-12-02.json`, 'utf8')) as SolanaFullTx[];
+    const twin = clone(forwards.find((t) => t.transaction.signatures[0] === FWD.signature)!);
+    twin.transaction.signatures[0] = 'late_twin';
+    twin.slot = FWD.slot + 1;
+    const r = straddle(1600, { days: 1, usdc: { extra: [{ on: [TERMINAL_USDC, USDC_PARTNER], body: twin }] } });
+    const v = (await r.result) as Series;
+    expect(asked(r.http)).toContain('late_twin');
+    expect(v.points.map((p) => p.day)).toEqual(['2026-12-02']);
+    expect(v.points[0]!.slice).toMatchObject({
+      swaps: { count: 17, usdc_raw: D2.swap_usdc_in_raw, signatures: D2.swaps.map((x) => x.signature), forwarded_next_day: [SWAP.signature] },
+      usdc_direct_raw: 1_503_749_334, forwards_without_swap: 0,
+    });
   });
 });
 

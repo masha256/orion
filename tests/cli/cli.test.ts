@@ -83,11 +83,11 @@ describe('orion cli', () => {
   it('cli: asset validate prints the listing bar (D6) for an asset with income_statement, without failing on it', async () => {
     for (const a of ['hype', 'crv', 'pump']) copyFileSync(join(import.meta.dirname, '..', '..', 'assets', `${a}.yaml`), join(home, 'assets', `${a}.yaml`));
     copyFileSync(join(import.meta.dirname, '..', '..', 'prices.yaml'), join(home, 'prices.yaml')); // Ruling R32(a)
-    // Phase 3 R5 (RET-253): HYPE's revenue is first party, so it passes; PUMP still fails (revenue.protocol, DefiLlama).
+    // Phase 3 R5 (RET-253): HYPE's revenue is first party, so it passes.
     expect(await orion('asset', 'validate', 'hype')).toBe('hype: ok\n  listing bar (D6): ok');
     expect(await orion('asset', 'validate', 'crv')).toBe('crv: ok\n  listing bar (D6): ok');
-    // A failing bar is printed and never fails the validate (PUMP: its revenue still reads DefiLlama).
-    // Phase 3 R6 (RET-22): PUMP's revenue lines read Solana; its not_measured `other` line has no source.
+    // Phase 3 R6 (RET-22): PUMP's revenue lines all read Solana and no revenue line is not_measured (ruling R25), so it
+    // passes too. A failing bar would be printed and never fail the validate.
     expect(await orion('asset', 'validate', 'pump')).toBe('pump: ok\n  listing bar (D6): ok');
     expect(JSON.parse(await orion('asset', 'validate', 'hype', '--json'))).toEqual([{ id: 'hype', errors: [], listingBar: { ok: true, failing: [] } }]);
   });
