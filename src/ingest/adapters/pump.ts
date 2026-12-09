@@ -49,10 +49,14 @@ export function commonParamIssues(p: Record<string, unknown>, known: string[], c
   return out;
 }
 
-/** The run's one reader, over `rpc_url_env` (default ORION_SOL_RPC_URL); a pump.fun host is refused before any request. */
+/**
+ * The run's one reader, over `rpc_url_env` (default ORION_SOL_RPC_URL); a pump.fun host is refused before any request.
+ * It reads through the run's uncached transport (`ctx.rawHttp`): through the run cache a retry would get the cached
+ * 429 / -32429 / -32009 back without asking the node, and every tx reply would stay in memory for the fetch (final review I1).
+ */
 export function pumpReader(ctx: SourceContext, params: Record<string, unknown>): SolanaReader {
   const env = typeof params.rpc_url_env === 'string' ? params.rpc_url_env : DEFAULT_SOL_RPC_ENV;
-  return solanaReader(ctx.http, solanaRpcUrl(ctx.env, env));
+  return solanaReader(ctx.rawHttp ?? ctx.http, solanaRpcUrl(ctx.env, env));
 }
 
 export interface DayPlan {

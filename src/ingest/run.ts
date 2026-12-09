@@ -265,7 +265,7 @@ export async function fetchAsset(db: Db, loaded: LoadedAsset, now: Date, deps: F
   };
   let runningBatch: string | null = null;
   const ctx: SourceContext = {
-    asset, nowIso: startedAt, http: runHttp, rpc, block, env: deps.env, contract: contractResolver(asset),
+    asset, nowIso: startedAt, http: runHttp, rawHttp: deps.http, rpc, block, env: deps.env, contract: contractResolver(asset),
     observations: async (metricKey) => await listActiveObservations(db, asset.id, metricKey),
     // Ensured first through the run's price writer, as a flow scan ensures its hours (Task 6 fix C): a dry run computes
     // them in memory (R19) and they rank with the stored rows.

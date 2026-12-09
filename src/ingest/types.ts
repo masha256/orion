@@ -126,6 +126,13 @@ export interface SourceContext {
   /** Fetch time. API levels are stamped with it. */
   nowIso: string;
   http: HttpTransport;
+  /**
+   * The run's HTTP transport without the run's request cache (`http` is `withRunCache` over it): for a reader whose
+   * retries must reach the server and whose replies must not be kept for the whole fetch, the pump adapters' Solana
+   * reader (its 429 / -32429 backoff, R7; its -32009 re-query, R9; final review I1). Absent in a context a test builds
+   * by hand: the reader then uses `http`.
+   */
+  rawHttp?: HttpTransport;
   rpc: RpcTransport | null;
   /** The latest block at plan start. Every chain level in one run is read at this block and stamped with its time. */
   block: BlockRef | null;
