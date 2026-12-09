@@ -336,6 +336,14 @@ describe('pump.curve_fees_daily', () => {
     expect(one.points.map((p) => p.day)).toEqual(['2026-12-06']);
   });
 
+  it('a backfill reaching before valid_from (the line\'s first day) plans only from it, writes nothing earlier (final review M1)', async () => {
+    const v = (await run(curveChain(everyDay('2026-12-01')), { backfillDays: 30, explicitBackfill: true, params: { ...PARAMS, valid_from: '2026-12-03T00:00:00Z' } }).result) as Series;
+    expect(v.points.map((p) => p.day)).toEqual(['2026-12-03', '2026-12-04', '2026-12-05', '2026-12-06']);
+    expect(v.detail).toMatch(/26 days before valid_from 2026-12-03T00:00:00Z not written/);
+    // The whole window before it: fails, nothing written.
+    await expect(run(curveChain(everyDay('2026-12-01')), { params: { ...PARAMS, valid_from: '2026-12-08T00:00:00Z' } }).result).rejects.toThrow(/pump: no day of the window starts on or after valid_from 2026-12-08T00:00:00Z/);
+  });
+
   it('an unpriced day (fewer than 24 SOL hours) is skipped and named, before any chain read for it; none priced fails', async () => {
     const c = curveChain({ lamports: { '2026-12-04': 1 * SOL, '2026-12-05': 2 * SOL, '2026-12-06': 3 * SOL, '2026-12-07': 4 * SOL } });
     const hole = Date.parse('2026-12-05T13:00:00Z');
@@ -440,6 +448,7 @@ describe('pump.curve_fees_daily: own RPC only, valid params', () => {
     const prices = loadPrices(ROOT);
     expect(v(PARAMS, { prices })).toEqual([]);
     expect(v({ ...PARAMS, days: undefined }, { prices })).toEqual([]);
+    for (const bad of [undefined, '2026-10-17', 5]) expect(v({ ...PARAMS, valid_from: bad }, { prices })).toContain('valid_from must be an ISO instant like 2026-10-17T00:00:00Z');
     const { price_ref: _omit, ...noRef } = PARAMS;
     expect(v(noRef, { prices })).toContain(`price_ref must be ${SOL_REF} (the SOL ref: the series is in SOL)`);
     expect(v({ ...PARAMS, price_ref: 'solana:mainnet/pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn' })).toContain(`price_ref must be ${SOL_REF} (the SOL ref: the series is in SOL)`);
@@ -839,6 +848,16 @@ describe('pump.mayhem_fees_daily', () => {
     expect(v.points.map((p) => p.day)).toEqual(['2026-12-03', '2026-12-04', '2026-12-05']);
     expect(v.points.map((p) => p.amount)).toEqual([723.692717337, 895.67332225, 758.679885741]);
     expect(v.points.map((p) => (p.slice as { agent_inflow_lamports: number }).agent_inflow_lamports)).toEqual([723_692_702_762, 895_673_306_269, 758_679_873_403]);
+  });
+
+  it('a backfill reaching before valid_from (the line\'s first day) plans only from it (final review M1)', async () => {
+    const chain = mayhemChain([sweepRow('2026-12-06')]);
+    const v = (await mayhemSettled(chain, { now: '2026-12-06T03:00:00.000Z', stored: [], backfillDays: 30, explicitBackfill: true, params: { ...mayhemParams(), valid_from: '2026-12-05T00:00:00Z' } }).result) as Series;
+    expect(v.points.map((p) => p.day)).toEqual(['2026-12-05']);
+    expect(v.detail).toMatch(/29 days before valid_from 2026-12-05T00:00:00Z not written/);
+    const none = mayhemSettled(mayhemChain([sweepRow('2026-12-06')]), { ...DAY5, params: { ...mayhemParams(), valid_from: '2026-12-06T00:00:00Z' } });
+    await expect(none.result).rejects.toThrow(/pump: no day of the window starts on or after valid_from 2026-12-06T00:00:00Z/);
+    expect(none.http.calls).toHaveLength(0);
   });
 
   it('no sweep at 00:00Z fails, never 0', async () => {
@@ -1280,6 +1299,7 @@ describe('pump.mayhem_fees_daily', () => {
     const { price_ref: _omit, ...noRef } = mayhemParams();
     expect(v(noRef)).toContain(`price_ref must be ${SOL_REF} (the SOL ref: the series is in SOL)`);
     expect(v({ ...mayhemParams(), extra: 1 })).toContain('unknown param "extra"');
+    for (const bad of [undefined, '2026-10-17', 5]) expect(v({ ...mayhemParams(), valid_from: bad })).toContain('valid_from must be an ISO instant like 2026-10-17T00:00:00Z');
     const r = mayhemSettled(mayhemChain([sweepRow('2026-12-06')]), { ...DAY5, params: { ...mayhemParams(), max_scan_days: 0 } });
     await expect(r.result).rejects.toThrow(/max_scan_days: an integer 1\.\.400, not 0/);
     expect(r.http.calls).toHaveLength(0);
@@ -1353,6 +1373,15 @@ describe('pump.terminal_fees_daily', () => {
     expect(v.warnings).toEqual([expect.objectContaining({ dedupeKey: 'pump:terminal_topup:2026-12-05' })]);
   });
 
+  it('a backfill reaching before valid_from (the line\'s first day) plans only from it (final review M1)', async () => {
+    const v = (await terminalSettled(terminalChain(), { stored: [], backfillDays: 30, explicitBackfill: true, params: { ...terminalParams(), valid_from: '2026-12-05T00:00:00Z' } }).result) as Series;
+    expect(v.points.map((p) => p.day)).toEqual(['2026-12-05']);
+    expect(v.detail).toMatch(/29 days before valid_from 2026-12-05T00:00:00Z not written/);
+    const none = terminalSettled(terminalChain(), { params: { ...terminalParams(), valid_from: '2026-12-06T00:00:00Z' } });
+    await expect(none.result).rejects.toThrow(/pump: no day of the window starts on or after valid_from 2026-12-06T00:00:00Z/);
+    expect(none.http.calls).toHaveLength(0);
+  });
+
   it('refuses max_scan_days 0 before any request', async () => {
     const r = terminalSettled(terminalChain(), { params: { ...terminalParams(), max_scan_days: 0 } });
     await expect(r.result).rejects.toThrow(/max_scan_days: an integer 1\.\.400, not 0/);
@@ -1411,6 +1440,7 @@ describe('pump.terminal_fees_daily', () => {
     expect(v(noRef)).toContain(`price_ref must be ${SOL_REF} (the SOL ref: the series is in SOL)`);
     expect(v({ ...terminalParams(), max_scan_days: 401 })).toContain('max_scan_days: an integer 1..400, not 401');
     for (const k of ['usdc_account', 'swap_pool']) expect(v({ ...terminalParams(), [k]: 'Bad Name' })).toContain(`${k} must be a contract name`);
+    for (const bad of [undefined, '2026-10-17', 5]) expect(v({ ...terminalParams(), valid_from: bad })).toContain('valid_from must be an ISO instant like 2026-10-17T00:00:00Z');
     for (const bad of [[], 'terminal_usdc_partner', ['terminal_usdc_partner', 'terminal_usdc_partner'], ['Bad Name']]) {
       expect(v({ ...terminalParams(), usdc_destinations: bad }), JSON.stringify(bad)).toContain('usdc_destinations must be a list of distinct contract names (at least one)');
     }

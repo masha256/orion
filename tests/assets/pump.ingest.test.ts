@@ -164,7 +164,8 @@ describe('assets/pump.yaml', () => {
     // Re-pinned (Phase 3 R6 Task 8, RET-271): the five first-party revenue lines and their contracts, DefiLlama's revenue
     // removed, the burn-wallet monitors replaced, the income statement's new lines; the hash input gains the SOL entry.
     // Re-pinned (Phase 3 R6 Task 10, RET-273): the curve label's coverage from the proof, about 89% over 2026-12-01..07.
-    expect(loadAsset(ROOT, 'pump').hash).toBe('26d6a3d669ea1d1bab261eb1a2242b77a8712f16b8075b91c852e79e7d9ee502');
+    // Re-pinned (Phase 3 R6 final review M1, RET-22): curve, Mayhem and Terminal gain valid_from 2026-10-17T00:00:00Z.
+    expect(loadAsset(ROOT, 'pump').hash).toBe('16c41c3d9db8055466c7d8d48b268c69c79d9fcb54013c8dfb80bf463b3760b3');
   });
 
   it('reads revenue first party: five products (PumpSwap one source per claimed mint), each from its own named accounts (Phase 3 R6)', () => {

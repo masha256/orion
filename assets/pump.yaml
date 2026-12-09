@@ -208,7 +208,7 @@ metrics:
     cadence: daily
     staleness_days: 4
     critical: true
-    source: { type: adapter, name: pump.curve_fees_daily, params: { global: pump_global, vaults: [ buyback_vault_1, buyback_vault_2, buyback_vault_3, buyback_vault_4, buyback_vault_5, buyback_vault_6, buyback_vault_7, buyback_vault_8 ], sweeper: vault_sweeper, price_ref: "solana:mainnet/So11111111111111111111111111111111111111112", days: 3 } }
+    source: { type: adapter, name: pump.curve_fees_daily, params: { global: pump_global, vaults: [ buyback_vault_1, buyback_vault_2, buyback_vault_3, buyback_vault_4, buyback_vault_5, buyback_vault_6, buyback_vault_7, buyback_vault_8 ], sweeper: vault_sweeper, valid_from: "2026-10-17T00:00:00Z", price_ref: "solana:mainnet/So11111111111111111111111111111111111111112", days: 3 } }
 
   # PumpSwap protocol fee, WSOL claims: the sum of ClaimProtocolFees of WSOL from the 8 recipients to fee_claimer, in the
   # txs of its WSOL account, x 10000 / (10000 - GlobalConfig buyback_basis_points). None before the account's first tx
@@ -239,7 +239,7 @@ metrics:
     unit: usd
     cadence: daily
     staleness_days: 4
-    source: { type: adapter, name: pump.mayhem_fees_daily, params: { global: pump_global, reserved: [ mayhem_reserved_1, mayhem_reserved_2, mayhem_reserved_3, mayhem_reserved_4, mayhem_reserved_5, mayhem_reserved_6, mayhem_reserved_7, mayhem_reserved_8 ], agent: mayhem_agent, price_ref: "solana:mainnet/So11111111111111111111111111111111111111112", days: 3 } }
+    source: { type: adapter, name: pump.mayhem_fees_daily, params: { global: pump_global, reserved: [ mayhem_reserved_1, mayhem_reserved_2, mayhem_reserved_3, mayhem_reserved_4, mayhem_reserved_5, mayhem_reserved_6, mayhem_reserved_7, mayhem_reserved_8 ], agent: mayhem_agent, valid_from: "2026-10-17T00:00:00Z", price_ref: "solana:mainnet/So11111111111111111111111111111111111111112", days: 3 } }
 
   # Terminal fees net of cashback, SOL part + USDC part (Ruling R31). SOL part: the change in terminal_fee +
   # terminal_cashback between boundaries + the fee wallet's sweeps to treasury and buyback, less any top-up or refund the
@@ -255,7 +255,7 @@ metrics:
     unit: usd
     cadence: daily
     staleness_days: 4
-    source: { type: adapter, name: pump.terminal_fees_daily, params: { fee_wallet: terminal_fee, cashback: terminal_cashback, treasury: terminal_treasury, buyback: terminal_buyback, usdc_account: terminal_usdc, usdc_destinations: [ terminal_usdc_partner, terminal_usdc_rewards ], swap_pool: terminal_swap_pool, max_direct_usdc_per_day: 10000, price_ref: "solana:mainnet/So11111111111111111111111111111111111111112", days: 3 } }
+    source: { type: adapter, name: pump.terminal_fees_daily, params: { fee_wallet: terminal_fee, cashback: terminal_cashback, treasury: terminal_treasury, buyback: terminal_buyback, usdc_account: terminal_usdc, usdc_destinations: [ terminal_usdc_partner, terminal_usdc_rewards ], swap_pool: terminal_swap_pool, max_direct_usdc_per_day: 10000, valid_from: "2026-10-17T00:00:00Z", price_ref: "solana:mainnet/So11111111111111111111111111111111111111112", days: 3 } }
 
   # App fee (web + mobile, 0.45 percent): the sum of USDC into app_fee_usdc_in in txs app_fee_wallet signed, in dollars
   # at par; other inflows (a treasury top-up, reward payouts back) are excluded. None before 2026-10-19 20:17Z (the fee

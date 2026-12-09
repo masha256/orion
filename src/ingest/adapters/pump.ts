@@ -119,6 +119,23 @@ export async function solDayPrices(ctx: SourceContext, ref: string, days: string
   return { priced, unpriced };
 }
 
+/**
+ * The first-day floor of a line with no measurable day before its `valid_from` (curve, Mayhem, Terminal: the income
+ * statement's `started`, final review M1): the plan from the first day starting at or after it; a window wholly before it
+ * fails before any request. `note` is the detail's "N days before valid_from … not written".
+ */
+async function planFrom(ctx: SourceContext, name: string, params: Record<string, unknown>): Promise<DayPlan & { note: string }> {
+  const validFrom = params.valid_from as string;
+  const plan = await planScanDays(ctx, name, params, { firstDay: firstDayFrom(validFrom) });
+  if (plan.todo.length === 0) throw new Error(`pump: no day of the window starts on or after valid_from ${validFrom}; nothing to compute`);
+  return { ...plan, note: plan.beforeFirst > 0 ? `; ${plan.beforeFirst} day${plan.beforeFirst === 1 ? '' : 's'} before valid_from ${validFrom} not written` : '' };
+}
+
+/** valid_from's check for the lines whose first day is the income statement's `started` (curve, Mayhem, Terminal). */
+function validFromIssues(p: Record<string, unknown>): string[] {
+  return isIsoInstant(p.valid_from) ? [] : ['valid_from must be an ISO instant like 2026-10-17T00:00:00Z'];
+}
+
 /** B(d) for each day, read once per run. */
 export function boundaries(reader: SolanaReader): (day: string) => Promise<Boundary> {
   const memo = new Map<string, Promise<Boundary>>();
@@ -162,7 +179,7 @@ const list = (xs: string[]) => (xs.length === 0 ? 'none' : xs.join(', '));
 const CURVE = 'pump.curve_fees_daily';
 
 function validateCurve(p: Record<string, unknown>, ctx?: AdapterValidateContext): string[] {
-  const out = commonParamIssues(p, ['global', 'vaults', 'sweeper'], ctx);
+  const out = [...commonParamIssues(p, ['global', 'vaults', 'sweeper', 'valid_from'], ctx), ...validFromIssues(p)];
   if (!isName(p.global)) out.push('global must be a contract name');
   if (!isName(p.sweeper)) out.push('sweeper must be a contract name');
   if (!Array.isArray(p.vaults) || p.vaults.length !== 8 || !p.vaults.every(isName)) out.push('vaults must be a list of 8 contract names');
@@ -257,8 +274,8 @@ async function curveFeesDaily(ctx: SourceContext, params: Record<string, unknown
   const startTotals = decodeVaults(vaults, start.vaults, sweeperRef);
   const bps = decoded.buybackBps;
 
-  // 2. The days to compute (R4, R10), priced first: an unpriced day is not read from the chain.
-  const plan = await planScanDays(ctx, CURVE, params);
+  // 2. The days to compute (R4, R10; none before valid_from, M1), priced first: an unpriced day is not read from the chain.
+  const plan = await planFrom(ctx, CURVE, params);
   const { priced, unpriced } = await solDayPrices(ctx, params.price_ref as string, plan.todo);
   if (priced.size === 0) throw new Error(`no day has its 24 chain prices of ${SOL_REF} (${unpriced.join(', ')}); no day was priced`);
 
@@ -315,7 +332,7 @@ async function curveFeesDaily(ctx: SourceContext, params: Record<string, unknown
     points,
     token: SOL_TOKEN,
     detail:
-      `pump curve fees (SOL, basis sweeper_scan): days ${list(computed)}; already stored: ${list(plan.stored)}${left}${miss}; ` +
+      `pump curve fees (SOL, basis sweeper_scan): days ${list(computed)}; already stored: ${list(plan.stored)}${left}${plan.note}${miss}; ` +
       `buyback_basis_points ${bps} (Global at slot ${start.slot}); ` +
       `sweeper check: ${between.sweeps} sweep${between.sweeps === 1 ? '' : 's'} by ${sweeper} moved ${between.lamports} lamports = Δtotal_claimed over slots ${start.slot}..${end.slot}; ` +
       `${reader.stats.requests} RPC requests`,
@@ -556,7 +573,7 @@ const SWEEP_FEES_LOG = 'Program log: Instruction: SweepFees';
 const MAYHEM_WINDOW_MS = 60_000;
 
 function validateMayhem(p: Record<string, unknown>, ctx?: AdapterValidateContext): string[] {
-  const out = commonParamIssues(p, ['global', 'reserved', 'agent'], ctx);
+  const out = [...commonParamIssues(p, ['global', 'reserved', 'agent', 'valid_from'], ctx), ...validFromIssues(p)];
   for (const k of ['global', 'agent']) if (!isName(p[k])) out.push(`${k} must be a contract name`);
   if (!Array.isArray(p.reserved) || p.reserved.length !== 8 || !p.reserved.every(isName)) out.push('reserved must be a list of 8 contract names');
   else if (new Set(p.reserved).size !== p.reserved.length) out.push('reserved must not name a contract twice');
@@ -762,8 +779,8 @@ async function mayhemFeesDaily(ctx: SourceContext, params: Record<string, unknow
   const agent = ctx.contract(params.agent as string);
   const reserved = (params.reserved as string[]).map((name) => contractRef(ctx, name));
 
-  // 1. The days (R4, R10).
-  const plan = await planScanDays(ctx, MAYHEM, params);
+  // 1. The days (R4, R10), none before valid_from (M1): nothing to compute fails before any request.
+  const plan = await planFrom(ctx, MAYHEM, params);
   const reader = pumpReader(ctx, params);
 
   // 2. Global now: the reserved list must be the config's.
@@ -859,7 +876,7 @@ async function mayhemFeesDaily(ctx: SourceContext, params: Record<string, unknow
     detail:
       `pump mayhem fees (the reserved recipients' SOL fall in ${agent}'s SweepFees at 00:00:00Z the next day at the day's mean SOL price + their USDC fall in its SweepFees of the next 60 s at par; ` +
       `amount in SOL = value / price): days ${list(points.map((p) => p.day))}; ` +
-      `already stored: ${list(plan.stored)}${left}${miss}; ${list(read)}; reserved list = Global at slot ${slot}; ${reader.stats.requests} RPC requests`,
+      `already stored: ${list(plan.stored)}${left}${plan.note}${miss}; ${list(read)}; reserved list = Global at slot ${slot}; ${reader.stats.requests} RPC requests`,
     ...(warnings.length > 0 ? { warnings } : {}),
   };
 }
@@ -882,7 +899,7 @@ const terminalTx = (reader: SolanaReader, sig: string, from: Boundary, until: Bo
   });
 
 function validateTerminal(p: Record<string, unknown>, ctx?: AdapterValidateContext): string[] {
-  const out = commonParamIssues(p, [...TERMINAL_ROLES, 'usdc_account', 'usdc_destinations', 'swap_pool', 'max_direct_usdc_per_day'], ctx);
+  const out = [...commonParamIssues(p, [...TERMINAL_ROLES, 'usdc_account', 'usdc_destinations', 'swap_pool', 'max_direct_usdc_per_day', 'valid_from'], ctx), ...validFromIssues(p)];
   for (const k of [...TERMINAL_ROLES, 'usdc_account', 'swap_pool']) if (!isName(p[k])) out.push(`${k} must be a contract name`);
   const dests = p.usdc_destinations;
   const destsOk = Array.isArray(dests) && dests.length > 0 && dests.every(isName) && new Set(dests).size === dests.length;
@@ -1230,7 +1247,7 @@ async function terminalFeesDaily(ctx: SourceContext, params: Record<string, unkn
   const cap = typeof params.max_direct_usdc_per_day === 'number' ? params.max_direct_usdc_per_day : DEFAULT_MAX_DIRECT_USDC;
   const capRaw = BigInt(Math.round(cap * 10 ** USDC_DECIMALS));
 
-  const plan = await planScanDays(ctx, TERMINAL, params);
+  const plan = await planFrom(ctx, TERMINAL, params); // none before valid_from (M1)
   const reader = pumpReader(ctx, params);
   const { priced, unpriced } = await solDayPrices(ctx, params.price_ref as string, plan.todo);
   if (priced.size === 0) throw new Error(`no day has its 24 chain prices of ${SOL_REF} (${unpriced.join(', ')}); no day was priced`);
@@ -1343,7 +1360,7 @@ async function terminalFeesDaily(ctx: SourceContext, params: Record<string, unkn
     detail:
       `pump terminal fees (SOL part: Δ${w.fee_wallet.address} + Δ${w.cashback.address} + its sweeps to ${w.treasury.address} and ${w.buyback.address} ` +
       `− their top-ups of the two, at the day's mean SOL price; USDC part at par: Δ${u.account.address} + its forwards to ${u.destinations.map((d) => d.address).join(', ')}; ` +
-      `amount in SOL = value / price): days ${list(points.map((p) => p.day))}; already stored: ${list(plan.stored)}${left}${miss}; ${list(read)}; ${reader.stats.requests} RPC requests; ` +
+      `amount in SOL = value / price): days ${list(points.map((p) => p.day))}; already stored: ${list(plan.stored)}${left}${plan.note}${miss}; ${list(read)}; ${reader.stats.requests} RPC requests; ` +
       'limit: top-ups into the fee wallet or the cashback from wallets other than the treasury and the buyback are not visible (not scanned) and count as fees; ' +
       `USDC outflows of ${u.account.address} to destinations not listed are not read: they show only through the direct-USDC residual guard ` +
       `(ΔUSDC account − swap USDC in + forwards out within 0..${cap} USDC a day, else the run fails), so an unlisted outflow smaller than the residual lowers the day unseen`,
@@ -1517,6 +1534,7 @@ export const pumpAdapters: AdapterDef[] = [
     needsRpc: false,
     paramsDoc:
       'global: contract name (pump Global), vaults: the 8 BuybackVault contract names in Global order, sweeper: contract name (the vaults\' SweepBuyback signer), ' +
+      'valid_from: ISO instant of the line\'s first day (days starting before it are not written), ' +
       `price_ref: ${SOL_REF}, days? (3; a backfill's --backfill-days instead), max_scan_days? (1..400, default 3), rpc_url_env? (ORION_SOL_RPC_URL). ` +
       'Per run: yesterday and the oldest closed UTC days of the window not yet stored, at most max_scan_days; each day: the vaults\' inflow (sweeps + balance change between ' +
       'day boundaries) × 10000 / Global buyback_basis_points, in SOL, at the day\'s mean SOL price; the sweeper is checked against the vault counters every run.',
@@ -1543,7 +1561,7 @@ export const pumpAdapters: AdapterDef[] = [
     needsRpc: false,
     paramsDoc:
       'global: contract name (pump Global), reserved: the 8 reserved fee recipient contract names in Global order (reserved_fee_recipient, then reserved_fee_recipients), ' +
-      `agent: contract name (the SweepFees signer), price_ref: ${SOL_REF}, days? (3; a backfill's --backfill-days instead), max_scan_days? (1..400, default 3), ` +
+      `agent: contract name (the SweepFees signer), valid_from: ISO instant of the line's first day (days starting before it are not written), price_ref: ${SOL_REF}, days? (3; a backfill's --backfill-days instead), max_scan_days? (1..400, default 3), ` +
       'rpc_url_env? (ORION_SOL_RPC_URL). Per day d, from the agent\'s SweepFees txs of the 60 s after (d+1) 00:00:00Z: the one that changes the lamports or WSOL of ' +
       'the reserved set (none, two, one not at 00:00:00Z, or an agent inflow other than its drop less its tx fee fails): Σ the lamport fall of the reserved recipients ' +
       'and their WSOL accounts, at day d\'s mean SOL price; plus, at par, Σ the USDC fall of the reserved recipients\' USDC accounts in every SweepFees that changes ' +
@@ -1560,7 +1578,7 @@ export const pumpAdapters: AdapterDef[] = [
     paramsDoc:
       'fee_wallet: contract name (Terminal\'s fee wallet), cashback: contract name (the cashback float it tops up), treasury and buyback: contract names (where it ' +
       'sweeps), usdc_account: contract name (the fee wallet\'s USDC account), usdc_destinations: contract names (where it forwards USDC), swap_pool: contract name (the pool ' +
-      `its SOL→USDC swaps use), max_direct_usdc_per_day? (default 10000), price_ref: ${SOL_REF}, days? (3; a backfill's --backfill-days instead), max_scan_days? (1..400, default 3), ` +
+      `its SOL→USDC swaps use), max_direct_usdc_per_day? (default 10000), valid_from: ISO instant of the line's first day (days starting before it are not written), price_ref: ${SOL_REF}, days? (3; a backfill's --backfill-days instead), max_scan_days? (1..400, default 3), ` +
       'rpc_url_env? (ORION_SOL_RPC_URL). Per day: SOL part = Δfee_wallet + Δcashback between day boundaries (each wallet\'s last successful tx before the boundary) + Σ lamports ' +
       'the fee wallet\'s txs moved to treasury and buyback in the day − Σ lamports the treasury or buyback moved into the fee wallet or cashback (top-ups/refunds, any signer: ' +
       'listed and warned), at the day\'s mean SOL price; plus USDC part at par = Δusdc_account (no successful tx before a boundary fails the run) + Σ its forwards to ' +

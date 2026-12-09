@@ -240,7 +240,9 @@ export function curveChain(w: CurveWorld, opts: { bps?: number } = {}): Chain {
   return c;
 }
 
-export const PARAMS = { global: 'pump_global', vaults: VAULT_NAMES, sweeper: 'vault_sweeper', price_ref: SOL_REF, days: 3 };
+/** valid_from: a synthetic first day before every test day (pump.yaml has 2026-10-17, the line's `started`). */
+export const TEST_VALID_FROM = '2026-09-01T00:00:00Z';
+export const PARAMS = { global: 'pump_global', vaults: VAULT_NAMES, sweeper: 'vault_sweeper', valid_from: TEST_VALID_FROM, price_ref: SOL_REF, days: 3 };
 export const METRIC = 'flow_usd.curve_fees';
 export const pumpBase = loadAsset(ROOT, 'pump').config;
 
@@ -419,7 +421,7 @@ export const AGENT = 'Gygj9QQby4j2jryqyqBHvLP7ctv2SaANgh4sCb69BUpA';
 export const RESERVED = decodeGlobal(snapData('pump_global')).reservedFeeRecipients;
 export const RESERVED_NAMES = RESERVED.map((_, i) => `mayhem_reserved_${i + 1}`);
 export const MAYHEM_METRIC = 'flow_usd.mayhem_fees';
-export const mayhemParams = (): Record<string, unknown> => ({ global: 'pump_global', reserved: RESERVED_NAMES, agent: 'mayhem_agent', price_ref: SOL_REF, days: 3 });
+export const mayhemParams = (): Record<string, unknown> => ({ global: 'pump_global', reserved: RESERVED_NAMES, agent: 'mayhem_agent', valid_from: TEST_VALID_FROM, price_ref: SOL_REF, days: 3 });
 
 /** The real SweepFees at `at` 00:00:00Z (= day at−1's fees). */
 export const mayhemSweep = (at: string) => tx(`mayhem_sweep_at_${at}T00Z`);
@@ -468,7 +470,7 @@ export const TERMINAL_BUYBACK = '78hoB7emUo7zF5kdNf9TFxzpLRKCy8Jgft5cu69Byuax';
 export const TERMINAL_METRIC = 'flow_usd.terminal_fees';
 export const terminalParams = (): Record<string, unknown> => ({
   fee_wallet: 'terminal_fee_wallet', cashback: 'terminal_cashback', treasury: 'terminal_treasury', buyback: 'terminal_buyback',
-  usdc_account: 'terminal_usdc', usdc_destinations: ['terminal_usdc_partner', 'terminal_usdc_rewards'], swap_pool: 'terminal_swap_pool', price_ref: SOL_REF, days: 3,
+  usdc_account: 'terminal_usdc', usdc_destinations: ['terminal_usdc_partner', 'terminal_usdc_rewards'], swap_pool: 'terminal_swap_pool', valid_from: TEST_VALID_FROM, price_ref: SOL_REF, days: 3,
 });
 export const TERMINAL_SWEEPS = json('terminal/sweeps_2026-12-05.json') as SolanaFullTx[];
 export const TERMINAL_EXPECTED = json('terminal/expected.json') as { balances: Record<string, number>; sweeps_lamports: number; sweep_txs: number; terminal_sol_2026_12_05: number };
