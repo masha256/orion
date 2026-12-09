@@ -153,6 +153,26 @@ class Acceptance(unittest.TestCase):
         rc, out, err = self.run_cli(acc_rows(), acc_dl())
         self.assertNotIn("Terminal split", out)  # rows without the split: as before
 
+    def test_mayhem_sol_drop_from_the_row_detail_r34(self):
+        """R34: the Mayhem row's amount is value / price (SOL drop + its USDC sweep); scoping compares the SOL drop parsed
+        from the detail (`<d> tx <sig> <lamports> lamports (`), the amount on a row without it."""
+        rows = acc_rows()
+        for x in rows["rows"]:
+            if x["metric_key"] == "flow_usd.mayhem_fees" and x["day"] == "2026-12-05":
+                x["value"] = 758.679885741 * SOL_USD + 294.73
+                x["amount"] = x["value"] / SOL_USD
+                x["source_detail"] = ("pump mayhem fees (...): days 2026-12-05; already stored: none; 2026-12-05 tx 4XLd6af2 758679885741 lamports "
+                                      "(agent nets 758679873403, fee 12338) + 294.73 USDC in 1 USDC sweep (4BxBev6A); reserved list = Global at slot 1; 9 RPC requests")
+        rc, out, err = self.run_cli(rows, acc_dl())
+        self.assertEqual(rc, 0, out + err)
+        self.assertIn("mayhem 758.680 vs 758.680 (+0.00%, +0.00 ATA rents)", out)  # the SOL drop, not the amount (761.627)
+        # A row whose detail has no drop: its amount, as before.
+        self.assertIn("mayhem 895.677 vs 895.673 (+0.00%, +2.00 ATA rents)", out)
+        r = r6_acceptance.compare(r6_acceptance.rows_days(rows, "r"), r6_acceptance.dl_days(acc_dl(), "dl"), "2026-12-03", "2026-12-05")
+        by = {x["day"]: x for x in r["days"]}
+        self.assertEqual(by["2026-12-05"]["scoping"]["mayhem"]["orion"], 758.679885741)
+        self.assertAlmostEqual(by["2026-12-05"]["values"]["mayhem"], 758.679885741 * SOL_USD + 294.73)
+
     def test_pass_prints_lines_coverage_children_and_scoping(self):
         rc, out, err = self.run_cli(acc_rows(), acc_dl())
         self.assertEqual(rc, 0, out + err)

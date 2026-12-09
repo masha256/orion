@@ -51,6 +51,10 @@ import { ALL_ASSETS } from '../helpers/syntheticReport.js';
  *
  * Phase 3 R6 ruling R29 (RET-268) re-pinned pump's pack only: pump.mayhem_fees_daily's paramsDoc names the no-op
  * re-sweeps (ignored, counted, warned). Only that text moved; no value or metric. The 12 other packs are byte-identical.
+ *
+ * Phase 3 R6 ruling R34 (RET-268) re-pinned pump's pack only: pump.mayhem_fees_daily's paramsDoc adds the daily USDC
+ * sweep (at par, checked against the agent's USDC gain) and the SOL-equivalent amount. Only that text moved; no value
+ * or metric. The 12 other packs are byte-identical.
  */
 const GOLDEN = fileURLToPath(new URL('./golden/packs-13.json', import.meta.url));
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));

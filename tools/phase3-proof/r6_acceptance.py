@@ -21,7 +21,8 @@ Per day d of FROM..TO:
   printed as such with no rent reading, rounding being up to +-2.45 rents;
   Terminal SOL (12-05 443.687447851) against the row's SOL part (ruling R31: the row's amount is value / price, SOL
   part + USDC leg; the SOL part is parsed from the source detail's `<d>: sol_part <n> SOL`, the amount on a row
-  without it); app fee USDC and sweep count (12-05 169,612.781983 / 400, the count parsed from
+  without it); Mayhem's SOL likewise (ruling R34: its amount is value / price, the SOL drop + its USDC sweep; the drop
+  is parsed from the source detail's `<d> tx <sig> <n> lamports`, the amount on a row without it); app fee USDC and sweep count (12-05 169,612.781983 / 400, the count parsed from
   the row's source detail when it lists it). PumpSwap: scoping scanned the WSOL ATA AKJRX, which misses USDC-only
   claims (ruling R16), so its USD figures are printed as REFERENCE ONLY; the USDC line is compared against a fresh scan
   of the USDC ATA AT8Sy when `--usdc-scan` gives one;
@@ -85,6 +86,8 @@ SQL = ("select metric_key, to_char((observed_at - interval $$1 day$$) at time zo
 SWEEPS_RE = re.compile(r"(\d{4}-\d{2}-\d{2}): (\d+) sweeps")
 # Terminal's row detail per day (R31): "<d>: sol_part <SOL> SOL ($<usd>), usdc <USDC> (...".
 TERMINAL_RE = re.compile(r"(\d{4}-\d{2}-\d{2}): sol_part (-?[0-9][0-9.e+-]*) SOL \(\$-?[0-9.]+\), usdc (-?[0-9][0-9.e+-]*) ")
+# Mayhem's row detail per day (R34): "<d> tx <sig8> <reserved drop> lamports (agent nets ...".
+MAYHEM_RE = re.compile(r"(\d{4}-\d{2}-\d{2}) tx \S+ (\d+) lamports \(")
 
 
 class Bad(Exception):
@@ -181,6 +184,9 @@ def rows_days(doc, where):
         if m == LINES["terminal"] and isinstance(detail, str):
             hit = {k: (float(s), float(u)) for k, s, u in TERMINAL_RE.findall(detail)}
             split = hit.get(d)
+        if m == LINES["mayhem"] and isinstance(detail, str):
+            hit = {k: int(n) / 1e9 for k, n in MAYHEM_RE.findall(detail)}
+            split = (hit[d], None) if d in hit else None
         out[m][d] = {"value": None if v is None else float(v), "amount": None if a is None else float(a), "sweeps": sweeps,
                      "solPart": split[0] if split else None, "usdc": split[1] if split else None}
     return out
@@ -242,7 +248,8 @@ def compare(rows, dl, lo, hi, scan=None):
         for k in ("curve", "mayhem", "terminal"):
             s = SCOPING[k].get(d)
             if s is not None:
-                o = term["solPart"] if k == "terminal" and term and term["solPart"] is not None else amt[k]
+                x = line[k]
+                o = x["solPart"] if k in ("terminal", "mayhem") and x and x["solPart"] is not None else amt[k]
                 scoping[k] = {"scoping": s, "orion": o, "diff": None if o is None else o - s, "rel": rel(o, s)}
         if d in SCOPING["app"]:
             s = SCOPING["app"][d]

@@ -1350,8 +1350,8 @@ proof, `docs/superpowers/notes/2026-12-08-orion-phase3-r6-proof.md`; gate `tools
 the tag (`T`). A normal deploy, staging first, one scheduled nightly soak, then prod on Mike's go.
 
 **Nightly schedule and budget.** The nightly slot is 00:45 UTC on prod and 02:45 UTC on stage (`schedule.yaml`); the
-hourly `levels` job reads levels only, no pump flow. Mayhem's day d is the agent's one `SweepFees` tx at (d+1) 00:00:00Z,
-read in the agent's txs of the next 60 s, so the read needs that window finalized: every scheduled run starts after
+hourly `levels` job reads levels only, no pump flow. Mayhem's day d is the agent's one SOL `SweepFees` tx at (d+1) 00:00:00Z
+plus its USDC `SweepFees` seconds later (ruling R34), read in the agent's txs of the next 60 s, so the read needs that window finalized: every scheduled run starts after
 00:05 UTC. Do not `job run-now refresh pump` between 00:00 and 00:05 UTC. PUMP's nightly is about **13.7k RPC calls**
 (curve ~2.4k sweeps, app fee ~4.2k, Mayhem ~1k, PumpSwap USDC ~1k, plus PumpSwap WSOL, Terminal, boundaries and
 prices), **~30 min at the reader's 8 requests/s**. Record the soak nightly's PUMP duration and Alchemy compute units
