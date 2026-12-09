@@ -12,6 +12,7 @@ file. Transactions are full `getTransaction` results (`encoding: json`, `maxSupp
 | `tx/claim_native_sol.json` | a claim of native SOL only (the curve's recipient half): not valued by PumpSwap | `claims-expected.json` |
 | `tx/claim_other_mints.json` | a claim of non-WSOL/USDC mints only: counted, never valued | `claims-expected.json` |
 | `tx/mayhem_sweep_at_<D>T00Z.json` | the Mayhem `SweepFees` at D 00:00:00Z = fees of day D-1 | at 12-04: 723.692702762 SOL (day 12-03); 12-05: 895.673306269 (12-04); 12-06: 758.679873403 (12-05) |
+| `tx/mayhem_sweep_at_2026-10-29T00Z_late.json` | the Mayhem `SweepFees` 4k9aVRSx… (slot 462670885) at 2026-10-29T00:00:04Z, 4 s late, no skipped slot (ruling R35; captured 2026-12-09 for the stage backfill stop) | agent +317.954856909 SOL + 14730-lamport fee = reserved drop 317.954871639 SOL (day 10-28) |
 | `terminal/boundary_<acct>_<D>.json` | each wallet's last successful tx before boundary B(D) (first block at/after D 00:00:00Z) | J5XGH 608435980446 → 627735752956, DoAsx 997075397979 → 1039721010603 lamports |
 | `terminal/sweeps_2026-12-05.json` | the 10 J5XGH sweeps to GKFwoa + 78hoB on 12-05 | 381.742062717 SOL |
 | `terminal/expected.json` | boundaries (slot, signature) and the 12-05 total | **443.687447851 SOL** (ΔJ5XGH 19.2998 + ΔDoAsx 42.6456 + sweeps 381.7421) |

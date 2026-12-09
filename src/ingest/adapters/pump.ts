@@ -569,7 +569,7 @@ const contractRef = (ctx: SourceContext, name: string): VaultRef => ({ name, add
 
 const MAYHEM = 'pump.mayhem_fees_daily';
 const SWEEP_FEES_LOG = 'Program log: Instruction: SweepFees';
-/** The scan after B(d+1): a sweep anywhere in it is found (and refused unless at 00:00:00Z). */
+/** The scan after B(d+1): the day's sweep anywhere in it is accepted (R35), one after 00:00:00Z with an advisory. */
 const MAYHEM_WINDOW_MS = 60_000;
 
 function validateMayhem(p: Record<string, unknown>, ctx?: AdapterValidateContext): string[] {
@@ -588,12 +588,16 @@ interface MayhemSweep {
   wsolAccounts: number;
   agentInflow: bigint;
   fee: number | null;
+  /** The tx's block time (unix seconds) and how many seconds after the day boundary's 00:00:00Z it is (R35). */
+  blockTime: number;
+  lateSeconds: number;
 }
 
 /**
  * The lamports one SweepFees took out of the reserved recipients and their WSOL accounts (each WSOL account's lamport
- * fall must equal its WSOL fall: the wrapped SOL is its lamports). The tx must be signed by the agent at exactly
- * `atSec` (00:00:00Z); a reserved account missing from it, or one that gains, fails the read. R18: the agent must receive
+ * fall must equal its WSOL fall: the wrapped SOL is its lamports). The tx must be signed by the agent with a block time
+ * in [`atSec` (00:00:00Z), `atSec` + 60 s) (R35: the agent signs at about 00:00:00Z, once 4 s late; outside that, or
+ * with no block time, the read fails); a reserved account missing from it, or one that gains, fails the read. R18: the agent must receive
  * exactly the reserved set's lamport drop (its WSOL accounts' rent included), less the tx fee when the agent pays it
  * (key 0); any other inflow fails the read naming the tx.
  */
@@ -601,10 +605,11 @@ function measureSweep(tx: SolanaFullTx, day: string, atSec: number, agent: strin
   const sig = tx.transaction.signatures[0]!;
   const what = `the Mayhem SweepFees for ${day} (${sig})`;
   if (!signersOf(tx).includes(agent)) throw new Error(`pump: ${what} is not signed by the agent ${agent}`);
-  if (tx.blockTime !== atSec) {
+  const blockTime = tx.blockTime;
+  if (!(typeof blockTime === 'number' && blockTime >= atSec && blockTime < atSec + MAYHEM_WINDOW_MS / 1000)) {
     throw new Error(
-      `pump: ${what} is at ${typeof tx.blockTime === 'number' ? isoSec(tx.blockTime) : 'no block time'}, not ${isoSec(atSec)} ` +
-        '(a skipped slot at 00:00:00Z can cause this: no block was produced in that second, so the sweep landed in the next one; check the chain before treating it as late)',
+      `pump: ${what} is at ${typeof blockTime === 'number' ? isoSec(blockTime) : 'no block time'}, not in [${isoSec(atSec)}, +${MAYHEM_WINDOW_MS / 1000} s) ` +
+        '(R35: the day\'s sweep may be up to 60 s late; one outside that cannot be assigned to the day)',
     );
   }
   const balances = lamportBalances(tx);
@@ -670,7 +675,7 @@ function measureSweep(tx: SolanaFullTx, day: string, atSec: number, agent: strin
   } else if (agentInflow !== lamportDrop) {
     throw new Error(`pump: ${what}: the agent ${agent} received ${agentInflow} lamports, not the reserved set's lamport drop ${lamportDrop} (the fee payer is ${payer}) (R18)`);
   }
-  return { signature: sig, slot: tx.slot, reserved: total, wsol, wsolAccounts: owners.size, agentInflow, fee: typeof fee === 'number' ? fee : null };
+  return { signature: sig, slot: tx.slot, reserved: total, wsol, wsolAccounts: owners.size, agentInflow, fee: typeof fee === 'number' ? fee : null, blockTime, lateSeconds: blockTime - atSec };
 }
 
 /**
@@ -756,13 +761,17 @@ function measureUsdcSweep(tx: SolanaFullTx, day: string, agent: string, reserved
 /**
  * Mayhem mode's protocol fees per closed UTC day (scoping d-uncovered-fees.md §1.1). Mayhem trades pay their protocol fee
  * to the 8 reserved fee recipients (pump Global `reserved_fee_recipients`, checked against the config every run), their
- * WSOL accounts and their USDC accounts; the agent drains the SOL with one `SweepFees` tx it signs at exactly 00:00:00Z,
- * and the USDC with a SweepFees seconds later (R34), so the sweeps at (d+1) 00:00Z hold day d's fees. The window is the
+ * WSOL accounts and their USDC accounts; the agent drains the SOL with one `SweepFees` tx it signs at about 00:00:00Z
+ * (R35: up to 60 s late accepted), and the USDC with a SweepFees seconds later (R34), so the sweeps at (d+1) 00:00Z hold
+ * day d's fees. The window is the
  * agent's successful txs in [B(d+1), boundary at (d+1) 00:01:00Z), every one read. Each SweepFees there is classified:
  * - SOL part: exactly one must change the lamports or WSOL of the reserved set (any change counts, R29); its value =
  *   Σ the lamport fall of the reserved recipients and their WSOL accounts (the agent receives it less the tx fee it
- *   pays, R18), at day d's mean SOL price. None (even with USDC sweeps), more than one, one not at 00:00:00Z, or an agent
- *   inflow other than that fails the read naming the day (a missed sweep would merge two days), never 0.
+ *   pays, R18), at day d's mean SOL price. None (even with USDC sweeps), more than one, one outside [00:00:00Z, +60 s),
+ *   or an agent inflow other than that fails the read naming the day (a missed sweep would merge two days), never 0. One
+ *   after 00:00:00Z (R35) is the day's, with `late_seconds` in the slice (omitted when on time, as `noop_sweeps`) and
+ *   the advisory `pump:mayhem_late_sweep:<day>`: each sweep collects everything since the previous one, so a late sweep
+ *   only moves its few seconds of fees between adjacent days.
  * - USDC part (R34): Σ, over every SweepFees changing the reserved recipients' USDC accounts (by owner and mint), their
  *   USDC fall at par; per tx it must equal the agent's USDC gain exactly, else the read fails naming the tx. A tx moving
  *   both is counted by both parts. In the slice as `usdc_sweeps` {count, usdc, usdc_raw, signatures}.
@@ -849,13 +858,23 @@ async function mayhemFeesDaily(ctx: SourceContext, params: Record<string, unknow
     points.push({
       day, value: sol * price + usdcUsd, amount: usdcRaw === 0n ? sol : sol + usdcUsd / price,
       slice: {
-        basis: 'sweep_fees', signature: s.signature, slot: s.slot, block_time: isoSec(atMs / 1000),
+        basis: 'sweep_fees', signature: s.signature, slot: s.slot, block_time: isoSec(s.blockTime),
+        ...(s.lateSeconds > 0 ? { late_seconds: s.lateSeconds } : {}),
         reserved_decrease_lamports: lamportsJson(s.reserved, 'reserved decrease'), wsol_lamports: lamportsJson(s.wsol, 'WSOL decrease'), wsol_accounts: s.wsolAccounts,
         agent_inflow_lamports: lamportsJson(s.agentInflow, 'agent inflow'), tx_fee_lamports: s.fee, scanned_txs: rows.length, window_slots: [from.slot, until.slot],
         usdc_sweeps: { count: usdc.length, usdc: usdcUsd, usdc_raw: rawJson(usdcRaw, 'USDC swept'), signatures: usdc.map((u) => u.signature) },
         ...(noops.length > 0 ? { noop_sweeps: noops.length, noop_signatures: noops } : {}),
       },
     });
+    if (s.lateSeconds > 0) {
+      warnings.push({
+        dedupeKey: `pump:mayhem_late_sweep:${day}`,
+        detail: {
+          day, signature: s.signature, block_time: isoSec(s.blockTime), late_seconds: s.lateSeconds,
+          note: 'the SOL SweepFees landed after 00:00:00Z but inside the 60 s window: counted as the day\'s (R35); its seconds of fees belong to the next day, totals conserved',
+        },
+      });
+    }
     if (noops.length > 0) {
       warnings.push({
         dedupeKey: `pump:mayhem_noop_sweep:${day}`,
@@ -864,7 +883,8 @@ async function mayhemFeesDaily(ctx: SourceContext, params: Record<string, unknow
     }
     const usdcNote = usdc.length > 0 ? ` + ${usdcUsd} USDC in ${usdc.length} USDC sweep${usdc.length === 1 ? '' : 's'} (${usdc.map((u) => u.signature.slice(0, 8)).join(', ')})` : ' + no USDC sweep';
     const noopNote = noops.length > 0 ? `; ${noops.length} no-op SweepFees ignored (${noops.map((n) => n.slice(0, 8)).join(', ')})` : '';
-    read.push(`${day} tx ${s.signature.slice(0, 8)} ${s.reserved} lamports (agent nets ${s.agentInflow}, fee ${s.fee ?? '?'})${usdcNote}${noopNote}`);
+    const lateNote = s.lateSeconds > 0 ? ` at ${isoSec(s.blockTime)}, ${s.lateSeconds} s late (R35)` : '';
+    read.push(`${day} tx ${s.signature.slice(0, 8)} ${s.reserved} lamports${lateNote} (agent nets ${s.agentInflow}, fee ${s.fee ?? '?'})${usdcNote}${noopNote}`);
   }
 
   const left = plan.remaining > 0 ? `; ${plan.remaining} missing day${plan.remaining === 1 ? '' : 's'} left for later runs (max_scan_days)` : '';
@@ -874,7 +894,7 @@ async function mayhemFeesDaily(ctx: SourceContext, params: Record<string, unknow
     points,
     token: SOL_TOKEN,
     detail:
-      `pump mayhem fees (the reserved recipients' SOL fall in ${agent}'s SweepFees at 00:00:00Z the next day at the day's mean SOL price + their USDC fall in its SweepFees of the next 60 s at par; ` +
+      `pump mayhem fees (the reserved recipients' SOL fall in ${agent}'s SweepFees at about 00:00:00Z the next day (up to 60 s late, R35) at the day's mean SOL price + their USDC fall in its SweepFees of the next 60 s at par; ` +
       `amount in SOL = value / price): days ${list(points.map((p) => p.day))}; ` +
       `already stored: ${list(plan.stored)}${left}${plan.note}${miss}; ${list(read)}; reserved list = Global at slot ${slot}; ${reader.stats.requests} RPC requests`,
     ...(warnings.length > 0 ? { warnings } : {}),
@@ -1563,7 +1583,7 @@ export const pumpAdapters: AdapterDef[] = [
       'global: contract name (pump Global), reserved: the 8 reserved fee recipient contract names in Global order (reserved_fee_recipient, then reserved_fee_recipients), ' +
       `agent: contract name (the SweepFees signer), valid_from: ISO instant of the line's first day (days starting before it are not written), price_ref: ${SOL_REF}, days? (3; a backfill's --backfill-days instead), max_scan_days? (1..400, default 3), ` +
       'rpc_url_env? (ORION_SOL_RPC_URL). Per day d, from the agent\'s SweepFees txs of the 60 s after (d+1) 00:00:00Z: the one that changes the lamports or WSOL of ' +
-      'the reserved set (none, two, one not at 00:00:00Z, or an agent inflow other than its drop less its tx fee fails): Σ the lamport fall of the reserved recipients ' +
+      'the reserved set (none, two, one outside [00:00:00Z, +60 s), or an agent inflow other than its drop less its tx fee fails; one after 00:00:00Z is counted with an advisory, R35): Σ the lamport fall of the reserved recipients ' +
       'and their WSOL accounts, at day d\'s mean SOL price; plus, at par, Σ the USDC fall of the reserved recipients\' USDC accounts in every SweepFees that changes ' +
       'them (each must equal the agent\'s USDC gain, else the run fails); SweepFees that change neither are no-op re-sweeps: ignored, counted and warned. ' +
       'amount = value ÷ the day\'s mean SOL price (a SOL-equivalent, not SOL moved).',

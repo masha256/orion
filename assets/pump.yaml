@@ -61,7 +61,7 @@ contracts:
   mayhem_reserved_6: "Fh9HmeLNUMVCvejxCtCL2DbYaRyBFVJ5xrWkLnMH6fdk"
   mayhem_reserved_7: "463MEnMeGyJekNZFQSTUABBEbLnvMTALbT6ZmsxAbAdq"
   mayhem_reserved_8: "6AUH3WEHucYZyC61hqpqYUWVto5qA5hjHuNQ32GNnNxA"
-  mayhem_agent: "Gygj9QQby4j2jryqyqBHvLP7ctv2SaANgh4sCb69BUpA" # the Mayhem agent's trading wallet; signs the daily SweepFees at 00:00:00Z
+  mayhem_agent: "Gygj9QQby4j2jryqyqBHvLP7ctv2SaANgh4sCb69BUpA" # the Mayhem agent's trading wallet; signs the daily SweepFees at about 00:00:00Z (R35: up to 60 s late accepted)
   # Terminal: its fee wallet sweeps 50/50 to treasury and buyback and tops up the cashback float.
   terminal_fee: "J5XGHmzrRmnYWbmw45DbYkdZAU2bwERFZ11qCDXPvFB5"
   terminal_cashback: "DoAsxPQgiyAxyaJNvpAAUb2ups6rbJRdYrCPyWxwRxBb"

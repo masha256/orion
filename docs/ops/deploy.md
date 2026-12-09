@@ -1383,7 +1383,7 @@ before it reads a line. Step 3 writes those hours first; the runner's cheapest-f
 lines most likely still first-fetched by a nightly, so the earlier step 3 starts, the less the nightly does.
 
 **Nightly schedule and budget.** The nightly slot is 00:45 UTC on prod and 02:45 UTC on stage (`schedule.yaml`); the
-hourly `levels` job reads levels only, no pump flow. Mayhem's day d is the agent's one SOL `SweepFees` tx at (d+1) 00:00:00Z
+hourly `levels` job reads levels only, no pump flow. Mayhem's day d is the agent's one SOL `SweepFees` tx at about (d+1) 00:00:00Z (up to 60 s late, ruling R35)
 plus its USDC `SweepFees` seconds later (ruling R34), read in the agent's txs of the next 60 s, so the read needs that window finalized: every scheduled run starts after
 00:05 UTC. Do not `job run-now refresh pump` between 00:00 and 00:05 UTC. PUMP's nightly is about **13.7k RPC calls**
 (curve ~2.4k sweeps, app fee ~4.2k, Mayhem ~1k, PumpSwap USDC ~1k, plus PumpSwap WSOL, Terminal, boundaries and
@@ -1437,10 +1437,12 @@ complete queue nothing. The script also STOPs before queueing while a pump backf
    cashback, subtracted), `pump:terminal_negative:<day>` (cashback above the day's fees, written as measured),
    `pump:terminal_forward_without_swap:<day>` (a USDC forward with no swap before it, R31: its USDC stays in the
    direct-USDC residual), `pumpswap:unmatched_claims:<day>` (claims to another destination excluded),
-   `pump:app_fee_excluded_inflow:<day>` (treasury top-up and reward payouts excluded) and
+   `pump:app_fee_excluded_inflow:<day>` (treasury top-up and reward payouts excluded),
    `pump:mayhem_noop_sweep:<day>` (a Mayhem `SweepFees` moving neither SOL nor USDC of the reserved set; since R34 the
-   daily USDC sweep is counted in `usdc_sweeps` and raises nothing, so this one is now rare). Read them and ack with the
-   note "R6 backfill: <what it is>". A failed line goes to the thread.
+   daily USDC sweep is counted in `usdc_sweeps` and raises nothing, so this one is now rare) and
+   `pump:mayhem_late_sweep:<day>` (the day's SOL `SweepFees` landed after 00:00:00Z but within 60 s, ruling R35: counted
+   as the day's, `late_seconds` in the row; seen on 10-28, 4 s late; a sweep 60 s or more late still fails the day).
+   Read them and ack with the note "R6 backfill: <what it is>". A failed line goes to the thread.
 
 **Soak (stage):** one scheduled nightly on the tag with no failed source, each of the six lines and the burn pair written
 for yesterday, the nightly's PUMP duration and RPC calls recorded (budget above), and the **daemon RSS** recorded during
