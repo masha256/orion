@@ -1364,6 +1364,24 @@ proof, `docs/superpowers/notes/2026-12-08-orion-phase3-r6-proof.md`; gate `tools
 **Prerequisites:** merge and tag on `main`, `scripts/release/build.sh <tag>`; the block's scripts run from a checkout of
 the tag (`T`). A normal deploy, staging first, one scheduled nightly soak, then prod on Mike's go.
 
+**Sunday `staging_refresh`.** There is no migration, so both envs stay on the same schema and `staging_refresh` (Sunday
+10:30 UTC, stage only) does **not** refuse a prod dump: **no Sunday 10:30 UTC between the stage switch and the end of
+prod's step 3** (the next ones are 2026-12-13 and 2026-12-20). A refresh in that span copies prod's whole state onto
+stage: stage loses its R6 backfill (the six lines' rows and cursors), its purge results and its soak baseline, and gets
+back prod's `flow_usd.llama_revenue` rows and DefiLlama-filled burn days. As in R2, there is no way to pause
+`staging_refresh` (orion-remote has `job run-now` only; an asset pause is per asset, ruling R35): plan the span around
+it (stage's ~2-day backfill, one soak nightly and prod's ~2-day backfill fit between two Sundays only when stage starts
+right after a Sunday's refresh), or, if one does fall there, let it run and redo stage afterwards:
+`r6-backfill.sh stage` again (it is rerunnable; the purges run again on the restored rows), then steps 4-5 with fresh
+`before/` (from prod's restored state on stage, before the rerun) and `after/`, and the soak nightly again.
+
+**Deploy timing.** Deploy **right after a scheduled nightly** of the env (inside its deploy window below) and start
+step 3 at once. A nightly reads every revenue line that has no cursor yet as a first fetch (90 days, capped at
+`max_scan_days`): its oldest missing days (from the line's first day, 10-17) plus yesterday, and the SOL lines ask the
+price writer for every SOL hour of that span, so the nightly fills **~1.3k SOL price hours itself** (10-17 -> now)
+before it reads a line. Step 3 writes those hours first; the runner's cheapest-first order leaves curve and app as the
+lines most likely still first-fetched by a nightly, so the earlier step 3 starts, the less the nightly does.
+
 **Nightly schedule and budget.** The nightly slot is 00:45 UTC on prod and 02:45 UTC on stage (`schedule.yaml`); the
 hourly `levels` job reads levels only, no pump flow. Mayhem's day d is the agent's one SOL `SweepFees` tx at (d+1) 00:00:00Z
 plus its USDC `SweepFees` seconds later (ruling R34), read in the agent's txs of the next 60 s, so the read needs that window finalized: every scheduled run starts after
@@ -1425,8 +1443,11 @@ complete queue nothing. The script also STOPs before queueing while a pump backf
    note "R6 backfill: <what it is>". A failed line goes to the thread.
 
 **Soak (stage):** one scheduled nightly on the tag with no failed source, each of the six lines and the burn pair written
-for yesterday, the nightly's PUMP duration and RPC calls recorded (budget above). The soak cron's "known queue" line
-names PUMP's moves (revenue by line, coverage, holder flow, window label, provenance); the 12 others must match prod.
+for yesterday, the nightly's PUMP duration and RPC calls recorded (budget above), and the **daemon RSS** recorded during
+step 3's largest step (curve or app fee; `ps -o rss= -p <daemon pid>` on the host, or the host's memory graph) and during
+the soak nightly. The jobs run inside the daemon's own process (no child process, no heap limit set); the reader keeps
+no tx reply past its use (it reads uncached), so RSS should stay flat across a step, and a steady climb goes to the
+thread. The soak cron's "known queue" line names PUMP's moves (revenue by line, coverage, holder flow, window label, provenance); the 12 others must match prod.
 **Acceptance (dev-only, offline, controller):** `tools/phase3-proof/r6_acceptance.py <saved rows> <saved DefiLlama pump
 dailyRevenue> <FROM..TO> [--usdc-scan <AT8Sy scan>]` (README "R6").
 
