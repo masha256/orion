@@ -1,115 +1,975 @@
 {
- "_comment": "Phase 3 R6 release gate (PUMP revenue first-party), SKELETON: PUMP paths only (the 12 other assets have no entry and must be byte-identical; every stored PUMP price hour identical except the refilled 2026-11-30T06:00). Every entry is a todo placeholder (inert: allows nothing, listed as WARN todo); Task 10 replaces them with exact paths from the prod-copy proof, each value-pinned or bounded to the table Mike signs. Classes: F flows (revenue, cost, gross profit, holders, holder flow, protocol), Y yields/multiples/per-token/growth over those flows, L labels (priceBasis, provenance, flags, checks, notes), W the window label.",
+ "_comment": "Phase 3 R6 release gate (Task 10, RET-273), from the prod-copy proof: copy of prod at orion-2026.12.07.1 (6066d48) vs the branch (proof-new-e98d8cc, then 858fb45; Terminal/Mayhem re-measured at dc0a230 in rerun 2), R28 window 2026-12-01..07 backfilled, burn pair refilled and purged, D 2026-12-06 and D-91 2026-09-06. PUMP only: one entry per exact path the PUMP flatdiff showed (old vs new after backfill + purge, and old vs new before it; 219 paths over the four diffs; no wildcard, so no two entries overlap). Config strings (ids, labels, methods, settlement, started, source types, notes, provenance sources) are value-pinned where the proof's value is today's config; removals are pinned absent; every number is unbounded: the copy held only the R28 window, so revenue at D was null there and no headline ratio could be derived; the signed table from stage is the check (deploy.md R6 step 4: a path outside these entries stops the block). The 12 other assets have no entry and must be byte-identical (0 diffs at D and D-91 in the proof).",
  "pump": [
   {
-   "glob": "incomeStatement.revenue.*",
-   "todo": true,
-   "reason": "R6 class F (flows): revenue becomes six measured on-chain lines (curve, pumpswap_sol, pumpswap_usdc, app, mayhem, terminal; Orion's SOL/USD) instead of DefiLlama flow_usd.llama_revenue; ~87% of DefiLlama's total at scoping; each line from its started day (\"N of 91\"). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.costOfRevenue.lines[id=creators].notMeasured",
+   "new": "creator fees: per-creator vaults; the curve rate is creator-set 30-100 bps and PumpSwap's is tiered per pool",
+   "reason": "R6 class L: creator and LP fees stay not_measured with the R6 reasons (Mike's Q3); value-pinned; value-pinned to the proof"
   },
   {
-   "glob": "incomeStatement.costOfRevenue.*",
-   "todo": true,
-   "reason": "R6 class F: creator and LP fee lines not_measured (reasons stated) over the new revenue. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.costOfRevenue.lines[id=lps].notMeasured",
+   "new": "PumpSwap LP fees stay in each pool's reserves; rates tiered per pool by market cap",
+   "reason": "R6 class L: creator and LP fees stay not_measured with the R6 reasons (Mike's Q3); value-pinned; value-pinned to the proof"
   },
   {
-   "glob": "incomeStatement.grossProfit.*",
-   "todo": true,
-   "reason": "R6 class F: gross profit follows the new revenue. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.dilution.supply.burnedPerYear",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
   },
   {
-   "glob": "incomeStatement.holders.*",
-   "todo": true,
-   "reason": "R6 class F: the buyback line (flow_usd.buyback, the supply drop) loses its DefiLlama-filled days before 2026-10-17 (purge --until 2026-10-17) and gains the 11-30 row (the refilled PUMP price hour). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.dilution.supply.netPct",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
   },
   {
-   "glob": "incomeStatement.holderFlow.*",
-   "todo": true,
-   "reason": "R6 class F: holder flow over the purged burn history (short window until 2027-01-15, or null: Task 8's open product question). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.dilution.supply.netPerYear",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
   },
   {
-   "glob": "incomeStatement.protocol.*",
-   "todo": true,
-   "reason": "R6 class F: the protocol remainder follows the new revenue and holder lines. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.flags[2]",
+   "absent": "new",
+   "old": "third_party: revenue.protocol",
+   "reason": "R6 class L: the third_party flag on revenue.protocol goes with DefiLlama's revenue; removed (pinned absent in new)"
   },
   {
-   "glob": "incomeStatement.unreconciled.*",
-   "todo": true,
-   "reason": "R6 class F: unreconciled over the new revenue; pin the proof's value. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.holderFlow.byBucket.burn.fromRevenue",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
   },
   {
-   "glob": "incomeStatement.ratios.*",
-   "todo": true,
-   "reason": "R6 class F: payout ratio / take rate over the new revenue and burn. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.holderFlow.byBucket.burn.gross",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
   },
   {
-   "glob": "incomeStatement.yields.*",
-   "todo": true,
-   "reason": "R6 class Y: yields over the new holder flow (same price and market cap). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.holderFlow.byBucket.burn.net",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
   },
   {
-   "glob": "incomeStatement.multiples.*",
-   "todo": true,
-   "reason": "R6 class Y: multiples over the new revenue / holder flow. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.holderFlow.fromRevenue",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
   },
   {
-   "glob": "incomeStatement.perToken.*",
-   "todo": true,
-   "reason": "R6 class Y: per-token revenue / holder flow over the new flows (supply unchanged). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.holderFlow.gross",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
   },
   {
-   "glob": "incomeStatement.growth.*",
-   "todo": true,
-   "reason": "R6 class Y: growth over the new revenue (follow the R43 lesson: abs + rel if forced). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.holderFlow.growth.annualized",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
   },
   {
-   "glob": "incomeStatement.window",
-   "todo": true,
-   "reason": "R6 class W: the window label from history_start 2026-10-17. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.holderFlow.growth.change",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
   },
   {
-   "glob": "incomeStatement.window.*",
-   "todo": true,
-   "reason": "R6 class W: window daysMeasured / since from history_start 2026-10-17. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.holderFlow.growth.current",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
   },
   {
-   "glob": "incomeStatement.priceBasis.*",
-   "todo": true,
-   "reason": "R6 class L: price basis labels of the new SOL-priced and USDC lines. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.holderFlow.growth.note",
+   "new": "not meaningful: the prior window starts before 2026-10-17",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; value-pinned to the proof"
   },
   {
-   "glob": "incomeStatement.provenance.*",
-   "todo": true,
-   "reason": "R6 class L: provenance methods / sources (pump.* adapters, contract_state / log_scan rungs) and no third-party entry. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.holderFlow.growth.prior",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
   },
   {
-   "glob": "incomeStatement.flags",
-   "todo": true,
-   "reason": "R6 class L: flags of the new statement (third-party flag removed). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.holderFlow.lines[id=buyback].gross",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
   },
   {
-   "glob": "incomeStatement.flags*",
-   "todo": true,
-   "reason": "R6 class L: flags of the new statement (third-party flag removed). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.holderFlow.lines[id=buyback].growth.annualized",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
   },
   {
-   "glob": "incomeStatement.checks",
-   "todo": true,
-   "reason": "R6 class L: checks of the new statement. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.holderFlow.lines[id=buyback].growth.change",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
   },
   {
-   "glob": "incomeStatement.checks*",
-   "todo": true,
-   "reason": "R6 class L: checks of the new statement's fields. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.holderFlow.lines[id=buyback].growth.current",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
   },
   {
-   "glob": "notes",
-   "todo": true,
-   "reason": "R6 class L: report notes of the new statement (coverage, started days, growth not meaningful). TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.holderFlow.lines[id=buyback].growth.note",
+   "new": "not meaningful: the prior window starts before 2026-10-17",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; value-pinned to the proof"
   },
   {
-   "glob": "notes*",
-   "todo": true,
-   "reason": "R6 class L: report notes of the new statement. TODO (Task 10, controller): replace with the exact paths the prod-copy proof's first flatdiff run shows, each value-pinned or bounded to the signed table, then drop the todo flag"
+   "glob": "incomeStatement.holderFlow.lines[id=buyback].growth.prior",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=buyback].net",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.lines[id=buyback].priceBasis",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
+  },
+  {
+   "glob": "incomeStatement.holderFlow.net",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
+  },
+  {
+   "glob": "incomeStatement.holders.annualized",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
+  },
+  {
+   "glob": "incomeStatement.holders.byBucket.burn.annualized",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
+  },
+  {
+   "glob": "incomeStatement.holders.growth.annualized",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
+  },
+  {
+   "glob": "incomeStatement.holders.growth.change",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
+  },
+  {
+   "glob": "incomeStatement.holders.growth.current",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
+  },
+  {
+   "glob": "incomeStatement.holders.growth.note",
+   "new": "not meaningful: the prior window starts before 2026-10-17",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.holders.growth.prior",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=buyback].annualized",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=buyback].gross",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=buyback].growth.annualized",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=buyback].growth.change",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=buyback].growth.current",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=buyback].growth.note",
+   "new": "not meaningful: the prior window starts before 2026-10-17",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=buyback].growth.prior",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=buyback].net",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=buyback].note",
+   "new": "half of the curve, PumpSwap and Terminal protocol fees buys PUMP and burns it (supply drop)",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.holders.lines[id=buyback].priceBasis",
+   "reason": "R6 class F: the burn pair's DefiLlama-filled days before 2026-10-18 are purged (R13), so the burn window is short and holder flow is blank until 2027-01-15 (Mike, R25); the buyback note and price basis follow the on-chain rows; unbounded"
+  },
+  {
+   "glob": "incomeStatement.multiples.mcapToRevenue",
+   "reason": "R6 class Y: payout ratio, mcap/revenue, per-token revenue and unreconciled over the new revenue (same price and supply); unbounded"
+  },
+  {
+   "glob": "incomeStatement.perToken.perTokenFdv.revenue",
+   "reason": "R6 class Y: payout ratio, mcap/revenue, per-token revenue and unreconciled over the new revenue (same price and supply); unbounded"
+  },
+  {
+   "glob": "incomeStatement.perToken.revenue",
+   "reason": "R6 class Y: payout ratio, mcap/revenue, per-token revenue and unreconciled over the new revenue (same price and supply); unbounded"
+  },
+  {
+   "glob": "incomeStatement.protocol.annualized",
+   "reason": "R6 class F: the protocol remainder follows the new revenue and the purged burn history; unbounded"
+  },
+  {
+   "glob": "incomeStatement.protocol.growth.annualized",
+   "reason": "R6 class F: the protocol remainder follows the new revenue and the purged burn history; unbounded"
+  },
+  {
+   "glob": "incomeStatement.protocol.growth.change",
+   "reason": "R6 class F: the protocol remainder follows the new revenue and the purged burn history; unbounded"
+  },
+  {
+   "glob": "incomeStatement.protocol.growth.current",
+   "reason": "R6 class F: the protocol remainder follows the new revenue and the purged burn history; unbounded"
+  },
+  {
+   "glob": "incomeStatement.protocol.growth.note",
+   "new": "not meaningful: the prior window starts before 2026-10-17",
+   "reason": "R6 class F: the protocol remainder follows the new revenue and the purged burn history; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.protocol.growth.prior",
+   "reason": "R6 class F: the protocol remainder follows the new revenue and the purged burn history; unbounded"
+  },
+  {
+   "glob": "incomeStatement.protocol.lines[id=remainder].annualized",
+   "reason": "R6 class F: the protocol remainder follows the new revenue and the purged burn history; unbounded"
+  },
+  {
+   "glob": "incomeStatement.protocol.lines[id=remainder].growth.annualized",
+   "reason": "R6 class F: the protocol remainder follows the new revenue and the purged burn history; unbounded"
+  },
+  {
+   "glob": "incomeStatement.protocol.lines[id=remainder].growth.change",
+   "reason": "R6 class F: the protocol remainder follows the new revenue and the purged burn history; unbounded"
+  },
+  {
+   "glob": "incomeStatement.protocol.lines[id=remainder].growth.current",
+   "reason": "R6 class F: the protocol remainder follows the new revenue and the purged burn history; unbounded"
+  },
+  {
+   "glob": "incomeStatement.protocol.lines[id=remainder].growth.note",
+   "new": "not meaningful: the prior window starts before 2026-10-17",
+   "reason": "R6 class F: the protocol remainder follows the new revenue and the purged burn history; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.protocol.lines[id=remainder].growth.prior",
+   "reason": "R6 class F: the protocol remainder follows the new revenue and the purged burn history; unbounded"
+  },
+  {
+   "glob": "incomeStatement.protocol.lines[id=remainder].priceBasis",
+   "reason": "R6 class F: the protocol remainder follows the new revenue and the purged burn history; unbounded"
+  },
+  {
+   "glob": "incomeStatement.provenance.methods.derived",
+   "reason": "R6 class L: provenance: the six pump.* adapters (contract_state / log_scan) replace third_party:api.llama.fi; no third-party entry left; unbounded"
+  },
+  {
+   "glob": "incomeStatement.provenance.methods.disclosed",
+   "reason": "R6 class L: provenance: the six pump.* adapters (contract_state / log_scan) replace third_party:api.llama.fi; no third-party entry left; unbounded"
+  },
+  {
+   "glob": "incomeStatement.provenance.methods.measured",
+   "reason": "R6 class L: provenance: the six pump.* adapters (contract_state / log_scan) replace third_party:api.llama.fi; no third-party entry left; unbounded"
+  },
+  {
+   "glob": "incomeStatement.provenance.sources[0]",
+   "new": "contract_state:pump.curve_fees_daily",
+   "reason": "R6 class L: provenance: the six pump.* adapters (contract_state / log_scan) replace third_party:api.llama.fi; no third-party entry left; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.provenance.sources[1]",
+   "new": "contract_state:pump.terminal_fees_daily",
+   "reason": "R6 class L: provenance: the six pump.* adapters (contract_state / log_scan) replace third_party:api.llama.fi; no third-party entry left; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.provenance.sources[2]",
+   "new": "contract_state:solana.supply_burn_daily",
+   "reason": "R6 class L: provenance: the six pump.* adapters (contract_state / log_scan) replace third_party:api.llama.fi; no third-party entry left; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.provenance.sources[3]",
+   "new": "log_scan:pump.app_fees_daily",
+   "reason": "R6 class L: provenance: the six pump.* adapters (contract_state / log_scan) replace third_party:api.llama.fi; no third-party entry left; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.provenance.sources[4]",
+   "new": "log_scan:pump.mayhem_fees_daily",
+   "reason": "R6 class L: provenance: the six pump.* adapters (contract_state / log_scan) replace third_party:api.llama.fi; no third-party entry left; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.provenance.sources[5]",
+   "new": "log_scan:pump.pumpswap_fees_daily",
+   "reason": "R6 class L: provenance: the six pump.* adapters (contract_state / log_scan) replace third_party:api.llama.fi; no third-party entry left; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.provenance.thirdParty",
+   "new": [],
+   "reason": "R6 class L: provenance: the six pump.* adapters (contract_state / log_scan) replace third_party:api.llama.fi; no third-party entry left; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.provenance.thirdParty[0]",
+   "absent": "new",
+   "reason": "R6 class L: provenance: the six pump.* adapters (contract_state / log_scan) replace third_party:api.llama.fi; no third-party entry left; removed (pinned absent in new)"
+  },
+  {
+   "glob": "incomeStatement.ratios.payoutRatio",
+   "reason": "R6 class Y: payout ratio, mcap/revenue, per-token revenue and unreconciled over the new revenue (same price and supply); unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.annualized",
+   "reason": "R6 class F: revenue is the sum of the six measured lines (about 89% of DefiLlama's total over 2026-12-01..07, R25: no not_measured line); growth not meaningful before history_start 2026-10-17; unbounded (the copy held only the R28 window); unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.excludedFromExNew",
+   "absent": "new",
+   "reason": "R6 class F: revenue is the sum of the six measured lines (about 89% of DefiLlama's total over 2026-12-01..07, R25: no not_measured line); growth not meaningful before history_start 2026-10-17; unbounded (the copy held only the R28 window); removed (pinned absent in new)"
+  },
+  {
+   "glob": "incomeStatement.revenue.excludedFromExNew[0]",
+   "new": "curve",
+   "reason": "R6 class F: revenue is the sum of the six measured lines (about 89% of DefiLlama's total over 2026-12-01..07, R25: no not_measured line); growth not meaningful before history_start 2026-10-17; unbounded (the copy held only the R28 window); value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.excludedFromExNew[1]",
+   "new": "pumpswap_sol",
+   "reason": "R6 class F: revenue is the sum of the six measured lines (about 89% of DefiLlama's total over 2026-12-01..07, R25: no not_measured line); growth not meaningful before history_start 2026-10-17; unbounded (the copy held only the R28 window); value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.excludedFromExNew[2]",
+   "new": "pumpswap_usdc",
+   "reason": "R6 class F: revenue is the sum of the six measured lines (about 89% of DefiLlama's total over 2026-12-01..07, R25: no not_measured line); growth not meaningful before history_start 2026-10-17; unbounded (the copy held only the R28 window); value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.excludedFromExNew[3]",
+   "new": "app",
+   "reason": "R6 class F: revenue is the sum of the six measured lines (about 89% of DefiLlama's total over 2026-12-01..07, R25: no not_measured line); growth not meaningful before history_start 2026-10-17; unbounded (the copy held only the R28 window); value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.excludedFromExNew[4]",
+   "new": "mayhem",
+   "reason": "R6 class F: revenue is the sum of the six measured lines (about 89% of DefiLlama's total over 2026-12-01..07, R25: no not_measured line); growth not meaningful before history_start 2026-10-17; unbounded (the copy held only the R28 window); value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.excludedFromExNew[5]",
+   "new": "terminal",
+   "reason": "R6 class F: revenue is the sum of the six measured lines (about 89% of DefiLlama's total over 2026-12-01..07, R25: no not_measured line); growth not meaningful before history_start 2026-10-17; unbounded (the copy held only the R28 window); value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.growth.annualized",
+   "reason": "R6 class F: revenue is the sum of the six measured lines (about 89% of DefiLlama's total over 2026-12-01..07, R25: no not_measured line); growth not meaningful before history_start 2026-10-17; unbounded (the copy held only the R28 window); unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.growth.change",
+   "reason": "R6 class F: revenue is the sum of the six measured lines (about 89% of DefiLlama's total over 2026-12-01..07, R25: no not_measured line); growth not meaningful before history_start 2026-10-17; unbounded (the copy held only the R28 window); unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.growth.current",
+   "reason": "R6 class F: revenue is the sum of the six measured lines (about 89% of DefiLlama's total over 2026-12-01..07, R25: no not_measured line); growth not meaningful before history_start 2026-10-17; unbounded (the copy held only the R28 window); unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.growth.note",
+   "new": "not meaningful: the prior window starts before 2026-10-17",
+   "reason": "R6 class F: revenue is the sum of the six measured lines (about 89% of DefiLlama's total over 2026-12-01..07, R25: no not_measured line); growth not meaningful before history_start 2026-10-17; unbounded (the copy held only the R28 window); value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.growth.prior",
+   "reason": "R6 class F: revenue is the sum of the six measured lines (about 89% of DefiLlama's total over 2026-12-01..07, R25: no not_measured line); growth not meaningful before history_start 2026-10-17; unbounded (the copy held only the R28 window); unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.growthExNew",
+   "absent": "new",
+   "reason": "R6 class F: revenue is the sum of the six measured lines (about 89% of DefiLlama's total over 2026-12-01..07, R25: no not_measured line); growth not meaningful before history_start 2026-10-17; unbounded (the copy held only the R28 window); removed (pinned absent in new)"
+  },
+  {
+   "glob": "incomeStatement.revenue.growthExNew.annualized",
+   "reason": "R6 class F: revenue is the sum of the six measured lines (about 89% of DefiLlama's total over 2026-12-01..07, R25: no not_measured line); growth not meaningful before history_start 2026-10-17; unbounded (the copy held only the R28 window); unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.growthExNew.change",
+   "reason": "R6 class F: revenue is the sum of the six measured lines (about 89% of DefiLlama's total over 2026-12-01..07, R25: no not_measured line); growth not meaningful before history_start 2026-10-17; unbounded (the copy held only the R28 window); unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.growthExNew.current",
+   "reason": "R6 class F: revenue is the sum of the six measured lines (about 89% of DefiLlama's total over 2026-12-01..07, R25: no not_measured line); growth not meaningful before history_start 2026-10-17; unbounded (the copy held only the R28 window); unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.growthExNew.note",
+   "new": "not meaningful: the prior window starts before 2026-10-17",
+   "reason": "R6 class F: revenue is the sum of the six measured lines (about 89% of DefiLlama's total over 2026-12-01..07, R25: no not_measured line); growth not meaningful before history_start 2026-10-17; unbounded (the copy held only the R28 window); value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.growthExNew.prior",
+   "reason": "R6 class F: revenue is the sum of the six measured lines (about 89% of DefiLlama's total over 2026-12-01..07, R25: no not_measured line); growth not meaningful before history_start 2026-10-17; unbounded (the copy held only the R28 window); unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=app].annualized",
+   "reason": "R6 class F: the new measured revenue line `app` (flow_usd.app_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=app].coverage",
+   "reason": "R6 class F: the new measured revenue line `app` (flow_usd.app_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=app].daysMeasured",
+   "reason": "R6 class F: the new measured revenue line `app` (flow_usd.app_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=app].growth.annualized",
+   "reason": "R6 class F: the new measured revenue line `app` (flow_usd.app_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=app].growth.change",
+   "reason": "R6 class F: the new measured revenue line `app` (flow_usd.app_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=app].growth.current",
+   "reason": "R6 class F: the new measured revenue line `app` (flow_usd.app_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=app].growth.note",
+   "new": "not meaningful: the prior window starts before 2026-10-17",
+   "reason": "R6 class L: the new measured revenue line `app` (flow_usd.app_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=app].growth.prior",
+   "reason": "R6 class F: the new measured revenue line `app` (flow_usd.app_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=app].id",
+   "new": "app",
+   "reason": "R6 class L: the new measured revenue line `app` (flow_usd.app_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=app].isNew",
+   "new": true,
+   "reason": "R6 class L: the new measured revenue line `app` (flow_usd.app_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=app].label",
+   "new": "app fee, web + mobile (0.45%)",
+   "reason": "R6 class L: the new measured revenue line `app` (flow_usd.app_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=app].method",
+   "new": "measured",
+   "reason": "R6 class L: the new measured revenue line `app` (flow_usd.app_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=app].priceBasis",
+   "reason": "R6 class L: the new measured revenue line `app` (flow_usd.app_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=app].provisionalDays",
+   "reason": "R6 class F: the new measured revenue line `app` (flow_usd.app_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=app].settlement",
+   "new": "daily",
+   "reason": "R6 class L: the new measured revenue line `app` (flow_usd.app_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=app].sourceTypes[0]",
+   "new": "log_scan",
+   "reason": "R6 class L: the new measured revenue line `app` (flow_usd.app_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=app].started",
+   "new": "2026-10-20",
+   "reason": "R6 class L: the new measured revenue line `app` (flow_usd.app_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=app].windowSum",
+   "reason": "R6 class F: the new measured revenue line `app` (flow_usd.app_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=curve].annualized",
+   "reason": "R6 class F: the new measured revenue line `curve` (flow_usd.curve_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=curve].coverage",
+   "reason": "R6 class F: the new measured revenue line `curve` (flow_usd.curve_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=curve].daysMeasured",
+   "reason": "R6 class F: the new measured revenue line `curve` (flow_usd.curve_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=curve].growth.annualized",
+   "reason": "R6 class F: the new measured revenue line `curve` (flow_usd.curve_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=curve].growth.change",
+   "reason": "R6 class F: the new measured revenue line `curve` (flow_usd.curve_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=curve].growth.current",
+   "reason": "R6 class F: the new measured revenue line `curve` (flow_usd.curve_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=curve].growth.note",
+   "new": "not meaningful: the prior window starts before 2026-10-17",
+   "reason": "R6 class L: the new measured revenue line `curve` (flow_usd.curve_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=curve].growth.prior",
+   "reason": "R6 class F: the new measured revenue line `curve` (flow_usd.curve_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=curve].id",
+   "new": "curve",
+   "reason": "R6 class L: the new measured revenue line `curve` (flow_usd.curve_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=curve].isNew",
+   "new": true,
+   "reason": "R6 class L: the new measured revenue line `curve` (flow_usd.curve_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=curve].label",
+   "reason": "R6 class L: the new measured revenue line `curve` (flow_usd.curve_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; this label changed after the proof (RET-273: coverage about 89% over 2026-12-01..07), so it is not value-pinned (tests/assets/pump.ingest.test.ts pins it)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=curve].method",
+   "new": "measured",
+   "reason": "R6 class L: the new measured revenue line `curve` (flow_usd.curve_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=curve].priceBasis",
+   "reason": "R6 class L: the new measured revenue line `curve` (flow_usd.curve_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=curve].provisionalDays",
+   "reason": "R6 class F: the new measured revenue line `curve` (flow_usd.curve_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=curve].settlement",
+   "new": "daily",
+   "reason": "R6 class L: the new measured revenue line `curve` (flow_usd.curve_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=curve].sourceTypes[0]",
+   "new": "contract_state",
+   "reason": "R6 class L: the new measured revenue line `curve` (flow_usd.curve_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=curve].started",
+   "new": "2026-10-17",
+   "reason": "R6 class L: the new measured revenue line `curve` (flow_usd.curve_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=curve].windowSum",
+   "reason": "R6 class F: the new measured revenue line `curve` (flow_usd.curve_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=mayhem].annualized",
+   "reason": "R6 class F: the new measured revenue line `mayhem` (flow_usd.mayhem_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=mayhem].coverage",
+   "reason": "R6 class F: the new measured revenue line `mayhem` (flow_usd.mayhem_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=mayhem].daysMeasured",
+   "reason": "R6 class F: the new measured revenue line `mayhem` (flow_usd.mayhem_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=mayhem].growth.annualized",
+   "reason": "R6 class F: the new measured revenue line `mayhem` (flow_usd.mayhem_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=mayhem].growth.change",
+   "reason": "R6 class F: the new measured revenue line `mayhem` (flow_usd.mayhem_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=mayhem].growth.current",
+   "reason": "R6 class F: the new measured revenue line `mayhem` (flow_usd.mayhem_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=mayhem].growth.note",
+   "new": "not meaningful: the prior window starts before 2026-10-17",
+   "reason": "R6 class L: the new measured revenue line `mayhem` (flow_usd.mayhem_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=mayhem].growth.prior",
+   "reason": "R6 class F: the new measured revenue line `mayhem` (flow_usd.mayhem_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=mayhem].id",
+   "new": "mayhem",
+   "reason": "R6 class L: the new measured revenue line `mayhem` (flow_usd.mayhem_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=mayhem].isNew",
+   "new": true,
+   "reason": "R6 class L: the new measured revenue line `mayhem` (flow_usd.mayhem_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=mayhem].label",
+   "new": "Mayhem-mode fees (the reserved recipients' daily sweep to the Mayhem agent's wallet)",
+   "reason": "R6 class L: the new measured revenue line `mayhem` (flow_usd.mayhem_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=mayhem].method",
+   "new": "measured",
+   "reason": "R6 class L: the new measured revenue line `mayhem` (flow_usd.mayhem_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=mayhem].priceBasis",
+   "reason": "R6 class L: the new measured revenue line `mayhem` (flow_usd.mayhem_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=mayhem].provisionalDays",
+   "reason": "R6 class F: the new measured revenue line `mayhem` (flow_usd.mayhem_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=mayhem].settlement",
+   "new": "daily",
+   "reason": "R6 class L: the new measured revenue line `mayhem` (flow_usd.mayhem_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=mayhem].sourceTypes[0]",
+   "new": "log_scan",
+   "reason": "R6 class L: the new measured revenue line `mayhem` (flow_usd.mayhem_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=mayhem].started",
+   "new": "2026-10-17",
+   "reason": "R6 class L: the new measured revenue line `mayhem` (flow_usd.mayhem_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=mayhem].windowSum",
+   "reason": "R6 class F: the new measured revenue line `mayhem` (flow_usd.mayhem_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=protocol].annualized",
+   "absent": "new",
+   "reason": "R6 class F: v1's single revenue line `protocol` (DefiLlama dailyRevenue, flow_usd.llama_revenue) is retired and purged; its fields go; removed (pinned absent in new)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=protocol].coverage",
+   "absent": "new",
+   "reason": "R6 class F: v1's single revenue line `protocol` (DefiLlama dailyRevenue, flow_usd.llama_revenue) is retired and purged; its fields go; removed (pinned absent in new)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=protocol].daysMeasured",
+   "absent": "new",
+   "reason": "R6 class F: v1's single revenue line `protocol` (DefiLlama dailyRevenue, flow_usd.llama_revenue) is retired and purged; its fields go; removed (pinned absent in new)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=protocol].growth.annualized",
+   "absent": "new",
+   "reason": "R6 class F: v1's single revenue line `protocol` (DefiLlama dailyRevenue, flow_usd.llama_revenue) is retired and purged; its fields go; removed (pinned absent in new)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=protocol].growth.change",
+   "absent": "new",
+   "reason": "R6 class F: v1's single revenue line `protocol` (DefiLlama dailyRevenue, flow_usd.llama_revenue) is retired and purged; its fields go; removed (pinned absent in new)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=protocol].growth.current",
+   "absent": "new",
+   "reason": "R6 class F: v1's single revenue line `protocol` (DefiLlama dailyRevenue, flow_usd.llama_revenue) is retired and purged; its fields go; removed (pinned absent in new)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=protocol].growth.prior",
+   "absent": "new",
+   "reason": "R6 class F: v1's single revenue line `protocol` (DefiLlama dailyRevenue, flow_usd.llama_revenue) is retired and purged; its fields go; removed (pinned absent in new)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=protocol].id",
+   "absent": "new",
+   "reason": "R6 class F: v1's single revenue line `protocol` (DefiLlama dailyRevenue, flow_usd.llama_revenue) is retired and purged; its fields go; removed (pinned absent in new)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=protocol].isNew",
+   "absent": "new",
+   "reason": "R6 class F: v1's single revenue line `protocol` (DefiLlama dailyRevenue, flow_usd.llama_revenue) is retired and purged; its fields go; removed (pinned absent in new)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=protocol].label",
+   "absent": "new",
+   "reason": "R6 class F: v1's single revenue line `protocol` (DefiLlama dailyRevenue, flow_usd.llama_revenue) is retired and purged; its fields go; removed (pinned absent in new)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=protocol].method",
+   "absent": "new",
+   "reason": "R6 class F: v1's single revenue line `protocol` (DefiLlama dailyRevenue, flow_usd.llama_revenue) is retired and purged; its fields go; removed (pinned absent in new)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=protocol].priceBasis",
+   "absent": "new",
+   "reason": "R6 class F: v1's single revenue line `protocol` (DefiLlama dailyRevenue, flow_usd.llama_revenue) is retired and purged; its fields go; removed (pinned absent in new)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=protocol].provisionalDays",
+   "absent": "new",
+   "reason": "R6 class F: v1's single revenue line `protocol` (DefiLlama dailyRevenue, flow_usd.llama_revenue) is retired and purged; its fields go; removed (pinned absent in new)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=protocol].settlement",
+   "absent": "new",
+   "reason": "R6 class F: v1's single revenue line `protocol` (DefiLlama dailyRevenue, flow_usd.llama_revenue) is retired and purged; its fields go; removed (pinned absent in new)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=protocol].sourceTypes[0]",
+   "absent": "new",
+   "reason": "R6 class F: v1's single revenue line `protocol` (DefiLlama dailyRevenue, flow_usd.llama_revenue) is retired and purged; its fields go; removed (pinned absent in new)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=protocol].started",
+   "absent": "new",
+   "reason": "R6 class F: v1's single revenue line `protocol` (DefiLlama dailyRevenue, flow_usd.llama_revenue) is retired and purged; its fields go; removed (pinned absent in new)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=protocol].windowSum",
+   "absent": "new",
+   "reason": "R6 class F: v1's single revenue line `protocol` (DefiLlama dailyRevenue, flow_usd.llama_revenue) is retired and purged; its fields go; removed (pinned absent in new)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_sol].annualized",
+   "reason": "R6 class F: the new measured revenue line `pumpswap_sol` (flow_usd.pumpswap_fees_sol, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_sol].coverage",
+   "reason": "R6 class F: the new measured revenue line `pumpswap_sol` (flow_usd.pumpswap_fees_sol, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_sol].daysMeasured",
+   "reason": "R6 class F: the new measured revenue line `pumpswap_sol` (flow_usd.pumpswap_fees_sol, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_sol].growth.annualized",
+   "reason": "R6 class F: the new measured revenue line `pumpswap_sol` (flow_usd.pumpswap_fees_sol, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_sol].growth.change",
+   "reason": "R6 class F: the new measured revenue line `pumpswap_sol` (flow_usd.pumpswap_fees_sol, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_sol].growth.current",
+   "reason": "R6 class F: the new measured revenue line `pumpswap_sol` (flow_usd.pumpswap_fees_sol, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_sol].growth.note",
+   "new": "not meaningful: the prior window starts before 2026-10-17",
+   "reason": "R6 class L: the new measured revenue line `pumpswap_sol` (flow_usd.pumpswap_fees_sol, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_sol].growth.prior",
+   "reason": "R6 class F: the new measured revenue line `pumpswap_sol` (flow_usd.pumpswap_fees_sol, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_sol].id",
+   "new": "pumpswap_sol",
+   "reason": "R6 class L: the new measured revenue line `pumpswap_sol` (flow_usd.pumpswap_fees_sol, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_sol].isNew",
+   "new": true,
+   "reason": "R6 class L: the new measured revenue line `pumpswap_sol` (flow_usd.pumpswap_fees_sol, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_sol].label",
+   "new": "PumpSwap protocol fee, WSOL claims",
+   "reason": "R6 class L: the new measured revenue line `pumpswap_sol` (flow_usd.pumpswap_fees_sol, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_sol].method",
+   "new": "measured",
+   "reason": "R6 class L: the new measured revenue line `pumpswap_sol` (flow_usd.pumpswap_fees_sol, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_sol].priceBasis",
+   "reason": "R6 class L: the new measured revenue line `pumpswap_sol` (flow_usd.pumpswap_fees_sol, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_sol].provisionalDays",
+   "reason": "R6 class F: the new measured revenue line `pumpswap_sol` (flow_usd.pumpswap_fees_sol, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_sol].settlement",
+   "new": "daily",
+   "reason": "R6 class L: the new measured revenue line `pumpswap_sol` (flow_usd.pumpswap_fees_sol, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_sol].sourceTypes[0]",
+   "new": "log_scan",
+   "reason": "R6 class L: the new measured revenue line `pumpswap_sol` (flow_usd.pumpswap_fees_sol, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_sol].started",
+   "new": "2026-11-26",
+   "reason": "R6 class L: the new measured revenue line `pumpswap_sol` (flow_usd.pumpswap_fees_sol, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_sol].windowSum",
+   "reason": "R6 class F: the new measured revenue line `pumpswap_sol` (flow_usd.pumpswap_fees_sol, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_usdc].annualized",
+   "reason": "R6 class F: the new measured revenue line `pumpswap_usdc` (flow_usd.pumpswap_fees_usdc, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_usdc].coverage",
+   "reason": "R6 class F: the new measured revenue line `pumpswap_usdc` (flow_usd.pumpswap_fees_usdc, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_usdc].daysMeasured",
+   "reason": "R6 class F: the new measured revenue line `pumpswap_usdc` (flow_usd.pumpswap_fees_usdc, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_usdc].growth.annualized",
+   "reason": "R6 class F: the new measured revenue line `pumpswap_usdc` (flow_usd.pumpswap_fees_usdc, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_usdc].growth.change",
+   "reason": "R6 class F: the new measured revenue line `pumpswap_usdc` (flow_usd.pumpswap_fees_usdc, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_usdc].growth.current",
+   "reason": "R6 class F: the new measured revenue line `pumpswap_usdc` (flow_usd.pumpswap_fees_usdc, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_usdc].growth.note",
+   "new": "not meaningful: the prior window starts before 2026-10-17",
+   "reason": "R6 class L: the new measured revenue line `pumpswap_usdc` (flow_usd.pumpswap_fees_usdc, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_usdc].growth.prior",
+   "reason": "R6 class F: the new measured revenue line `pumpswap_usdc` (flow_usd.pumpswap_fees_usdc, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_usdc].id",
+   "new": "pumpswap_usdc",
+   "reason": "R6 class L: the new measured revenue line `pumpswap_usdc` (flow_usd.pumpswap_fees_usdc, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_usdc].isNew",
+   "new": true,
+   "reason": "R6 class L: the new measured revenue line `pumpswap_usdc` (flow_usd.pumpswap_fees_usdc, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_usdc].label",
+   "new": "PumpSwap protocol fee, USDC claims",
+   "reason": "R6 class L: the new measured revenue line `pumpswap_usdc` (flow_usd.pumpswap_fees_usdc, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_usdc].method",
+   "new": "measured",
+   "reason": "R6 class L: the new measured revenue line `pumpswap_usdc` (flow_usd.pumpswap_fees_usdc, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_usdc].priceBasis",
+   "reason": "R6 class L: the new measured revenue line `pumpswap_usdc` (flow_usd.pumpswap_fees_usdc, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_usdc].provisionalDays",
+   "reason": "R6 class F: the new measured revenue line `pumpswap_usdc` (flow_usd.pumpswap_fees_usdc, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_usdc].settlement",
+   "new": "daily",
+   "reason": "R6 class L: the new measured revenue line `pumpswap_usdc` (flow_usd.pumpswap_fees_usdc, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_usdc].sourceTypes[0]",
+   "new": "log_scan",
+   "reason": "R6 class L: the new measured revenue line `pumpswap_usdc` (flow_usd.pumpswap_fees_usdc, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_usdc].started",
+   "new": "2026-11-26",
+   "reason": "R6 class L: the new measured revenue line `pumpswap_usdc` (flow_usd.pumpswap_fees_usdc, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=pumpswap_usdc].windowSum",
+   "reason": "R6 class F: the new measured revenue line `pumpswap_usdc` (flow_usd.pumpswap_fees_usdc, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=terminal].annualized",
+   "reason": "R6 class F: the new measured revenue line `terminal` (flow_usd.terminal_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=terminal].coverage",
+   "reason": "R6 class F: the new measured revenue line `terminal` (flow_usd.terminal_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=terminal].daysMeasured",
+   "reason": "R6 class F: the new measured revenue line `terminal` (flow_usd.terminal_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=terminal].growth.annualized",
+   "reason": "R6 class F: the new measured revenue line `terminal` (flow_usd.terminal_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=terminal].growth.change",
+   "reason": "R6 class F: the new measured revenue line `terminal` (flow_usd.terminal_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=terminal].growth.current",
+   "reason": "R6 class F: the new measured revenue line `terminal` (flow_usd.terminal_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=terminal].growth.note",
+   "new": "not meaningful: the prior window starts before 2026-10-17",
+   "reason": "R6 class L: the new measured revenue line `terminal` (flow_usd.terminal_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=terminal].growth.prior",
+   "reason": "R6 class F: the new measured revenue line `terminal` (flow_usd.terminal_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=terminal].id",
+   "new": "terminal",
+   "reason": "R6 class L: the new measured revenue line `terminal` (flow_usd.terminal_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=terminal].isNew",
+   "new": true,
+   "reason": "R6 class L: the new measured revenue line `terminal` (flow_usd.terminal_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=terminal].label",
+   "reason": "R6 class L: the new measured revenue line `terminal` (flow_usd.terminal_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; this label changed after the proof (R31: the USDC leg named), so it is not value-pinned (tests/assets/pump.ingest.test.ts pins it)"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=terminal].method",
+   "new": "measured",
+   "reason": "R6 class L: the new measured revenue line `terminal` (flow_usd.terminal_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=terminal].priceBasis",
+   "reason": "R6 class L: the new measured revenue line `terminal` (flow_usd.terminal_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=terminal].provisionalDays",
+   "reason": "R6 class F: the new measured revenue line `terminal` (flow_usd.terminal_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=terminal].settlement",
+   "new": "daily",
+   "reason": "R6 class L: the new measured revenue line `terminal` (flow_usd.terminal_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=terminal].sourceTypes[0]",
+   "new": "contract_state",
+   "reason": "R6 class L: the new measured revenue line `terminal` (flow_usd.terminal_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=terminal].started",
+   "new": "2026-10-17",
+   "reason": "R6 class L: the new measured revenue line `terminal` (flow_usd.terminal_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.revenue.lines[id=terminal].windowSum",
+   "reason": "R6 class F: the new measured revenue line `terminal` (flow_usd.terminal_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; unbounded"
+  },
+  {
+   "glob": "incomeStatement.unreconciled.annualized",
+   "reason": "R6 class Y: payout ratio, mcap/revenue, per-token revenue and unreconciled over the new revenue (same price and supply); unbounded"
+  },
+  {
+   "glob": "incomeStatement.unreconciled.pct",
+   "reason": "R6 class Y: payout ratio, mcap/revenue, per-token revenue and unreconciled over the new revenue (same price and supply); unbounded"
+  },
+  {
+   "glob": "incomeStatement.window.daysMeasured",
+   "reason": "R6 class W: the window block from history_start 2026-10-17 (\"N of 91 days\"); unbounded"
+  },
+  {
+   "glob": "incomeStatement.window.since",
+   "new": "2026-10-17",
+   "reason": "R6 class W: the window block from history_start 2026-10-17 (\"N of 91 days\"); value-pinned to the proof"
+  },
+  {
+   "glob": "incomeStatement.window.windowDays",
+   "new": 91,
+   "reason": "R6 class W: the window block from history_start 2026-10-17 (\"N of 91 days\"); value-pinned to the proof"
   }
  ]
 }

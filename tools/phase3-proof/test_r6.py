@@ -735,25 +735,85 @@ class Backfill(unittest.TestCase):
 
 
 class Allowlist(unittest.TestCase):
-    """The R6 gate skeleton: PUMP only, every entry a todo placeholder (inert) until Task 10 fills it."""
+    """The R6 gate (Task 10, RET-273): PUMP's exact paths from the prod-copy proof, nothing for the 12 other assets.
 
-    def test_pump_only_all_todo(self):
-        entries = flatdiff.load_allowlist(HERE / "r6-allowlist.json")
-        self.assertEqual(list(entries), ["pump"])
-        for e in entries["pump"]:
-            self.assertIs(e.get("todo"), True, e["glob"])
+    fixtures/r6/ holds the proof's PUMP reports at D 2026-12-06 and D-91 2026-09-06: old (orion-2026.12.07.1), newpre
+    (the branch before the backfill and purge), new (after them) and rerun2-new (Terminal/Mayhem re-measured at dc0a230).
+    Their flatdiffs with an empty allowlist are the recorded diff/pump*.json and diff/pre-pump*.json."""
+
+    FIX = HERE / "fixtures" / "r6"
+    PAIRS = [("old/pump.json", "new/pump.json"), ("old/pump-91.json", "new/pump-91.json"),
+             ("old/pump.json", "newpre/pump.json"), ("old/pump-91.json", "newpre/pump-91.json"),
+             ("old/pump.json", "rerun2-new/pump.json"), ("old/pump-91.json", "rerun2-new/pump-91.json")]
+    OTHERS = ["aero", "cake", "crv", "cvxcrv", "hype", "link", "lit", "sdcrv", "sky", "uni", "vvv", "ycrv"]
+
+    def setUp(self):
+        self.allow = flatdiff.load_allowlist(HERE / "r6-allowlist.json")
+
+    def flatdiff(self, old, new, asset="pump"):
+        return subprocess.run([sys.executable, str(HERE / "flatdiff.py"), str(old), str(new), "--allow",
+                               str(HERE / "r6-allowlist.json"), "--asset", asset, "--json"], capture_output=True, text=True)
+
+    def test_pump_only_exact_paths_each_with_a_why(self):
+        self.assertEqual(list(self.allow), ["pump"])
+        globs = [e["glob"] for e in self.allow["pump"]]
+        self.assertEqual(len(globs), len(set(globs)))
+        for e in self.allow["pump"]:
+            self.assertNotIn("*", e["glob"], "exact paths only: no two entries overlap (T9 review minor 6)")
+            self.assertNotIn("todo", e, e["glob"])
             self.assertTrue(e["reason"].startswith("R6 class "), e["glob"])
 
-    def test_todo_entries_allow_nothing(self):
+    def test_no_entry_matches_another_entrys_path(self):
+        globs = [e["glob"] for e in self.allow["pump"]]
+        for g in globs:
+            self.assertEqual([h for h in globs if flatdiff.glob_match(h, g)], [g])
+
+    def test_covers_every_recorded_pump_diff_and_nothing_more(self):
+        seen = set()
+        for o, n in self.PAIRS:
+            p = self.flatdiff(self.FIX / o, self.FIX / n)
+            self.assertEqual(p.returncode, 0, f"{o} -> {n}: {p.stdout[-2000:]}")
+            res = json.loads(p.stdout)
+            self.assertTrue(res["diffs"])
+            if not n.startswith("rerun2"):
+                seen |= {d["path"] for d in res["diffs"]}
+        # Every entry is a path one of the four recorded proof diffs showed (219), and every such path has its entry.
+        self.assertEqual(seen, {e["glob"] for e in self.allow["pump"]})
+        self.assertEqual(len(seen), 219)
+
+    def test_pins_fail_closed(self):
         d = Path(tempfile.mkdtemp(prefix="r6-al-"))
         try:
-            old = {"asset": "pump", "incomeStatement": {"revenue": {"annualized": 100.0}}}
-            new = {"asset": "pump", "incomeStatement": {"revenue": {"annualized": 87.0}}}
-            (d / "o.json").write_text(json.dumps(old))
+            new = json.loads((self.FIX / "new" / "pump.json").read_text())
+            new["incomeStatement"]["revenue"]["lines"][0]["started"] = "2026-10-18"
             (d / "n.json").write_text(json.dumps(new))
-            p = subprocess.run([sys.executable, str(HERE / "flatdiff.py"), str(d / "o.json"), str(d / "n.json"), "--allow",
-                                str(HERE / "r6-allowlist.json"), "--asset", "pump"], capture_output=True, text=True)
+            p = self.flatdiff(self.FIX / "old" / "pump.json", d / "n.json")
             self.assertEqual(p.returncode, 1, p.stdout)
+            self.assertEqual(json.loads(p.stdout)["unallowed"], ["incomeStatement.revenue.lines[id=curve].started"])
+        finally:
+            shutil.rmtree(d)
+
+    def test_label_pins_are_todays_config(self):
+        yaml_text = (HERE.parent.parent / "assets" / "pump.yaml").read_text()
+        pinned = [e for e in self.allow["pump"] if e["glob"].endswith(".label") and "new" in e]
+        self.assertEqual(len(pinned), 4)
+        for e in pinned:
+            self.assertIn(f'label: "{e["new"]}"', yaml_text, e["glob"])
+
+    def test_nothing_allowed_for_the_other_assets(self):
+        d = Path(tempfile.mkdtemp(prefix="r6-al-"))
+        try:
+            old = json.loads((self.FIX / "old" / "pump.json").read_text())
+            new = json.loads((self.FIX / "new" / "pump.json").read_text())
+            for a in self.OTHERS:
+                old["asset"] = new["asset"] = a
+                (d / "o.json").write_text(json.dumps(old))
+                (d / "n.json").write_text(json.dumps(new))
+                p = self.flatdiff(d / "o.json", d / "n.json", a)
+                self.assertEqual(p.returncode, 1, a)
+                res = json.loads(p.stdout)
+                self.assertEqual(len(res["unallowed"]), len(res["diffs"]), a)
+                self.assertEqual(len(res["diffs"]), 182, a)
         finally:
             shutil.rmtree(d)
 
