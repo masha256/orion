@@ -1324,7 +1324,27 @@ The release that carries Phase 3 R6, PUMP revenue first-party (`ret-22-pump-reve
 gains `data purge ... --until <YYYY-MM-DD>`: **Mike re-runs `orion-host.sh` from the release snapshot on each env before
 step 3** (an older orion-remote refuses `--until`; `r6-backfill.sh` then stops at the burn dry run, nothing purged). No
 new env var: `ORION_SOL_RPC_URL` is already set (Phase 3 R2). The 12 other assets are byte-identical (Task 10 prod-copy
-proof; gate `tools/phase3-proof/r6-allowlist.json`, PUMP entries only, filled by Task 10).
+proof, `docs/superpowers/notes/2026-12-08-orion-phase3-r6-proof.md`; gate `tools/phase3-proof/r6-allowlist.json`: the
+219 PUMP paths the proof showed, no entry for the others).
+
+**Release notes (R6):**
+- **PUMP's holder flow is blank until 2027-01-15** (Mike, ruling R25). The purge removes the burn pair's
+  DefiLlama-filled rows (observed on or before 2026-10-17), so the burn's first day is 2026-10-17 (`history_start`).
+  A holders line has no `started` day, so the 91-day window is incomplete and holder flow, its yields and its growth
+  are null (not short-labelled) until the window starts on or after 2026-10-17, on 2027-01-15. Revenue is a figure
+  once its lines are backfilled (each revenue line has its `started`).
+- **Revenue coverage:** about 89% of DefiLlama's pump total over 2026-12-01..07 (the curve line's label). Not read:
+  USDC / other-quote curve fees, graduation fees, Perps.
+- **Purging a configured metric** (the copy's re-measures, any later redo of a stored day) needs
+  `--source-type <its source type> --until <YYYY-MM-DD>`, and its open anomalies resolved first (`data resolve <id>`);
+  check the dry run's count before `--yes` (Task 10 proof lesson). Without `--until` the refusal stands.
+- **Terminal needs B(d+1) + 120 s finalized:** a run before about 00:03 UTC fails closed for yesterday (`solana: no
+  finalized block at or after <time> yet`; no day written). The nightly slots (prod 00:45Z, stage 02:45Z) are well
+  after; do not `job run-now refresh pump` between 00:00 and 00:05 UTC (Mayhem's 60 s window has the same rule).
+- **Follow-up (ruling R33): a monthly J5XGH / HDyBe6 audit.** An HDyBe6 USDC outflow to a destination not in
+  `usdc_destinations` is seen only through the direct-USDC residual guard (below 0 fails the run), so an outflow
+  smaller than the day's direct USDC fees (~$1-3k) lowers the day unseen. A full HDyBe6 scan costs ~5k getTransaction a
+  day, so it is a monthly audit (list HDyBe6's outflows by destination), not a nightly read.
 
 **Prerequisites:** merge and tag on `main`, `scripts/release/build.sh <tag>`; the block's scripts run from a checkout of
 the tag (`T`). A normal deploy, staging first, one scheduled nightly soak, then prod on Mike's go.

@@ -279,8 +279,9 @@ Status at the R6 build (`ret-22-pump-revenue`, Task 9 RET-272; history step `too
 - **Burn +25% vs the buyback halves: CARRIED (open).** On 12-05 the supply drop came to ~$366k against ~$292k of curve
   + PumpSwap + Terminal buyback halves. Either more than half the fees buys PUMP, or another source funds the burn. It
   is reported per day and window.
-- **~13% of DefiLlama's total not measured: CARRIED.** That share is USDC/other-quote curve fees, graduation (~$0.4k/day)
-  and Perps: the `other` revenue line (`not_measured`). Creator and LP fees stay `not_measured` costs.
+- **~11% of DefiLlama's total not measured: CARRIED.** Revenue is about 89% of DefiLlama's pump total over
+  2026-12-01..07 (Task 10 proof). The rest is USDC/other-quote curve fees, graduation (~$0.4k/day) and Perps, with no
+  revenue line (ruling R25: the curve line's label states the coverage). Creator and LP fees stay `not_measured` costs.
 - **Curve backfill days rest on the sole-sweeper scan** (`basis: sweeper_scan`, ruling R6). A second sweeper before
   11-04 would undercount those days. The live check covers only each run's own span.
 - **Explicit backfills lift the scan-day cap** (ruling R22), and the R6 runner queues each line in growing ~7-day steps

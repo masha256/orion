@@ -163,7 +163,8 @@ describe('assets/pump.yaml', () => {
     // Re-pinned (Phase 3 R6 Task 7, RET-270): the burn adapters' DefiLlama `history` param removed.
     // Re-pinned (Phase 3 R6 Task 8, RET-271): the five first-party revenue lines and their contracts, DefiLlama's revenue
     // removed, the burn-wallet monitors replaced, the income statement's new lines; the hash input gains the SOL entry.
-    expect(loadAsset(ROOT, 'pump').hash).toBe('10b1fdc9e9da2ebb3b368ff65635c076c627fe763bf569301094437c299d4288');
+    // Re-pinned (Phase 3 R6 Task 10, RET-273): the curve label's coverage from the proof, about 89% over 2026-12-01..07.
+    expect(loadAsset(ROOT, 'pump').hash).toBe('26d6a3d669ea1d1bab261eb1a2242b77a8712f16b8075b91c852e79e7d9ee502');
   });
 
   it('reads revenue first party: five products (PumpSwap one source per claimed mint), each from its own named accounts (Phase 3 R6)', () => {
@@ -241,7 +242,7 @@ describe('assets/pump.yaml', () => {
     // Ruling R25 (Mike): no not_measured revenue line, so the total is a figure; what RPC can't read is stated in the
     // curve line's label (revenue lines carry no note), which the report shows with the revenue section.
     expect(is.revenue.some((l) => l.not_measured !== undefined)).toBe(false);
-    expect(is.revenue[0]!.label).toBe("bonding-curve protocol fee (0.95%). Revenue coverage: Measured: curve, PumpSwap (WSOL+USDC), app, Mayhem, Terminal — about 87% of DefiLlama's pump total on 2026-12-05. Not read (no per-product RPC source): USDC/other-quote curve fees, graduation fees (~$0.4k/day), Perps.");
+    expect(is.revenue[0]!.label).toBe("bonding-curve protocol fee (0.95%). Revenue coverage: Measured: curve, PumpSwap (WSOL+USDC), app, Mayhem, Terminal — about 89% of DefiLlama's pump total over 2026-12-01..07. Not read (no per-product RPC source): USDC/other-quote curve fees, graduation fees (~$0.4k/day), Perps.");
   });
 
   it('plans the Solana readers, the price and its check, the circulating owners, the unlocks and the revenue lines, and no EVM scan', () => {
@@ -360,7 +361,7 @@ describe('assets/pump.yaml', () => {
     // Ruling R25: every revenue line is measured, so the total is their sum (and the coverage label renders with it).
     expect(st.revenue.notMeasured).toEqual([]);
     expect(st.revenue.annualized).toBeCloseTo(Object.values(lines).reduce((a, [v]) => a + (v as number), 0), 0);
-    expect(st.revenue.lines[0]!.label).toMatch(/^bonding-curve protocol fee \(0\.95%\)\. Revenue coverage: Measured: .* about 87% of DefiLlama's pump total on 2026-12-05\. Not read/);
+    expect(st.revenue.lines[0]!.label).toMatch(/^bonding-curve protocol fee \(0\.95%\)\. Revenue coverage: Measured: .* about 89% of DefiLlama's pump total over 2026-12-01\.\.07\. Not read/);
     expect(st.window).toMatchObject({ windowDays: 91, since: '2026-10-17' });
     expect(st.holders.lines.map((l) => l.id)).toEqual(['buyback']);
     expect(st.holderFlow.lines[0]).toMatchObject({ id: 'buyback', bucket: 'burn' });

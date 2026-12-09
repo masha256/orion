@@ -122,7 +122,9 @@ income_statement:
 `not_measured` revenue line. Orion blanks a section total when any of its lines is not measured, so an `other` line would
 leave PUMP with no revenue total, growth, payout ratio or mcap/revenue. The unread fees (USDC/other-quote curve fees,
 graduation fees ~$0.4k/day, Perps; ~13% of DefiLlama's total on 2026-12-05) are stated in a coverage note shown with the
-revenue section, and revenue is the measured total (~87% of DefiLlama's, never estimated). The creator and LP cost lines
+revenue section, and revenue is the measured total (~87% of DefiLlama's, never estimated). **Amended 2026-12-08 (Task 10
+proof, R31):** with Terminal's USDC leg counted, coverage is about 89% of DefiLlama's pump total over 2026-12-01..07.
+The creator and LP cost lines
 stay `not_measured` (Q3), which blanks gross profit only. PumpSwap is two lines, WSOL and USDC claims (plan decision 1). `flow_usd.curve_fees` becomes **critical**; the others are not. `flow_usd.llama_revenue` is removed;
 `revenue_run_rate` or parity pairs that read it are repointed. PUMP gets a new config-hash pin. `external_ids.defillama`
 stays as an id only (no live read).
@@ -187,8 +189,8 @@ Stage, soak one nightly (watch the ~5.5k-call nightly's duration and RPC errors)
   measured on stage before prod.
 - **Mayhem as revenue:** the fees fund the Mayhem agent's trading wallet, not a treasury; shown as its own line so it can
   be dropped by config.
-- **Coverage:** ~87% of DefiLlama's figure (M9); revenue falls ~13% vs today's DefiLlama-fed line and the holder share
-  rises accordingly.
+- **Coverage:** ~87% of DefiLlama's figure at scoping (M9), about 89% over 2026-12-01..07 in the Task 10 proof (R31);
+  revenue falls ~11% vs today's DefiLlama-fed line and the holder share rises accordingly.
 
 ## 10. Decision R6-H (resolved)
 
