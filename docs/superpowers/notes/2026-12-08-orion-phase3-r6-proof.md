@@ -99,7 +99,8 @@ PASS: every line has every day of 2026-12-01..2026-12-07 from its started; the g
 
   The first pass (`acceptance.txt`, before R31) had Terminal at −2,989 and −7,873 on 12-01/12-02 and coverage 87.0%
   (6,366,429 vs 7,316,278). Open anomalies after rerun 2: `pump:app_fee_excluded_inflow:<d>` (advisory: the treasury
-  top-up and reward payouts excluded) and `pump:mayhem_noop_sweep:<d>` for every day (finding 1).
+  top-up and reward payouts excluded) and `pump:mayhem_noop_sweep:<d>` for every day (finding 1; these rows predate
+  R34: at 345b154 the daily USDC sweep is counted in `usdc_sweeps` and raises no anomaly).
 
 ## Findings and their fixes
 
@@ -109,7 +110,8 @@ PASS: every line has every day of 2026-12-01..2026-12-07 from its started; the g
    of the reserved set; others are no-op re-sweeps, ignored, counted (`noop_sweeps`) and warned; two value-moving
    sweeps or none still fail. The investigation (`investigate/findings.md` §C) found the second tx is a **daily USDC
    re-sweep** of the 8 reserved recipients' USDC ATAs: 4,311.87 USDC over 12-01..07, 1.24% of the SOL Mayhem figure.
-   Mike's Q-D (2026-12-09, ruling R34): Mayhem counts it. Mayhem = P_SOL × the SOL reserved drop + Σ the reserved
+   Mike's Q-D (2026-12-09, approved: "ok with recommendation"; ruling R34, built in 345b154): Mayhem counts it.
+   Mayhem = P_SOL × the SOL reserved drop + Σ the reserved
    recipients' USDC drop at par in the window's SweepFees (each equal to the agent's USDC ATA gain, else the day fails);
    the slice's `usdc_sweeps` replaces `noop_sweeps` for these txs (a SweepFees moving neither stays a no-op). The
    proof's Mayhem rows predate R34 (SOL only); stage's backfill measures the USDC.
@@ -135,4 +137,5 @@ DefiLlama), curve + Mayhem + app vs DefiLlama's pump.fun + Mobile App children (
   which the proof did not record.
 - **The 2026-11-30T06:00Z PUMP price-hour repair** (`backfill-prices` PUMP 11-30..12-01, checked over sql-ro by the
   script): the copy proof refilled the burn pair but did not record the price hour before/after.
-- Mike's sign-off of the stage table before prod (Q-D, Mayhem's USDC sweep, answered: counted, ruling R34).
+- Mike's sign-off of the stage table before prod (Q-D, Mayhem's USDC sweep: Mike approved 2026-12-09, counted,
+  ruling R34, built in 345b154; stage's backfill is the first run that measures it).

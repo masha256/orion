@@ -80,7 +80,10 @@ new adapter.
   the undocumented `ClaimProtocolFees` event layout is pinned by fixture and its parse failure is an error, not zero.
 - Revision: the last **3** closed days are recomputed each night (each line reads exact boundaries, so a re-read gives the
   same number unless the chain answer changed). A missed nightly is filled by the same per-day method on the next run.
-- Total RPC per nightly ≈ 5.5k calls, sequential, ≤ 8 req/s (≈ 12-15 min); the plan sets the job timeout to fit.
+  *Superseded by ruling R4 (as built): a line computes only the days it lacks plus yesterday; a stored day is not
+  re-read (deploy.md R6 release notes: redo one day by `reject` + backfill).*
+- Total RPC per nightly ≈ 5.5k calls at design time; re-estimated ~13.7k after R5/R18 (~30 min at 8 req/s; to be
+  measured on stage); sequential, ≤ 8 req/s; the plan sets the job timeout to fit.
 - Rows record `inputs` (boundary slots, per-account amounts, bps used, tx count, digest of the tx signatures).
 
 ## 5. Pricing
@@ -175,7 +178,8 @@ implementer that would re-pin another asset stops with NEEDS_CONTEXT).
   or flagged as an open item (it would mean more than half the fees buys PUMP, or another source funds the burn).
 
 ### 8.4 Rollout
-Stage, soak one nightly (watch the ~5.5k-call nightly's duration and RPC errors), then prod on Mike's go. The purges
+Stage, soak one nightly (watch the nightly's duration and RPC errors: ~13.7k calls/night as re-estimated after R5/R18,
+to be measured on stage), then prod on Mike's go. The purges
 (§7.1) and the revenue backfill (§7.3) are release-block steps that need Mike's approval.
 
 ## 9. Risks
@@ -185,7 +189,8 @@ Stage, soak one nightly (watch the ~5.5k-call nightly's duration and RPC errors)
 - **Policy-derived doubling:** curve and PumpSwap revenue = the measured half × 10000/bps; `buyback_basis_points` is read
   on chain every run, so a policy change is picked up, but the other half is not independently read each night (the
   scoping exact check held within 0.16%).
-- **RPC load:** ~5.5k calls/night plus a ~380k-call backfill on the key prod shares; Alchemy compute-unit use is
+- **RPC load:** ~13.7k calls/night (re-estimated after R5/R18; to be measured on stage) plus a ~380k-call backfill on
+  the key prod shares; Alchemy compute-unit use is
   measured on stage before prod.
 - **Mayhem as revenue:** the fees fund the Mayhem agent's trading wallet, not a treasury; shown as its own line so it can
   be dropped by config.

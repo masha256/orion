@@ -813,7 +813,7 @@ async function mayhemFeesDaily(ctx: SourceContext, params: Record<string, unknow
         ...(noops.length > 0 ? [`${noops.length} no-op: ${noops.join(', ')}`] : []),
       ];
       throw new Error(
-        `pump: no Mayhem SweepFees by ${agent} for ${day} changed the lamports or WSOL of the reserved set (${[...seen, `${rows.length} successful txs from ${window}`].join('; ')}); ` +
+        `pump: no Mayhem SweepFees by ${agent} for ${day} changed the lamports or WSOL of the reserved set: no SOL sweep (a USDC-only sweep does not count as one) (${[...seen, `${rows.length} successful txs from ${window}`].join('; ')}); ` +
           'a missing sweep would merge two days, never 0',
       );
     }
@@ -874,7 +874,7 @@ const NO_DAY_WRITTEN = 'this run fails and writes no day (none of its days)';
 /** `windowTx` for Terminal: its data-integrity throws also say the run fails and writes no day. */
 const terminalTx = (reader: SolanaReader, sig: string, from: Boundary, until: Boundary, what: string): Promise<SolanaFullTx> =>
   windowTx(reader, sig, from, until, what).catch((e: unknown) => {
-    throw new Error(`${e instanceof Error ? e.message : String(e)}; ${NO_DAY_WRITTEN}`);
+    throw new Error(`${e instanceof Error ? e.message : String(e)}; ${NO_DAY_WRITTEN}`, { cause: e });
   });
 
 function validateTerminal(p: Record<string, unknown>, ctx?: AdapterValidateContext): string[] {

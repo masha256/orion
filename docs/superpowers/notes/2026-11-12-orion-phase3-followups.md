@@ -282,12 +282,18 @@ Status at the R6 build (`ret-22-pump-revenue`, Task 9 RET-272; history step `too
 - **~11% of DefiLlama's total not measured: CARRIED.** Revenue is about 89% of DefiLlama's pump total over
   2026-12-01..07 (Task 10 proof). The rest is USDC/other-quote curve fees, graduation (~$0.4k/day) and Perps, with no
   revenue line (ruling R25: the curve line's label states the coverage). Creator and LP fees stay `not_measured` costs.
+- **A revenue-line note field: FOLLOW-UP (deferred in R6 Task 8, ruling R26).** No revenue line has a note field, so
+  the coverage text lives in the curve line's label (JSON report), the README and the release notes; the text report
+  does not show it. If Mike wants the coverage in the text view, add a per-line note to the report schema (small,
+  no data change).
 - **Curve backfill days rest on the sole-sweeper scan** (`basis: sweeper_scan`, ruling R6). A second sweeper before
   11-04 would undercount those days. The live check covers only each run's own span.
 - **Explicit backfills lift the scan-day cap** (ruling R22), and the R6 runner queues each line in growing ~7-day steps
   (ruling R24: `--backfill-days` 7, 14, ... up to the line's span, each job <~1.5 h of the single worker). A job stores
   its days only when it ends, so resumability is per step (~7 days), not per day: a failed day fails its step and the
   runner STOPs naming it; a rerun restarts the line at 7 days and pages the done steps' signatures only (stored days
-  skipped). To redo a stored day, purge it first.
+  skipped). A stored day is never re-read: to redo one on an env, `reject <obs_id>` its row and re-run the line's
+  backfill over that day (deploy.md R6 release notes); never `data purge --until`, which deletes the line's whole
+  history up to that day.
 - **Purge export files, per env: CARRIED to R8** (as R4/R5): R6 adds two per env (llama, burn pair). Each export now
   records its `--until` bound.

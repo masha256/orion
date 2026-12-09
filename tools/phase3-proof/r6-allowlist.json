@@ -4,12 +4,12 @@
   {
    "glob": "incomeStatement.costOfRevenue.lines[id=creators].notMeasured",
    "new": "creator fees: per-creator vaults; the curve rate is creator-set 30-100 bps and PumpSwap's is tiered per pool",
-   "reason": "R6 class L: creator and LP fees stay not_measured with the R6 reasons (Mike's Q3); value-pinned; value-pinned to the proof"
+   "reason": "R6 class L: creator and LP fees stay not_measured with the R6 reasons (Mike's Q3); value-pinned to the proof"
   },
   {
    "glob": "incomeStatement.costOfRevenue.lines[id=lps].notMeasured",
    "new": "PumpSwap LP fees stay in each pool's reserves; rates tiered per pool by market cap",
-   "reason": "R6 class L: creator and LP fees stay not_measured with the R6 reasons (Mike's Q3); value-pinned; value-pinned to the proof"
+   "reason": "R6 class L: creator and LP fees stay not_measured with the R6 reasons (Mike's Q3); value-pinned to the proof"
   },
   {
    "glob": "incomeStatement.dilution.supply.burnedPerYear",

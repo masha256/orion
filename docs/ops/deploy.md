@@ -1335,9 +1335,24 @@ proof, `docs/superpowers/notes/2026-12-08-orion-phase3-r6-proof.md`; gate `tools
   once its lines are backfilled (each revenue line has its `started`).
 - **Revenue coverage:** about 89% of DefiLlama's pump total over 2026-12-01..07 (the curve line's label). Not read:
   USDC / other-quote curve fees, graduation fees, Perps.
-- **Purging a configured metric** (the copy's re-measures, any later redo of a stored day) needs
-  `--source-type <its source type> --until <YYYY-MM-DD>`, and its open anomalies resolved first (`data resolve <id>`);
-  check the dry run's count before `--yes` (Task 10 proof lesson). Without `--until` the refusal stands.
+- **Purging a configured metric** needs `--source-type <its source type> --until <YYYY-MM-DD>`; without `--until` the
+  refusal stands. `--until D` is an upper bound only: it deletes **every** row of that metric and source type observed
+  on or before D (a daily row sits at the next day's 00:00Z, so the days up to D-1), back to the line's first day
+  (there is no `--from`; src/db/purge.ts has no lower bound). On stage/prod it is used only for the planned
+  R13 burn-pair purge (step 3, `r6-backfill.sh`). The Task 10 proof copy used it to re-measure Terminal/Mayhem because
+  that copy held only the R28 window (7 rows); on an env holding a line from its `started`, the same command deletes
+  the line's whole history. Env form: `orion-remote <env> data purge pump --metrics <m> --source-type <type> --until
+  <day>` (dry run first, check its count, then `--yes`), after `orion-remote <env> resolve <id> "<why>"` for each open
+  anomaly on that metric. The local `orion data purge ... --metric` / `orion data resolve <id>` forms are **proof copies
+  only**.
+- **Redoing one stored day on an env is not done by purge.** A pump line computes only the days its metric lacks
+  (`planScanDays`, pump.ts: stored days are skipped, yesterday is always read), so a nightly or a backfill never
+  rewrites a stored day. The existing path for one wrong day: `orion-remote <env> reject <obs_id>` (`data reject`:
+  retires that one active row, kept, never deleted; src/db/observations.ts `rejectObservation`), which takes the day
+  out of the line's covered days (`coveredDays`, src/ingest/apiFlow.ts: active rows only); then `orion-remote <env> job
+  run-now backfill pump --metrics <m> --backfill-days <n>` with n reaching the day re-reads that missing day (plus
+  yesterday, as every run; ruling R22). The obs id is the `#<id>` of `orion-remote <env> data show pump <m>`. This
+  path is not exercised by the Task 10 proof; try it on stage before prod.
 - **Terminal needs B(d+1) + 120 s finalized:** a run before about 00:03 UTC fails closed for yesterday (`solana: no
   finalized block at or after <time> yet`; no day written). The nightly slots (prod 00:45Z, stage 02:45Z) are well
   after; do not `job run-now refresh pump` between 00:00 and 00:05 UTC (Mayhem's 60 s window has the same rule).
@@ -1399,10 +1414,15 @@ complete queue nothing. The script also STOPs before queueing while a pump backf
 4. **Gate**: `report yield <a> --day D` for the 13 into `after/`, then `$T/tools/phase3-proof/flatdiff.py
    before/<a>.json after/<a>.json --allow $T/tools/phase3-proof/r6-allowlist.json --asset <a>`: the 12 others exit 0 with
    no entry; PUMP within the signed entries. A path outside them stops the block (Mike decides; no widening on the spot).
-5. **Advisories**: `data anomalies pump`: `pump:terminal_topup:<day>` / `pump:terminal_negative:<day>`,
-   `pumpswap:unmatched_claims:<day>` and `pump:app_fee_excluded_inflow:<day>` are expected on some backfilled days
-   (each names its day and amounts). Read them and ack with the note "R6 backfill: <what it is>". A failed line goes to
-   the thread.
+5. **Advisories**: `data anomalies pump`. Expected on some backfilled days (each names its day and amounts; the full
+   set the pump adapters raise): `pump:terminal_topup:<day>` (treasury/buyback lamports into the fee wallet or the
+   cashback, subtracted), `pump:terminal_negative:<day>` (cashback above the day's fees, written as measured),
+   `pump:terminal_forward_without_swap:<day>` (a USDC forward with no swap before it, R31: its USDC stays in the
+   direct-USDC residual), `pumpswap:unmatched_claims:<day>` (claims to another destination excluded),
+   `pump:app_fee_excluded_inflow:<day>` (treasury top-up and reward payouts excluded) and
+   `pump:mayhem_noop_sweep:<day>` (a Mayhem `SweepFees` moving neither SOL nor USDC of the reserved set; since R34 the
+   daily USDC sweep is counted in `usdc_sweeps` and raises nothing, so this one is now rare). Read them and ack with the
+   note "R6 backfill: <what it is>". A failed line goes to the thread.
 
 **Soak (stage):** one scheduled nightly on the tag with no failed source, each of the six lines and the burn pair written
 for yesterday, the nightly's PUMP duration and RPC calls recorded (budget above). The soak cron's "known queue" line

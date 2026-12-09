@@ -995,7 +995,7 @@ describe('pump.mayhem_fees_daily', () => {
 
     it('a window with the USDC sweep but no SOL sweep fails (R18), never USDC alone', async () => {
       await expect(mayhemSettled(mayhemChain([noopRow()]), DAY1).result).rejects.toThrow(
-        new RegExp(`pump: no Mayhem SweepFees by ${AGENT} for 2026-12-01 changed the lamports or WSOL of the reserved set \\(1 USDC-only: ${noopSig}; 1 successful txs from 2026-12-02T00:00:00Z \\+60 s`),
+        new RegExp(`pump: no Mayhem SweepFees by ${AGENT} for 2026-12-01 changed the lamports or WSOL of the reserved set: no SOL sweep \\(a USDC-only sweep does not count as one\\) \\(1 USDC-only: ${noopSig}; 1 successful txs from 2026-12-02T00:00:00Z \\+60 s`),
       );
     });
 
@@ -1011,7 +1011,7 @@ describe('pump.mayhem_fees_daily', () => {
       expect(v.detail).toContain(`1 no-op SweepFees ignored (${noopSig.slice(0, 8)})`);
       // Only a no-op in the window fails.
       await expect(mayhemSettled(mayhemChain([{ body: trueNoop(), slot: B('2026-12-02') + 43 }]), DAY1).result).rejects.toThrow(
-        new RegExp(`pump: no Mayhem SweepFees by ${AGENT} for 2026-12-01 changed the lamports or WSOL of the reserved set \\(1 no-op: ${noopSig}; 1 successful txs from`),
+        new RegExp(`pump: no Mayhem SweepFees by ${AGENT} for 2026-12-01 changed the lamports or WSOL of the reserved set: no SOL sweep \\(a USDC-only sweep does not count as one\\) \\(1 no-op: ${noopSig}; 1 successful txs from`),
       );
     });
 
@@ -1606,6 +1606,8 @@ describe('pump.terminal_fees_daily: the USDC leg (R31, fixtures terminal/usdc/)'
     await expect(usdc5({ edit: failed }).result).rejects.toThrow(
       new RegExp(`pump: terminal USDC forward transaction ${f} failed on chain .*its signature row said it succeeded; this run fails and writes no day \\(none of its days\\)$`),
     );
+    // The original error rides along as `cause` (its stack kept).
+    await expect(usdc5({ edit: failed }).result).rejects.toMatchObject({ cause: { message: expect.stringMatching(/failed on chain/) } });
   });
 
   it('a negative day counts the USDC part: SOL −15 SOL with 9,365.51 USDC is positive, no warning', async () => {
