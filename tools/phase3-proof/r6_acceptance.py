@@ -59,7 +59,7 @@ LINES = {
     "mayhem": "flow_usd.mayhem_fees", "terminal": "flow_usd.terminal_fees", "app": "flow_usd.app_fees",
 }
 STARTED = {"curve": "2026-10-17", "pumpswap_sol": "2026-11-26", "pumpswap_usdc": "2026-11-26", "mayhem": "2026-10-17",
-           "terminal": "2026-10-17", "app": "2026-10-20"}
+           "terminal": "2026-10-17", "app": "2026-10-22"}
 BURN = "flow_usd.buyback"
 BURN_STARTED = "2026-10-17"
 METRICS = tuple(LINES.values()) + (BURN,)

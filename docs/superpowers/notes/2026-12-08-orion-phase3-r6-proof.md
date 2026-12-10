@@ -135,7 +135,7 @@ DefiLlama), curve + Mayhem + app vs DefiLlama's pump.fun + Mobile App children (
 ## What stage must still prove
 
 - **The full R6-H backfill** via `tools/phase3-proof/r6-backfill.sh stage`: every line from its `started` (curve,
-  Mayhem, Terminal 2026-10-17; app 2026-10-20; PumpSwap 2026-11-26) to yesterday, in R24's growing steps, then the
+  Mayhem, Terminal 2026-10-17; app 2026-10-22 (Q-E; was 10-20); PumpSwap 2026-11-26) to yesterday, in R24's growing steps, then the
   sql-ro day check and the purges; a revenue total at D and the gate (`r6-allowlist.json`) on the real before/after.
 - **The nightly's RPC cost and duration** on one scheduled soak (budget ~13.7k calls, ~30 min; Alchemy compute units),
   which the proof did not record.

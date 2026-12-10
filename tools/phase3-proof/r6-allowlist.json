@@ -459,7 +459,7 @@
   },
   {
    "glob": "incomeStatement.revenue.lines[id=app].started",
-   "new": "2026-10-20",
+   "new": "2026-10-22",
    "reason": "R6 class L: the new measured revenue line `app` (flow_usd.app_fees, Solana first party) from its started day; the copy held only 2026-12-01..07 (R28), so its figures are unbounded and the signed table is the check; value-pinned to the proof"
   },
   {

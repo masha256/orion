@@ -165,7 +165,8 @@ describe('assets/pump.yaml', () => {
     // removed, the burn-wallet monitors replaced, the income statement's new lines; the hash input gains the SOL entry.
     // Re-pinned (Phase 3 R6 Task 10, RET-273): the curve label's coverage from the proof, about 89% over 2026-12-01..07.
     // Re-pinned (Phase 3 R6 final review M1, RET-22): curve, Mayhem and Terminal gain valid_from 2026-10-17T00:00:00Z.
-    expect(loadAsset(ROOT, 'pump').hash).toBe('16c41c3d9db8055466c7d8d48b268c69c79d9fcb54013c8dfb80bf463b3760b3');
+    // Re-pinned (Phase 3 R6 Q-E, RET-22): the app fee line starts 2026-10-22 (valid_from 2026-10-22T00:00:00Z).
+    expect(loadAsset(ROOT, 'pump').hash).toBe('c5ad0f3d1246326958adc597b4409576ea52c794da4bcda3c0eba90a17159e51');
   });
 
   it('reads revenue first party: five products (PumpSwap one source per claimed mint), each from its own named accounts (Phase 3 R6)', () => {
@@ -188,7 +189,7 @@ describe('assets/pump.yaml', () => {
     expect(config.contracts[swap('usdc').scan_account as string]).toBe('AT8SyZ9PRis8D6t91XEzN7ivvEcrdDfTCQTLVNhRRMwU');
     expect(config.contracts.fee_claimer).toBe('C1oVomP6h1TbAyP9KETVFFhgVYXw2KrUsnLvwDQSC5r9');
     expect(config.contracts[paramsOf('flow_usd.app_fees').scan_account as string]).toBe('4iWr1Pc2cjnPxTUwbfSUZRGX9ffMAZwqpWyorfca2faN');
-    expect(paramsOf('flow_usd.app_fees')).toMatchObject({ fee_wallet: 'app_fee_wallet', valid_from: '2026-10-19T20:17:00Z' });
+    expect(paramsOf('flow_usd.app_fees')).toMatchObject({ fee_wallet: 'app_fee_wallet', valid_from: '2026-10-22T00:00:00Z' });
 
     // The lists in chain order, as the snapshot's Global and GlobalConfig hold them (the runs fail on any difference).
     const acct = (k: string) => Buffer.from(SNAPSHOT.accounts[k]!.data_b64, 'base64');
@@ -238,7 +239,7 @@ describe('assets/pump.yaml', () => {
     expect(is.history_start).toBe('2026-10-17');
     expect(Object.fromEntries(is.revenue.map((l) => [l.id, [l.metric ?? null, l.started ?? null]]))).toEqual({
       curve: ['flow_usd.curve_fees', '2026-10-17'], pumpswap_sol: ['flow_usd.pumpswap_fees_sol', '2026-11-26'], pumpswap_usdc: ['flow_usd.pumpswap_fees_usdc', '2026-11-26'],
-      app: ['flow_usd.app_fees', '2026-10-20'], mayhem: ['flow_usd.mayhem_fees', '2026-10-17'], terminal: ['flow_usd.terminal_fees', '2026-10-17'],
+      app: ['flow_usd.app_fees', '2026-10-22'], mayhem: ['flow_usd.mayhem_fees', '2026-10-17'], terminal: ['flow_usd.terminal_fees', '2026-10-17'],
     });
     // Ruling R25 (Mike): no not_measured revenue line, so the total is a figure; what RPC can't read is stated in the
     // curve line's label (revenue lines carry no note), which the report shows with the revenue section.
@@ -357,7 +358,7 @@ describe('assets/pump.yaml', () => {
     const yr = (m: string) => expect.closeTo(usd[m]! * 365, 4);
     expect(lines).toEqual({
       curve: [yr('flow_usd.curve_fees'), 50], pumpswap_sol: [yr('flow_usd.pumpswap_fees_sol'), 10], pumpswap_usdc: [yr('flow_usd.pumpswap_fees_usdc'), 10],
-      app: [yr('flow_usd.app_fees'), 47], mayhem: [yr('flow_usd.mayhem_fees'), 50], terminal: [yr('flow_usd.terminal_fees'), 50],
+      app: [yr('flow_usd.app_fees'), 45], mayhem: [yr('flow_usd.mayhem_fees'), 50], terminal: [yr('flow_usd.terminal_fees'), 50],
     });
     // Ruling R25: every revenue line is measured, so the total is their sum (and the coverage label renders with it).
     expect(st.revenue.notMeasured).toEqual([]);

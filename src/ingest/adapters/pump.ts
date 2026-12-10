@@ -1522,8 +1522,10 @@ function appFeeTx(tx: SolanaFullTx, scan: string, feeWallet: string): AppFeeTx {
  * day (`pump:app_fee_excluded_inflow:<d>`: a second or rotated sweeper would show there); a decrease (the
  * ~3.8k payouts a day) is counted (`payouts`), never valued. 4iWr1P's mint is checked (one account read: an SPL token
  * account of USDC) before any scan, and so is every token balance of it a tx holds; a mismatch fails the read. Days that
- * start before `valid_from` (4iWr1P's first tx, 2026-10-19 20:17Z) are not written; a day with no sweep by the fee wallet
- * fails (sweeps run ~400 a day: none means the sweep path moved or the read broke), never 0.
+ * start before `valid_from` (2026-10-22, the first full day of regular sweeps, Q-E) are not written; a day with no sweep by
+ * the fee wallet fails (sweeps run ~400 a day: none means the sweep path moved or the read broke), never 0. The fee wallet
+ * and its USDC account 3F72P7… took fees from 2026-10-19 20:17Z, but its first sweep into 4iWr1P was 2026-10-21T20:34:40Z,
+ * a ~$332k catch-up of 10-19 20:17Z..10-21 that no day can carry (10-20 has no sweep at all).
  *
  * Acceptance target (T9's acceptance tool checks it live): day 2026-12-05 = 169,612.781983 USDC from 400 sweeps
  * (scoping, every 4iWr1P tx of the day; app_fee/expected.json); excluded inflows 5,000,000.001 USDC, 3,803 payout txs.

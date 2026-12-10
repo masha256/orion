@@ -141,7 +141,8 @@ stays as an id only (no live read).
    config that still passes `history` is refused at validation.
 3. **Revenue backfill** (decision R6-H, §10): each line by its own method, as far as its method reaches, at most to
    2026-10-17 (the first on-chain burn day, so the 91-day holder flow and revenue windows align): curve and Mayhem
-   from 10-17; app fee from 10-19; Terminal from 10-17 (GKFwoa history reaches 09-01); PumpSwap from 11-26 (first full
+   from 10-17; app fee from 10-22 (Q-E: no sweep before 10-21T20:34Z, whose ~$332k catch-up of 10-19 20:17Z..10-21
+   is not attributed to days); Terminal from 10-17 (GKFwoa history reaches 09-01); PumpSwap from 11-26 (first full
    claim day). Days a line can't reach are absent and the report shows that line's `started`/coverage, never an
    estimate. Cost ≈ 51 days × ~7.4k getTransaction ≈ **380k calls**, run as a resumable backfill job over several
    nights outside 00:30-02:00Z and 13:00-14:30Z.

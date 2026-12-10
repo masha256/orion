@@ -9,6 +9,7 @@ import datetime
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -281,7 +282,7 @@ class Acceptance(unittest.TestCase):
         self.assertIn("app 2026-12-03", out)
 
     def test_a_line_is_not_due_before_its_started(self):
-        # PumpSwap starts 2026-11-26, the app fee 2026-10-20: rows absent before then are not missing.
+        # PumpSwap starts 2026-11-26, the app fee 2026-10-22: rows absent before then are not missing.
         days = day_range("2026-11-24", "2026-11-27")
         rows = acc_rows(days, drop={(m, d) for d in ("2026-11-24", "2026-11-25") for m in ("flow_usd.pumpswap_fees_sol", "flow_usd.pumpswap_fees_usdc")})
         rc, out, _ = self.run_cli(rows, acc_dl(days), "2026-11-24..2026-11-27")
@@ -340,10 +341,10 @@ class Checks(unittest.TestCase):
     def test_steps_grow_by_seven_days_to_the_lines_span(self):
         now = r6_check.instant(NOW)
         self.assertEqual(r6_check.steps(now, "flow_usd.curve_fees"), [7, 14, 21, 28, 35, 42, 49, 52])
-        self.assertEqual(r6_check.steps(now, "flow_usd.app_fees"), [7, 14, 21, 28, 35, 42, 49])
+        self.assertEqual(r6_check.steps(now, "flow_usd.app_fees"), [7, 14, 21, 28, 35, 42, 47])
         self.assertEqual(r6_check.steps(now, "flow_usd.pumpswap_fees_usdc"), [7, 12])
-        # A 46-day line: the app fee (started 2026-10-20) on 2026-12-05.
-        self.assertEqual(r6_check.steps(r6_check.instant("2026-12-05T15:00:00Z"), "flow_usd.app_fees"), [7, 14, 21, 28, 35, 42, 46])
+        # A 44-day line: the app fee (started 2026-10-22) on 2026-12-05.
+        self.assertEqual(r6_check.steps(r6_check.instant("2026-12-05T15:00:00Z"), "flow_usd.app_fees"), [7, 14, 21, 28, 35, 42, 44])
         self.assertEqual(r6_check.steps(r6_check.instant("2026-11-30T15:00:00Z"), "flow_usd.pumpswap_fees_sol"), [4])
         for m in REVENUE:
             self.assertEqual(r6_check.steps(now, m), steps(span_of(m)))
@@ -361,15 +362,15 @@ class Checks(unittest.TestCase):
         self.assertIn("fit ok (flow_usd.app_fees --backfill-days 7: 5 day(s) x ~4500 calls at 8/s = ~0.8 h", p.stdout)
         p = run(14)
         self.assertIn("fit ok (flow_usd.app_fees --backfill-days 14: 8 day(s) x ~4500 calls at 8/s = ~1.2 h", p.stdout)
-        p = run(49)  # 42 -> 49: 10-20 .. 10-26
-        self.assertIn("--backfill-days 49: 8 day(s)", p.stdout)
+        p = run(47)  # 42 -> 47: 10-22 .. 10-26
+        self.assertIn("--backfill-days 47: 6 day(s)", p.stdout)
         # 8 days x 4500 calls at 8/s = 1.25 h: from 19:45 UTC it would run past prod's backfill gate (20:45 UTC).
         p = run(14, "2026-12-08T19:45:00Z")
         self.assertEqual(p.returncode, 1, p.stdout)
         self.assertIn("STOP: flow_usd.app_fees --backfill-days 14: 8 day(s) x ~4500 calls at 8/s = ~1.2 h, past the backfill gate", p.stdout)
         p = run(10)
         self.assertEqual(p.returncode, 1, p.stdout)
-        self.assertIn("is not a step of flow_usd.app_fees (7, 14, 21, 28, 35, 42, 49)", p.stdout)
+        self.assertIn("is not a step of flow_usd.app_fees (7, 14, 21, 28, 35, 42, 47)", p.stdout)
 
     def test_started_days_match_pump_yaml(self):
         y = (HERE.parent.parent / "assets" / "pump.yaml").read_text()
@@ -590,10 +591,10 @@ class Backfill(unittest.TestCase):
         rc, out = self.run_script()
         self.assertEqual(rc, 0, out)
         self.assertEqual([c for c in self.calls() if c.startswith("job run-now")],
-                         [f"job run-now backfill pump --metrics flow_usd.app_fees --backfill-days {n}" for n in (7, 14, 21, 28, 35, 42, 49)])
+                         [f"job run-now backfill pump --metrics flow_usd.app_fees --backfill-days {n}" for n in (7, 14, 21, 28, 35, 42, 47)])
 
-    def test_a_46_day_line_is_queued_in_7_day_steps(self):
-        now = "2026-12-05T15:00:00Z"  # the app fee (started 2026-10-20): 46 days 10-20..12-04
+    def test_a_44_day_line_is_queued_in_7_day_steps(self):
+        now = "2026-12-05T15:00:00Z"  # the app fee (started 2026-10-22): 44 days 10-22..12-04
         w = want("2026-12-04")
         before = {m: w[m] for m in r6_check.METRICS}
         before["flow_usd.app_fees"] = []
@@ -603,13 +604,13 @@ class Backfill(unittest.TestCase):
         calls = self.calls()
         jobs = [c for c in calls if c.startswith("job run-now")]
         self.assertEqual(jobs, [f"job run-now backfill pump --metrics flow_usd.app_fees --backfill-days {n}"
-                                for n in (7, 14, 21, 28, 35, 42, 46)])
+                                for n in (7, 14, 21, 28, 35, 42, 44)])
         # Each step waited for (its `jobs --since` reads end with done) before the next is queued.
         for a, b in zip(jobs, jobs[1:]):
             between = calls[calls.index(a) + 1:calls.index(b)]
             self.assertTrue(any(c.startswith("jobs --since") for c in between), between)
         self.assertIn("fit ok (flow_usd.app_fees --backfill-days 7: 7 day(s)", out)
-        self.assertIn("fit ok (flow_usd.app_fees --backfill-days 46: 5 day(s)", out)  # 10-20..10-23 + yesterday
+        self.assertIn("fit ok (flow_usd.app_fees --backfill-days 44: 3 day(s)", out)  # 10-22..10-23 + yesterday
         self.assertIn("verify ok", out)
 
     def test_a_rerun_after_a_kill_requeues_from_the_smallest_window(self):
@@ -795,8 +796,23 @@ class Allowlist(unittest.TestCase):
         self.allow = flatdiff.load_allowlist(HERE / "r6-allowlist.json")
 
     def flatdiff(self, old, new, asset="pump"):
+        new = self.at_qe_start(new) if asset == "pump" else new
         return subprocess.run([sys.executable, str(HERE / "flatdiff.py"), str(old), str(new), "--allow",
                                str(HERE / "r6-allowlist.json"), "--asset", asset, "--json"], capture_output=True, text=True)
+
+    def at_qe_start(self, path):
+        # The proof recorded the app line at its first start, 2026-10-20; Q-E moved it to 2026-10-22. Its `started` is the
+        # only app path pinned to a value that the move changes (the figures it weights are unbounded entries), so the
+        # recorded report is read with today's start.
+        rep = json.loads(Path(path).read_text())
+        app = [l for l in rep["incomeStatement"]["revenue"]["lines"] if l["id"] == "app"]
+        if not app or app[0]["started"] != "2026-10-20":
+            return path
+        app[0]["started"] = "2026-10-22"
+        d = Path(tempfile.mkdtemp(prefix="r6-qe-"))
+        self.addCleanup(shutil.rmtree, d)
+        (d / Path(path).name).write_text(json.dumps(rep))
+        return d / Path(path).name
 
     def test_pump_only_exact_paths_each_with_a_why(self):
         self.assertEqual(list(self.allow), ["pump"])
@@ -836,6 +852,15 @@ class Allowlist(unittest.TestCase):
             self.assertEqual(json.loads(p.stdout)["unallowed"], ["incomeStatement.revenue.lines[id=curve].started"])
         finally:
             shutil.rmtree(d)
+
+    def test_started_pins_are_todays_config(self):
+        # Each pinned `started` is the line's `started` in today's pump.yaml (Q-E moved the app line's to 2026-10-22).
+        yaml_text = (HERE.parent.parent / "assets" / "pump.yaml").read_text()
+        today = dict(re.findall(r'- \{ id: (\w+),.*started: "([0-9-]+)" \}', yaml_text))
+        pinned = {e["glob"].split("[id=")[1].split("]")[0]: e["new"] for e in self.allow["pump"]
+                  if e["glob"].startswith("incomeStatement.revenue.lines[") and e["glob"].endswith("].started") and "new" in e}
+        self.assertEqual(pinned["app"], "2026-10-22")
+        self.assertEqual(pinned, {k: today[k] for k in pinned})
 
     def test_label_pins_are_todays_config(self):
         yaml_text = (HERE.parent.parent / "assets" / "pump.yaml").read_text()

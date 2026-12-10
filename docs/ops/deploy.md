@@ -1333,6 +1333,14 @@ proof, `docs/superpowers/notes/2026-12-08-orion-phase3-r6-proof.md`; gate `tools
   A holders line has no `started` day, so the 91-day window is incomplete and holder flow, its yields and its growth
   are null (not short-labelled) until the window starts on or after 2026-10-17, on 2027-01-15. Revenue is a figure
   once its lines are backfilled (each revenue line has its `started`).
+- **The app fee line starts 2026-10-22** (Q-E, option 1): `started` and the adapter's `valid_from` 2026-10-22T00:00:00Z.
+  The fee wallet KfHbT5 and its USDC account 3F72P7… took the app fees from 2026-10-19 20:17Z but swept nothing into
+  4iWr1P until 2026-10-21T20:34:40Z, a ~$332k catch-up of 10-19 20:17Z..10-21 (10-20 has no sweep at all; 10-21 would
+  hold the 2.5-day backlog). 10-22 is the first full day of regular sweeps. Not counted: ~$307k (10-20 ~$151k, 10-21
+  ~$156k, as collected) plus ~$25k of 10-19's partial day. Findings:
+  `workspace/orion/phase3-proof/r6/investigate/app-early/findings.md`. No purge for it: stage's app rows for 10-20 and
+  10-21 were never stored (that backfill step failed: no sweep on 10-20), so nothing sits before the new start; an env
+  that already ran step 3 on the 10-20 start resumes and finds the line complete from 10-22.
 - **Revenue coverage:** about 89% of DefiLlama's pump total over 2026-12-01..07 (the curve line's label). Not read:
   USDC / other-quote curve fees, graduation fees, Perps.
 - **Purging a configured metric** needs `--source-type <its source type> --until <YYYY-MM-DD>`; without `--until` the
@@ -1421,7 +1429,7 @@ complete queue nothing. The script also STOPs before queueing while a pump backf
      window, ruling R22, and skips stored ones), each job waited for. A failed step STOPs the script naming it.
    - The burn pair from 2026-11-29 (the 11-30 USD row).
    - The sql-ro check: one active one-day row per day from each line's `started` (curve, Mayhem, Terminal 10-17;
-     app 10-20; PumpSwap 11-26; burn pair 10-17) to yesterday.
+     app 10-22; PumpSwap 11-26; burn pair 10-17) to yesterday.
    - The purges. `flow_usd.llama_revenue` goes whole (552 rows on prod at 12-06; the count is read live). Unless
      `--keep-burn-history`, the burn pair's `contract_state` rows `--until 2026-10-17` go too: 363 live rows each on prod
      (ruling R13; `--expect-purge` re-pins). The flow is dry runs, `Type yes:`, then `--yes` == dry run, and the export

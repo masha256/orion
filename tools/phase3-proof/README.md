@@ -327,6 +327,12 @@ this rows export: the yield report holds window sums, not days.
 - Revenue is about 89% of DefiLlama's pump total over 2026-12-01..07 (Task 10 proof, rerun 2: 6,532,512 vs 7,316,278
   USD). Not read: USDC/other-quote curve fees, graduation, Perps. Ruling R25: no revenue line for them (the total stays
   a figure); the curve line's label states the coverage.
+- **The app fee line starts 2026-10-22** (Q-E, option 1): `started` and the adapter's `valid_from` 2026-10-22T00:00:00Z.
+  The fee wallet KfHbT5 and its USDC account 3F72P7… took the app fees from 2026-10-19 20:17Z but swept nothing into
+  4iWr1P until 2026-10-21T20:34:40Z, a ~$332k catch-up of 10-19 20:17Z..10-21 (10-20 has no sweep at all; 10-21 would
+  hold the 2.5-day backlog). 10-22 is the first full day of regular sweeps. Not counted: ~$307k (10-20 ~$151k, 10-21
+  ~$156k, as collected) plus ~$25k of 10-19's partial day. Findings:
+  `workspace/orion/phase3-proof/r6/investigate/app-early/findings.md`.
 - **Mayhem includes its daily USDC sweep** (ruling R34, Mike's Q-D). A second `SweepFees` a few seconds after the SOL
   sweep drains the 8 reserved recipients' USDC accounts into the agent's USDC ATA 65J3zU… (295-1,027 USDC a day over
   12-01..07, ~1.2% of the SOL figure). Mayhem = P_SOL × the SOL reserved drop + Σ that USDC drop at par, each USDC tx's

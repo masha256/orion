@@ -74,7 +74,9 @@ contracts:
   terminal_usdc_rewards: "Y112HnGYngcMG6NX6wLSUUzKKJeqzKaGRz8V6fSu198" # USDC account of EkEoyR... (small USDC payouts)
   terminal_swap_pool: "Gf7sXMoP8iRw4iiXmJ1nq4vxcRycbGXy5RL8a8LnTd3v" # PumpSwap SOL/USDC pool the swaps use
   # App fee (web + mobile): the fee wallet swaps to USDC and sweeps it into a rewards wallet's USDC account.
-  app_fee_wallet: "KfHbT5Jrr5SV3CDkQVCLiSNWyVv5DmuVaCzbAHrzMFQ" # the app fee wallet since 2026-10-19; signs the sweeps (never scanned)
+  # KfHbT5 and its USDC account 3F72P7DKhYUZtTtz7WcgTcqcTe8trr2z8TBRw2mVXtnr took the fees from 2026-10-19 20:17Z but swept
+  # nothing into app_fee_usdc_in until 2026-10-21T20:34:40Z, a ~$332k catch-up of 10-19 20:17Z..10-21 (Q-E).
+  app_fee_wallet: "KfHbT5Jrr5SV3CDkQVCLiSNWyVv5DmuVaCzbAHrzMFQ" # the app fee wallet since 2026-10-19 20:17Z; signs the sweeps (never scanned)
   app_fee_usdc_in: "4iWr1Pc2cjnPxTUwbfSUZRGX9ffMAZwqpWyorfca2faN" # USDC token account the sweeps pay (of the rewards wallet BNrYN...)
   buyback_wallet: "2ifjKjqtETDeHXKsrRxeKWUuwUtXxNS4HepT6eftj6Qz" # receives the swept vault SOL, buys and burns PUMP (pump.fun + PumpSwap)
 
@@ -259,14 +261,16 @@ metrics:
     source: { type: adapter, name: pump.terminal_fees_daily, params: { fee_wallet: terminal_fee, cashback: terminal_cashback, treasury: terminal_treasury, buyback: terminal_buyback, usdc_account: terminal_usdc, usdc_destinations: [ terminal_usdc_partner, terminal_usdc_rewards ], swap_pool: terminal_swap_pool, max_direct_usdc_per_day: 10000, valid_from: "2026-10-17T00:00:00Z", price_ref: "solana:mainnet/So11111111111111111111111111111111111111112", days: 3 } }
 
   # App fee (web + mobile, 0.45 percent): the sum of USDC into app_fee_usdc_in in txs app_fee_wallet signed, in dollars
-  # at par; other inflows (a treasury top-up, reward payouts back) are excluded. None before 2026-10-19 20:17Z (the fee
-  # wallet's start).
+  # at par; other inflows (a treasury top-up, reward payouts back) are excluded. The line starts 2026-10-22, the first
+  # full day of regular sweeps (Q-E): the fee wallet took fees from 2026-10-19 20:17Z but its first sweep into
+  # app_fee_usdc_in was 2026-10-21T20:34:40Z, a ~$332k catch-up of 10-19 20:17Z..10-21. Not attributed to days, so not
+  # counted: ~$307k (10-20 ~$151k, 10-21 ~$156k, as collected) plus ~$25k of 10-19's partial day.
   flow_usd.app_fees:
     type: flow
     unit: usd
     cadence: daily
     staleness_days: 4
-    source: { type: adapter, name: pump.app_fees_daily, params: { fee_wallet: app_fee_wallet, scan_account: app_fee_usdc_in, valid_from: "2026-10-19T20:17:00Z", days: 3 } }
+    source: { type: adapter, name: pump.app_fees_daily, params: { fee_wallet: app_fee_wallet, scan_account: app_fee_usdc_in, valid_from: "2026-10-22T00:00:00Z", days: 3 } }
 
 # Carried from the holder_flows and reporting blocks Task 11 retired (the capture rules and haircuts now sit on
 # the holders and below_line lines):
@@ -280,7 +284,7 @@ metrics:
 # What RPC can't read per product (~11% of DefiLlama's total over 2026-12-01..07) has no line, so revenue, its growth,
 # the payout ratio and mcap/revenue are figures (Mike, R25); the coverage is stated in the curve line's label, the
 # revenue section's only text field (revenue lines carry no note). First-party history starts 2026-10-17 (the first
-# on-chain burn day): each line from its own reach (PumpSwap 2026-11-26, the app fee 2026-10-20), so the window reads
+# on-chain burn day): each line from its own reach (PumpSwap 2026-11-26, the app fee 2026-10-22), so the window reads
 # "N of 91 days" and growth is not meaningful until its prior window starts on or after it.
 income_statement:
   category: launchpad
@@ -291,7 +295,7 @@ income_statement:
     - { id: curve, label: "bonding-curve protocol fee (0.95%). Revenue coverage: Measured: curve, PumpSwap (WSOL+USDC), app, Mayhem, Terminal — about 89% of DefiLlama's pump total over 2026-12-01..07. Not read (no per-product RPC source): USDC/other-quote curve fees, graduation fees (~$0.4k/day), Perps.", metric: flow_usd.curve_fees, settlement: daily, started: "2026-10-17" }
     - { id: pumpswap_sol, label: "PumpSwap protocol fee, WSOL claims", metric: flow_usd.pumpswap_fees_sol, settlement: daily, started: "2026-11-26" }
     - { id: pumpswap_usdc, label: "PumpSwap protocol fee, USDC claims", metric: flow_usd.pumpswap_fees_usdc, settlement: daily, started: "2026-11-26" }
-    - { id: app, label: "app fee, web + mobile (0.45%)", metric: flow_usd.app_fees, settlement: daily, started: "2026-10-20" }
+    - { id: app, label: "app fee, web + mobile (0.45%)", metric: flow_usd.app_fees, settlement: daily, started: "2026-10-22" }
     - { id: mayhem, label: "Mayhem-mode fees (the reserved recipients' daily sweep to the Mayhem agent's wallet)", metric: flow_usd.mayhem_fees, settlement: daily, started: "2026-10-17" }
     - { id: terminal, label: "Terminal fees net of cashback: SOL (treasury/buyback top-ups subtracted) + its USDC leg (swapped SOL at its USDC, direct USDC fees)", metric: flow_usd.terminal_fees, settlement: daily, started: "2026-10-17" }
   cost_of_revenue:

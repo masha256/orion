@@ -69,14 +69,14 @@ ASSET = "pump"
 SINCE = "2026-10-17"  # assets/pump.yaml income_statement.history_start; the revenue backfill's --backfill-days start
 # The revenue metrics in the order the runner backfills them (cheapest first) and each line's `started`
 # (assets/pump.yaml income_statement.revenue): PumpSwap from its first whole claim day after valid_from
-# 2026-11-25T21:10Z, the app fee from its first whole day after valid_from 2026-10-19T20:17Z.
+# 2026-11-25T21:10Z, the app fee from valid_from 2026-10-22T00:00Z (its first full day of regular sweeps, Q-E).
 REVENUE = {
     "flow_usd.mayhem_fees": "2026-10-17",
     "flow_usd.terminal_fees": "2026-10-17",
     "flow_usd.pumpswap_fees_sol": "2026-11-26",
     "flow_usd.pumpswap_fees_usdc": "2026-11-26",
     "flow_usd.curve_fees": "2026-10-17",
-    "flow_usd.app_fees": "2026-10-20",
+    "flow_usd.app_fees": "2026-10-22",
 }
 BURN = ("flow_usd.buyback", "flow_tokens.buyback")
 BURN_FROM = "2026-11-29"  # the burn refill's --backfill-days start (covers the 11-30 hole, spec M12)
