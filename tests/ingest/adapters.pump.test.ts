@@ -435,6 +435,132 @@ describe('pump.curve_fees_daily: the live sweeper check (R6)', () => {
   });
 });
 
+describe('pump.curve_fees_daily: the live sweeper check waits for the signature index (R37)', () => {
+  // As the R6 block: the start read 5 slots before the real SweepBuyback, the end read 5 after (slot 478240289).
+  function sweepWindow(endTotals: (i: number) => bigint = snapTotal): Chain {
+    const c = curveChain({ lamports: { '2026-12-06': SOL, '2026-12-07': SOL } });
+    c.add(SWEEPER, { signature: SWEEP_SIG, slot: SWEEP_TX.slot, pos: 1, err: null }, SWEEP_TX);
+    const swept = sweepBuybackAmounts(SWEEP_TX);
+    const startTotals = (i: number) => snapTotal(i) - (swept.get(VAULTS[i]!) ?? 0n);
+    c.reads = [accountsRead(SWEEP_TX.slot - 5, { totals: startTotals }), accountsRead(SWEEP_TX.slot + 5, { totals: endTotals })];
+    return c;
+  }
+  const SWEEP_SIG = SWEEP_TX.transaction.signatures[0]!;
+  const END = SWEEP_TX.slot + 5;
+  const allStored = { stored: ['2026-12-04', '2026-12-05', '2026-12-06'] };
+  type SigCall = { method: string; params: [string, { limit: number; before?: string }] };
+  const sigCalls = (h: FakeHttp) => h.calls.map((c) => c.body as SigCall).filter((b) => b.method === 'getSignaturesForAddress');
+  /** The index probes of the sweeper (limit 1). */
+  const sweeperProbes = (h: FakeHttp) => sigCalls(h).filter((b) => b.params[0] === SWEEPER && b.params[1].limit === 1).length;
+  /** The live check's listings of the sweeper: paged from its newest row (no `before`), not a day scan. */
+  const liveListings = (h: FakeHttp) => sigCalls(h).filter((b) => b.params[0] === SWEEPER && b.params[1].limit > 1 && b.params[1].before === undefined).length;
+  const ON_TIME = /sweeper check: 1 sweep by 4zmJQ6\w+ moved 21320423 lamports = Δtotal_claimed over slots 478240279\.\.478240289; \d+ RPC requests$/;
+
+  it('on time: the index already covers the end read: one probe round, one listing, no re-list, the detail unchanged', async () => {
+    const c = sweepWindow();
+    const r = run(c, allStored);
+    const v = (await r.result) as Series;
+    expect(v.detail).toMatch(ON_TIME);
+    expect(sweeperProbes(r.http)).toBe(1);
+    expect(liveListings(r.http)).toBe(1);
+  });
+
+  it('the index trails the end read, then catches up: the run waits for it and lists once', async () => {
+    const c = sweepWindow();
+    let probes = 0;
+    // In the first probe round the index stops 3 slots before the end read (no row at or after it); the second sees it all.
+    c.signatureView = (address, rows, o) => {
+      if (address === SWEEPER && o.limit === 1) probes += 1;
+      return probes === 1 ? rows.filter((row) => row.slot <= END - 3) : rows;
+    };
+    const t0 = Date.now();
+    const r = run(c, allStored);
+    const v = (await r.result) as Series;
+    expect(v.detail).toMatch(ON_TIME);
+    expect(sweeperProbes(r.http)).toBe(2);
+    expect(liveListings(r.http)).toBe(1);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(2_000);
+  });
+
+  it('a row in the end read\'s slot itself shows the index has reached it: no wait', async () => {
+    const c = sweepWindow();
+    c.signatureView = (_a, rows, o) => (o.limit === 1 ? rows.filter((row) => row.slot <= END) : rows);
+    c.add(VAULTS[3]!, { signature: 'trade_in_end_slot', slot: END, pos: 1, err: null });
+    const r = run(c, allStored);
+    expect(((await r.result) as Series).detail).toMatch(ON_TIME);
+    expect(sweeperProbes(r.http)).toBe(1);
+  });
+
+  it('the index never shows a row at or after the end read (a quiet chain): the run stops waiting after ~30 s and lists', async () => {
+    const c = sweepWindow();
+    // The probes never see a row at or after the end read's slot (the day scans' boundary rows lie past it: kept for them).
+    c.signatureView = (_a, rows, o) => (o.limit === 1 ? rows.filter((row) => row.slot < END) : rows);
+    const t0 = Date.now();
+    const r = run(c, allStored);
+    const v = (await r.result) as Series;
+    expect(v.detail).toMatch(/sweeper check: 1 sweep by 4zmJQ6\w+ moved 21320423 lamports = Δtotal_claimed/);
+    expect(v.detail).toMatch(/the signature index showed no row at or after slot 478240289 within 30 s/);
+    expect(sweeperProbes(r.http)).toBeGreaterThanOrEqual(10);
+    expect(sweeperProbes(r.http)).toBeLessThanOrEqual(16);
+    expect(liveListings(r.http)).toBe(1);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(30_000);
+  });
+
+  it('the listing misses a sweep the counters hold (index lag), then shows it: one re-list ~15 s later, then it passes', async () => {
+    const c = sweepWindow();
+    let listings = 0;
+    c.signatureView = (address, rows, o) => {
+      if (address !== SWEEPER || o.limit === 1 || o.before !== undefined) return rows;
+      listings += 1;
+      return listings === 1 ? rows.filter((row) => row.signature !== SWEEP_SIG) : rows;
+    };
+    const t0 = Date.now();
+    const r = run(c, allStored);
+    const v = (await r.result) as Series;
+    expect(v.detail).toMatch(/sweeper check: 1 sweep by 4zmJQ6\w+ moved 21320423 lamports = Δtotal_claimed over slots 478240279\.\.478240289 \(after 1 re-list\)/);
+    expect(liveListings(r.http)).toBe(2);
+    expect(Date.now() - t0).toBeGreaterThanOrEqual(15_000);
+  });
+
+  it('a persistent shortfall (a real second signer) fails after 3 re-lists, naming the count and the newest listed slot', async () => {
+    const plusOne = (i: number) => snapTotal(i) + (i === 0 ? 1n : 0n);
+    const c = sweepWindow(plusOne);
+    // The sweeper's newest tx in the window is not a sweep (in the end slot itself): the newest listed slot is its.
+    c.add(SWEEPER, { signature: 'end_other', slot: END, pos: 1, err: null }, txOf('end_other', END, [SWEEPER, PAYER], [SOL, SOL], [SOL - 5000, SOL]));
+    const r = run(c, allStored);
+    await expect(r.result).rejects.toThrow(
+      /pump: another signer moved BuybackVault lamports \(sweeps by 4zmJQ6\w+ 21320423, Δtotal_claimed 21320424, slots 478240279\.\.478240289\); still short after 3 re-lists 15 s apart \(newest listed sweeper slot 478240289\)/,
+    );
+    expect(liveListings(r.http)).toBe(4);
+  });
+
+  it('a listing above the counters fails at once, with no re-list', async () => {
+    const minusOne = (i: number) => snapTotal(i) - (i === 0 ? 1n : 0n);
+    const r = run(sweepWindow(minusOne), allStored);
+    await expect(r.result).rejects.toThrow(/pump: another signer moved BuybackVault lamports \(sweeps by 4zmJQ6\w+ 21320423, Δtotal_claimed 21320422, slots 478240279\.\.478240289\)$/);
+    expect(liveListings(r.http)).toBe(1);
+  });
+
+  it('a re-list that overshoots the counters fails at once', async () => {
+    // The first listing misses the real sweep; the second also shows a sweep the counters never held.
+    const c = sweepWindow();
+    const extraSlot = SWEEP_TX.slot + 2;
+    const extra = clone(SWEEP_TX);
+    extra.transaction.signatures[0] = 'extra_sweep';
+    extra.slot = extraSlot;
+    c.add(SWEEPER, { signature: 'extra_sweep', slot: extraSlot, pos: 1, err: null }, extra);
+    let listings = 0;
+    c.signatureView = (address, rows, o) => {
+      if (address !== SWEEPER || o.limit === 1 || o.before !== undefined) return rows;
+      listings += 1;
+      return listings === 1 ? rows.filter((row) => row.signature !== SWEEP_SIG && row.signature !== 'extra_sweep') : rows;
+    };
+    const r = run(c, allStored);
+    await expect(r.result).rejects.toThrow(/sweeps by 4zmJQ6\w+ 42640846, Δtotal_claimed 21320423, slots 478240279\.\.478240289\)$/);
+    expect(liveListings(r.http)).toBe(2);
+  });
+});
+
 describe('pump.curve_fees_daily: own RPC only, valid params', () => {
   it('refuses a pump.fun host before any request', async () => {
     const c = curveChain(DAY6_WORLD);

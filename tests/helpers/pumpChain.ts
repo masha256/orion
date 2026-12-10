@@ -94,6 +94,12 @@ export class Chain {
   timeOf: (slot: number) => number = naturalTime;
   /** The body of a tx with a signature row but no body here (default none: getTransaction answers null). */
   txFallback: ((sig: string) => unknown) | null = null;
+  /**
+   * What getSignaturesForAddress shows of an address's rows, finalized ones up to `head` (default all): a signature index
+   * that trails the bank (R37) hides its newest rows. `opts` is the request's (limit 1: an index probe; no `before`: a
+   * listing from the newest row).
+   */
+  signatureView: ((address: string, rows: Row[], opts: { before?: string; limit: number }) => Row[]) | null = null;
 
   add(address: string, row: Row, body?: unknown): void {
     this.rows.set(address, [...(this.rows.get(address) ?? []), row]);
@@ -121,6 +127,7 @@ export class Chain {
           case 'getSignaturesForAddress': {
             const [address, opts] = params as [string, { before?: string; limit: number }];
             let rows = [...(this.rows.get(address) ?? [])].filter((r) => r.slot <= this.head).sort((a, b) => b.slot - a.slot || b.pos - a.pos);
+            if (this.signatureView) rows = this.signatureView(address, rows, opts);
             if (opts.before) {
               const b = opts.before.startsWith('first') ? { slot: Number(opts.before.slice(5)), pos: 0 } : rows.find((r) => r.signature === opts.before);
               if (!b) throw new Error(`fake chain: unknown before ${opts.before}`);
@@ -237,6 +244,8 @@ export function curveChain(w: CurveWorld, opts: { bps?: number } = {}): Chain {
   c.add(SWEEPER, { signature: 'failed_sweep', slot: B('2026-12-06') + 9, pos: 1, err: { InstructionError: [0, { Custom: 1 }] } });
   // The run's start and end reads: nothing swept between them (the counters do not move).
   c.reads = [accountsRead(HEAD - 300, { bps: opts.bps }), accountsRead(HEAD - 100, { bps: opts.bps })];
+  // A curve trade into a vault in the end read's slot: the signature index covers that slot (R37), so the run lists at once.
+  c.add(VAULTS[0]!, { signature: 'trade_at_end_read', slot: HEAD - 100, pos: 1, err: null });
   return c;
 }
 

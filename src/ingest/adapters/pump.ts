@@ -244,6 +244,32 @@ async function sweptBy(reader: SolanaReader, sigs: { signature: string; err: unk
   return { lamports, sweeps };
 }
 
+// The live sweeper check's waits for the signature index (R37), on the run's clock (setTimeout: fake timers in tests).
+const INDEX_WAIT_MS = 30_000;
+const INDEX_POLL_MS = 2_000;
+const RELISTS = 3;
+const RELIST_MS = 15_000;
+const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+
+/**
+ * Waits until the node's signature index shows a row at or after `slot` for one of `addresses` (the sweeper first, then
+ * the vaults, which take a tx on every curve trade), polling every 2 s for at most 30 s; false when it never did (a quiet
+ * chain or a stuck index: the listing goes ahead, and a short one is re-listed). The index is filled slot by slot, so a
+ * row at `slot` for any address means the index has reached it for all (R37).
+ */
+async function waitForIndex(reader: SolanaReader, addresses: string[], slot: number): Promise<boolean> {
+  const deadline = Date.now() + INDEX_WAIT_MS;
+  for (;;) {
+    for (const a of addresses) {
+      const newest = await reader.newestSignature(a);
+      if (newest !== null && newest.slot >= slot) return true;
+    }
+    const left = deadline - Date.now();
+    if (left <= 0) return false;
+    await sleep(Math.min(INDEX_POLL_MS, left));
+  }
+}
+
 /**
  * The bonding curve's protocol fee per closed UTC day, in SOL (spec §4, Rulings R5, R6). The curve pays its buyback half
  * into 8 BuybackVaults (Global `buyback_fee_recipients`, checked against the config every run); the sweeper moves it out
@@ -252,7 +278,9 @@ async function sweptBy(reader: SolanaReader, sigs: { signature: string; err: unk
  * its newest successful tx before the boundary block; grossed up × 10000 / Global `buyback_basis_points` (read now).
  * The sweeper assumption is checked live (R6): the vaults are read at the start and the end of the run, and the
  * sweeper's sweeps between the two reads' slots must equal the vaults' Δtotal_claimed to the lamport; otherwise another
- * signer moved vault lamports and the read fails. Each day's slice says `basis: 'sweeper_scan'`.
+ * signer moved vault lamports and the read fails. The sweeper is listed once the signature index shows the end read's
+ * slot (≤ 30 s), and a listing short of the counters is re-listed up to 3 times 15 s apart before it fails (index lag,
+ * R37); one above them fails at once. Each day's slice says `basis: 'sweeper_scan'`.
  */
 async function curveFeesDaily(ctx: SourceContext, params: Record<string, unknown>): Promise<SourceValue> {
   const issues = validateCurve(params);
@@ -315,14 +343,30 @@ async function curveFeesDaily(ctx: SourceContext, params: Record<string, unknown
   }
 
   // 3. The live sweeper check (R6): every lamport the counters say was swept since the start read is the sweeper's.
+  // The signature index can trail the finalized bank the end read comes from (R37): wait until it shows the end slot,
+  // and re-list a short listing before calling it another signer's.
   const end = await readVaults(reader, vaults);
   const endTotals = decodeVaults(vaults, end.vaults);
   if (end.slot < start.slot) throw new Error(`pump: the end read's slot ${end.slot} is before the start read's ${start.slot}`);
   const counted = endTotals.reduce((s, t, i) => s + (t - startTotals[i]!), 0n);
-  const between = await sweptBy(reader, await reader.signaturesInSlots(sweeper, start.slot, end.slot), vaults);
-  if (between.lamports !== counted) {
-    throw new Error(`pump: another signer moved BuybackVault lamports (sweeps by ${sweeper} ${between.lamports}, Δtotal_claimed ${counted}, slots ${start.slot}..${end.slot})`);
+  const indexed = await waitForIndex(reader, [sweeper, ...vaults.map((v) => v.address)], end.slot);
+  let listed = await reader.signaturesInSlots(sweeper, start.slot, end.slot);
+  let between = await sweptBy(reader, listed, vaults);
+  let relists = 0;
+  while (between.lamports < counted && relists < RELISTS) {
+    await sleep(RELIST_MS);
+    relists += 1;
+    listed = await reader.signaturesInSlots(sweeper, start.slot, end.slot);
+    between = await sweptBy(reader, listed, vaults);
   }
+  if (between.lamports !== counted) {
+    const msg = `pump: another signer moved BuybackVault lamports (sweeps by ${sweeper} ${between.lamports}, Δtotal_claimed ${counted}, slots ${start.slot}..${end.slot})`;
+    // A listing above the counters is never index lag: it fails at once. One still short after the re-lists does too.
+    if (between.lamports > counted) throw new Error(msg);
+    throw new Error(`${msg}; still short after ${relists} re-lists ${RELIST_MS / 1000} s apart (newest listed sweeper slot ${listed[0]?.slot ?? 'none'})`);
+  }
+  const relisted = relists > 0 ? ` (after ${relists} re-list${relists === 1 ? '' : 's'})` : '';
+  const unindexed = indexed ? '' : `; the signature index showed no row at or after slot ${end.slot} within ${INDEX_WAIT_MS / 1000} s`;
 
   const computed = points.map((p) => p.day);
   const left = plan.remaining > 0 ? `; ${plan.remaining} missing day${plan.remaining === 1 ? '' : 's'} left for later runs (max_scan_days)` : '';
@@ -334,7 +378,7 @@ async function curveFeesDaily(ctx: SourceContext, params: Record<string, unknown
     detail:
       `pump curve fees (SOL, basis sweeper_scan): days ${list(computed)}; already stored: ${list(plan.stored)}${left}${plan.note}${miss}; ` +
       `buyback_basis_points ${bps} (Global at slot ${start.slot}); ` +
-      `sweeper check: ${between.sweeps} sweep${between.sweeps === 1 ? '' : 's'} by ${sweeper} moved ${between.lamports} lamports = Δtotal_claimed over slots ${start.slot}..${end.slot}; ` +
+      `sweeper check: ${between.sweeps} sweep${between.sweeps === 1 ? '' : 's'} by ${sweeper} moved ${between.lamports} lamports = Δtotal_claimed over slots ${start.slot}..${end.slot}${relisted}${unindexed}; ` +
       `${reader.stats.requests} RPC requests`,
   };
 }
@@ -1580,7 +1624,8 @@ export const pumpAdapters: AdapterDef[] = [
       'valid_from: ISO instant of the line\'s first day (days starting before it are not written), ' +
       `price_ref: ${SOL_REF}, days? (3; a backfill's --backfill-days instead), max_scan_days? (1..400, default 3), rpc_url_env? (ORION_SOL_RPC_URL). ` +
       'Per run: yesterday and the oldest closed UTC days of the window not yet stored, at most max_scan_days; each day: the vaults\' inflow (sweeps + balance change between ' +
-      'day boundaries) × 10000 / Global buyback_basis_points, in SOL, at the day\'s mean SOL price; the sweeper is checked against the vault counters every run.',
+      'day boundaries) × 10000 / Global buyback_basis_points, in SOL, at the day\'s mean SOL price; the sweeper is checked against the vault counters every run ' +
+      '(after the signature index shows the end slot, ≤ 30 s; a short listing re-listed up to 3 times 15 s apart, R37).',
     validateParams: validateCurve,
     run: curveFeesDaily,
   },

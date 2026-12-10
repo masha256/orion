@@ -53,6 +53,11 @@ export interface SolanaReader {
    * newest finalized one: for a window that ends at a read's context slot rather than at a boundary block.
    */
   signaturesInSlots(address: string, afterSlot: number, throughSlot: number): Promise<SolanaSignature[]>;
+  /**
+   * The address's newest finalized signature (successful or failed) as the node's signature index has it now; null when it
+   * has none. The index can trail the finalized bank by a few slots (R37): this is how far it has got for the address.
+   */
+  newestSignature(address: string): Promise<SolanaSignature | null>;
   /** The address's newest successful signature in a block before `until`'s; null when its history has none. */
   lastSuccessBefore(address: string, until: Boundary): Promise<SolanaSignature | null>;
   transaction(sig: string): Promise<SolanaFullTx | null>;
@@ -275,6 +280,9 @@ export function solanaReader(http: HttpTransport, url: string, opts: SolanaReade
         if (!last || page.length < SIGNATURE_PAGE || last.slot <= afterSlot) return out;
         before = last.signature;
       }
+    },
+    async newestSignature(address) {
+      return (await price.signaturesBefore(address, null, 1))[0] ?? null;
     },
     async lastSuccessBefore(address, until) {
       // Before the until block's first transaction: that block is excluded whole (and its rows dropped if a node sends them).
