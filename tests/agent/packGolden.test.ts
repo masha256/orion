@@ -63,6 +63,10 @@ import { ALL_ASSETS } from '../helpers/syntheticReport.js';
  * Phase 3 R6 ruling R36 (RET-22) re-pinned pump's pack only: pump.mayhem_fees_daily's paramsDoc opens the window 10 s
  * before 00:00:00Z (an early sweep counted with an advisory). Only that text moved; no value or metric. The 12 other
  * packs are byte-identical.
+ *
+ * Phase 3 R6 rulings R38/R39 (RET-22) re-pinned pump's pack only: the paramsDoc of pump.mayhem_fees_daily (held day,
+ * usdc_probe, the day's USDC window) and pump.app_fees_daily (fee_wallet_usdc, held day). Only that text moved; no value
+ * or metric. The 12 other packs are byte-identical.
  */
 const GOLDEN = fileURLToPath(new URL('./golden/packs-13.json', import.meta.url));
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));

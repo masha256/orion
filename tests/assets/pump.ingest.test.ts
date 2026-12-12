@@ -166,7 +166,9 @@ describe('assets/pump.yaml', () => {
     // Re-pinned (Phase 3 R6 Task 10, RET-273): the curve label's coverage from the proof, about 89% over 2026-12-01..07.
     // Re-pinned (Phase 3 R6 final review M1, RET-22): curve, Mayhem and Terminal gain valid_from 2026-10-17T00:00:00Z.
     // Re-pinned (Phase 3 R6 Q-E, RET-22): the app fee line starts 2026-10-22 (valid_from 2026-10-22T00:00:00Z).
-    expect(loadAsset(ROOT, 'pump').hash).toBe('c5ad0f3d1246326958adc597b4409576ea52c794da4bcda3c0eba90a17159e51');
+    // Re-pinned (Phase 3 R6 R38/R39, RET-22): contracts app_fee_wallet_usdc and mayhem_reserved_usdc_probe, the app fee's
+    // fee_wallet_usdc and Mayhem's usdc_probe params.
+    expect(loadAsset(ROOT, 'pump').hash).toBe('d630091c6e2940d6f4eb2ab571d845412e7e99d9c1a85f24ebfb51ceaabbd435');
   });
 
   it('reads revenue first party: five products (PumpSwap one source per claimed mint), each from its own named accounts (Phase 3 R6)', () => {

@@ -430,7 +430,9 @@ export const AGENT = 'Gygj9QQby4j2jryqyqBHvLP7ctv2SaANgh4sCb69BUpA';
 export const RESERVED = decodeGlobal(snapData('pump_global')).reservedFeeRecipients;
 export const RESERVED_NAMES = RESERVED.map((_, i) => `mayhem_reserved_${i + 1}`);
 export const MAYHEM_METRIC = 'flow_usd.mayhem_fees';
-export const mayhemParams = (): Record<string, unknown> => ({ global: 'pump_global', reserved: RESERVED_NAMES, agent: 'mayhem_agent', valid_from: TEST_VALID_FROM, price_ref: SOL_REF, days: 3 });
+export const mayhemParams = (): Record<string, unknown> => ({ global: 'pump_global', reserved: RESERVED_NAMES, agent: 'mayhem_agent', usdc_probe: 'mayhem_reserved_usdc_probe', valid_from: TEST_VALID_FROM, price_ref: SOL_REF, days: 3 });
+/** R39: the reserved recipient 463MEn's USDC ATA; every USDC SweepFees touches it (and the other 7). */
+export const USDC_PROBE = 'D3ANwvaijotpP2BZJTxHs7mdhKaNDZ8JgWAZRAGX5wva';
 
 /** The real SweepFees at `at` 00:00:00Z (= day at−1's fees). */
 export const mayhemSweep = (at: string) => tx(`mayhem_sweep_at_${at}T00Z`);
@@ -444,14 +446,32 @@ export const sweepRow = (at: string, o: Partial<AgentRow> = {}): AgentRow => ({ 
 /** An agent trade (no SweepFees): moves no reserved lamports. */
 export const agentTrade = (sig: string, slot: number): AgentRow => ({ body: txOf(sig, slot, [AGENT, PAYER], [10 * SOL, SOL], [10 * SOL - 5000, SOL]), pos: 5 });
 
-export function mayhemChain(rows: AgentRow[], opts: { global?: Buffer | null } = {}): Chain {
+/** The reserved recipients' lamports at `slot`: one synthetic tx each (all 8 at `lamports`, or one figure each). */
+export interface ReservedBalance { slot: number; lamports: number | number[] }
+
+/**
+ * The agent's history (`rows`); a row whose body holds the USDC probe is on the probe's history too (R39), as are
+ * `probeRows` alone (e.g. users' trades into it). `reserved` puts synthetic balances on the 8 reserved recipients (R38).
+ */
+export function mayhemChain(rows: AgentRow[], opts: { global?: Buffer | null; probeRows?: AgentRow[]; reserved?: ReservedBalance[] } = {}): Chain {
   const c = new Chain();
-  rows.forEach((r, n) => {
+  const load = (r: AgentRow, n: number, onAgent: boolean) => {
     const body = clone(r.body) as SolanaFullTx;
     if (r.slot !== undefined) body.slot = r.slot;
     if (r.sig !== undefined) body.transaction.signatures[0] = r.sig;
     if (r.blockTime !== undefined) body.blockTime = r.blockTime;
-    c.add(AGENT, { signature: body.transaction.signatures[0]!, slot: body.slot, pos: r.pos ?? n + 1, err: r.err ?? body.meta?.err ?? null }, body);
+    const row = { signature: body.transaction.signatures[0]!, slot: body.slot, pos: r.pos ?? n + 1, err: r.err ?? body.meta?.err ?? null };
+    if (onAgent) c.add(AGENT, row, body);
+    if (!onAgent || accountKeysOf(body).includes(USDC_PROBE)) c.add(USDC_PROBE, row, body);
+  };
+  rows.forEach((r, n) => load(r, n, true));
+  (opts.probeRows ?? []).forEach((r, n) => load(r, n, false));
+  (opts.reserved ?? []).forEach(({ slot, lamports }, k) => {
+    RESERVED.forEach((address, i) => {
+      const l = Array.isArray(lamports) ? lamports[i]! : lamports;
+      const sig = `reserved_${k}_${i}`;
+      c.add(address, { signature: sig, slot, pos: 1, err: null }, txOf(sig, slot, [PAYER, address], [10 * SOL, l - 1000], [10 * SOL - 5000, l]));
+    });
   });
   c.reads = [{ slot: HEAD - 300, data: new Map([[GLOBAL, opts.global === undefined ? globalData() : opts.global]]) }];
   return c;
@@ -460,7 +480,7 @@ export function mayhemChain(rows: AgentRow[], opts: { global?: Buffer | null } =
 export function mayhemAsset(params: Record<string, unknown>, contracts: Record<string, string> = {}): AssetConfig {
   return {
     ...pumpBase,
-    contracts: { ...pumpBase.contracts, pump_global: GLOBAL, mayhem_agent: AGENT, ...Object.fromEntries(RESERVED_NAMES.map((n, i) => [n, RESERVED[i]!])), ...contracts },
+    contracts: { ...pumpBase.contracts, pump_global: GLOBAL, mayhem_agent: AGENT, mayhem_reserved_usdc_probe: USDC_PROBE, ...Object.fromEntries(RESERVED_NAMES.map((n, i) => [n, RESERVED[i]!])), ...contracts },
     metrics: { ...pumpBase.metrics, [MAYHEM_METRIC]: flowMetric('pump.mayhem_fees_daily', params) },
   } as unknown as AssetConfig;
 }
@@ -650,7 +670,17 @@ export const APP_FEE_EXPECTED = json('app_fee/expected.json') as {
   sample_excluded_inflows: { sig: string; usdc_raw: number; signers: string[] }[];
   full_day_2026_12_05: { fee_sweeps: number; fee_usdc: number };
 };
-export const appFeeParams = (): Record<string, unknown> => ({ fee_wallet: 'app_fee_wallet', scan_account: 'app_fee_usdc_account', valid_from: '2026-10-19T20:17:00Z', days: 3 });
+export const appFeeParams = (): Record<string, unknown> => ({ fee_wallet: 'app_fee_wallet', fee_wallet_usdc: 'app_fee_wallet_usdc', scan_account: 'app_fee_usdc_account', valid_from: '2026-10-19T20:17:00Z', days: 3 });
+/** R38: the fee wallet KfHbT5's own USDC account, where its fees wait for a sweep. */
+export const APP_WALLET_USDC = '3F72P7DKhYUZtTtz7WcgTcqcTe8trr2z8TBRw2mVXtnr';
+/** A user's tx leaving `account` (USDC of `owner`) at `raw` before and after. */
+export function heldUsdcTx(sig: string, slot: number, raw: number, account = APP_WALLET_USDC, owner = APP_FEE_WALLET, mint = USDC_MINT) {
+  const body = txOf(sig, slot, [PAYER, account], [10 * SOL, 2_039_280], [10 * SOL - 5000, 2_039_280]);
+  const bal = { accountIndex: 1, mint, owner, uiTokenAmount: { amount: String(raw), decimals: 6 } };
+  (body.meta as { preTokenBalances: unknown[] }).preTokenBalances = [clone(bal)];
+  (body.meta as { postTokenBalances: unknown[] }).postTokenBalances = [clone(bal)];
+  return body;
+}
 
 /** An SPL token account's data (165 bytes): mint, owner, amount. */
 export function tokenAccountData(mint: string, owner = 'BNrYNyQZhdGRs8Rvi98WGTjhxab2wFTdGtVjW72RGyh4', amount = 0n): Buffer {
@@ -666,8 +696,13 @@ export function tokenAccountData(mint: string, owner = 'BNrYNyQZhdGRs8Rvi98WGTjh
 export interface AppFeeRow { body: unknown; slot?: number; sig?: string; pos?: number; err?: unknown }
 
 /** The txs on 4iWr1P's history, and the scan account's read (USDC token account unless `account` says otherwise). */
-export function appFeeChain(rows: AppFeeRow[], opts: { account?: Buffer | null } = {}): Chain {
+export function appFeeChain(rows: AppFeeRow[], opts: { account?: Buffer | null; walletUsdc?: { slot: number; raw: number; body?: unknown }[] } = {}): Chain {
   const c = new Chain();
+  // R38: the fee wallet's USDC account at the given slots (its newest tx before a boundary holds its balance there).
+  (opts.walletUsdc ?? []).forEach(({ slot, raw, body }, k) => {
+    const sig = `wallet_usdc_${k}`;
+    c.add(APP_WALLET_USDC, { signature: sig, slot, pos: 1, err: null }, body ?? heldUsdcTx(sig, slot, raw));
+  });
   rows.forEach((r, n) => {
     const body = clone(r.body) as SolanaFullTx;
     if (r.slot !== undefined) body.slot = r.slot;
@@ -684,7 +719,7 @@ export const appFeeSampleRows = (): AppFeeRow[] => APP_FEE_SAMPLE.map((body) => 
 export function appFeeAsset(params: Record<string, unknown>, contracts: Record<string, string> = {}): AssetConfig {
   return {
     ...pumpBase,
-    contracts: { ...pumpBase.contracts, app_fee_wallet: APP_FEE_WALLET, app_fee_usdc_account: APP_SCAN, ...contracts },
+    contracts: { ...pumpBase.contracts, app_fee_wallet: APP_FEE_WALLET, app_fee_wallet_usdc: APP_WALLET_USDC, app_fee_usdc_account: APP_SCAN, ...contracts },
     metrics: { ...pumpBase.metrics, [APP_FEE_METRIC]: flowMetric('pump.app_fees_daily', params) },
   } as unknown as AssetConfig;
 }

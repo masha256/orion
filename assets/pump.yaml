@@ -61,6 +61,9 @@ contracts:
   mayhem_reserved_6: "Fh9HmeLNUMVCvejxCtCL2DbYaRyBFVJ5xrWkLnMH6fdk"
   mayhem_reserved_7: "463MEnMeGyJekNZFQSTUABBEbLnvMTALbT6ZmsxAbAdq"
   mayhem_reserved_8: "6AUH3WEHucYZyC61hqpqYUWVto5qA5hjHuNQ32GNnNxA"
+  # R39: mayhem_reserved_7's USDC ATA. Every USDC SweepFees drains all 8 reserved USDC ATAs, so this one account's history
+  # (~500 txs a day, mostly trades) holds every USDC sweep; the adapter checks its owner and mint in each tx it reads.
+  mayhem_reserved_usdc_probe: "D3ANwvaijotpP2BZJTxHs7mdhKaNDZ8JgWAZRAGX5wva"
   mayhem_agent: "Gygj9QQby4j2jryqyqBHvLP7ctv2SaANgh4sCb69BUpA" # the Mayhem agent's trading wallet; signs the daily SweepFees at about 00:00:00Z (R35/R36: 10 s early to 60 s late accepted)
   # Terminal: its fee wallet sweeps 50/50 to treasury and buyback and tops up the cashback float.
   terminal_fee: "J5XGHmzrRmnYWbmw45DbYkdZAU2bwERFZ11qCDXPvFB5"
@@ -78,6 +81,7 @@ contracts:
   # nothing into app_fee_usdc_in until 2026-10-21T20:34:40Z, a ~$332k catch-up of 10-19 20:17Z..10-21 (Q-E).
   app_fee_wallet: "KfHbT5Jrr5SV3CDkQVCLiSNWyVv5DmuVaCzbAHrzMFQ" # the app fee wallet since 2026-10-19 20:17Z; signs the sweeps (never scanned)
   app_fee_usdc_in: "4iWr1Pc2cjnPxTUwbfSUZRGX9ffMAZwqpWyorfca2faN" # USDC token account the sweeps pay (of the rewards wallet BNrYN...)
+  app_fee_wallet_usdc: "3F72P7DKhYUZtTtz7WcgTcqcTe8trr2z8TBRw2mVXtnr" # app_fee_wallet's own USDC account (R38: read only on a day with no sweep)
   buyback_wallet: "2ifjKjqtETDeHXKsrRxeKWUuwUtXxNS4HepT6eftj6Qz" # receives the swept vault SOL, buys and burns PUMP (pump.fun + PumpSwap)
 
 external_ids:
@@ -233,16 +237,19 @@ metrics:
 
   # Mayhem-mode fees: the one SweepFees mayhem_agent signs at about (d+1) 00:00:00Z; day d = the drop of the 8 reserved fee
   # recipients and their WSOL accounts in it (the fees collected; Ruling R18), at the day's mean SOL price, plus the
-  # reserved recipients' USDC drop at par in its SweepFees of the same window (each equal to the agent's USDC gain; Ruling
-  # R34). The window is [00:00:00Z − 10 s, +60 s): an early (R36) or late (R35) sweep is the day's, with an advisory. No
-  # SOL sweep in it (even with a USDC one), or two, fails the read. amount = value / the day's
+  # reserved recipients' USDC drop at par in every USDC SweepFees of [d 00:30:00Z, (d+1) 00:30:00Z), found on
+  # mayhem_reserved_usdc_probe's history (each equal to the agent's USDC gain; Rulings R34, R39: consecutive days' USDC
+  # windows tile, so no USDC sweep is dropped or counted twice; a run needs (d+1) 00:32Z). The SOL window is
+  # [00:00:00Z − 10 s, +60 s): an early (R36) or late (R35) sweep is the day's, with an advisory. No SOL sweep in it: the
+  # SOL part is 0 (advisory pump:mayhem_sweep_held) if the reserved recipients' lamports rose over the day (held: the next
+  # sweep carries it, R38), else the read fails; two fail. amount = value / the day's
   # mean SOL price (a SOL-equivalent, as Terminal's; the SOL drop is in the row's slice).
   flow_usd.mayhem_fees:
     type: flow
     unit: usd
     cadence: daily
     staleness_days: 4
-    source: { type: adapter, name: pump.mayhem_fees_daily, params: { global: pump_global, reserved: [ mayhem_reserved_1, mayhem_reserved_2, mayhem_reserved_3, mayhem_reserved_4, mayhem_reserved_5, mayhem_reserved_6, mayhem_reserved_7, mayhem_reserved_8 ], agent: mayhem_agent, valid_from: "2026-10-17T00:00:00Z", price_ref: "solana:mainnet/So11111111111111111111111111111111111111112", days: 3 } }
+    source: { type: adapter, name: pump.mayhem_fees_daily, params: { global: pump_global, reserved: [ mayhem_reserved_1, mayhem_reserved_2, mayhem_reserved_3, mayhem_reserved_4, mayhem_reserved_5, mayhem_reserved_6, mayhem_reserved_7, mayhem_reserved_8 ], agent: mayhem_agent, usdc_probe: mayhem_reserved_usdc_probe, valid_from: "2026-10-17T00:00:00Z", price_ref: "solana:mainnet/So11111111111111111111111111111111111111112", days: 3 } }
 
   # Terminal fees net of cashback, SOL part + USDC part (Ruling R31). SOL part: the change in terminal_fee +
   # terminal_cashback between boundaries + the fee wallet's sweeps to treasury and buyback, less any top-up or refund the
@@ -261,7 +268,9 @@ metrics:
     source: { type: adapter, name: pump.terminal_fees_daily, params: { fee_wallet: terminal_fee, cashback: terminal_cashback, treasury: terminal_treasury, buyback: terminal_buyback, usdc_account: terminal_usdc, usdc_destinations: [ terminal_usdc_partner, terminal_usdc_rewards ], swap_pool: terminal_swap_pool, max_direct_usdc_per_day: 10000, valid_from: "2026-10-17T00:00:00Z", price_ref: "solana:mainnet/So11111111111111111111111111111111111111112", days: 3 } }
 
   # App fee (web + mobile, 0.45 percent): the sum of USDC into app_fee_usdc_in in txs app_fee_wallet signed, in dollars
-  # at par; other inflows (a treasury top-up, reward payouts back) are excluded. The line starts 2026-10-22, the first
+  # at par; other inflows (a treasury top-up, reward payouts back) are excluded. A day with no sweep is 0 (advisory
+  # pump:app_fee_held) if app_fee_wallet_usdc rose between the day's boundaries (the fees wait for the next sweep, R38),
+  # else the read fails. The line starts 2026-10-22, the first
   # full day of regular sweeps (Q-E): the fee wallet took fees from 2026-10-19 20:17Z but its first sweep into
   # app_fee_usdc_in was 2026-10-21T20:34:40Z, a ~$332k catch-up of 10-19 20:17Z..10-21. Not attributed to days, so not
   # counted: ~$307k (10-20 ~$151k, 10-21 ~$156k, as collected) plus ~$25k of 10-19's partial day.
@@ -270,7 +279,7 @@ metrics:
     unit: usd
     cadence: daily
     staleness_days: 4
-    source: { type: adapter, name: pump.app_fees_daily, params: { fee_wallet: app_fee_wallet, scan_account: app_fee_usdc_in, valid_from: "2026-10-22T00:00:00Z", days: 3 } }
+    source: { type: adapter, name: pump.app_fees_daily, params: { fee_wallet: app_fee_wallet, fee_wallet_usdc: app_fee_wallet_usdc, scan_account: app_fee_usdc_in, valid_from: "2026-10-22T00:00:00Z", days: 3 } }
 
 # Carried from the holder_flows and reporting blocks Task 11 retired (the capture rules and haircuts now sit on
 # the holders and below_line lines):
