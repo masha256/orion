@@ -351,9 +351,10 @@ this rows export: the yield report holds window sums, not days.
   window's USDC sweeps (not re-measured: every historical USDC sweep landed seconds after 00:00Z, findings mayhem-early).
 - **Held days** (rulings R38, R40; Mike: revenue may shift between days, never be missed). Only the app fee has one: a
   day with no sweep stores 0 when the fee wallet's USDC account 3F72P7… (`fee_wallet_usdc`) is higher at B(d+1) than at
-  B(d) by at least 50% of the median of the line's last 7 days (stored rows and days computed earlier in the run;
+  B(d) by at least 50% of the median of the non-held days among the line's last 7 (stored rows and days computed earlier
+  in the run; held days never count, at least 3 are needed;
   `held: true`, `held_usdc_raw`, `held_threshold_raw`, advisory `pump:app_fee_held:<day>`); the next sweep carries the
-  held fees. A smaller rise (e.g. leftovers after the sweep destination moved), or no earlier day, fails the line.
+  held fees. A smaller rise (e.g. leftovers after the sweep destination moved), or fewer than 3 non-held reference days, fails the line.
   Mayhem has none since R40: a day with no SOL `SweepFees` in its window fails the line, because a held day cannot be
   told apart from a late or mid-day sweep without reading ~49k txs a day.
 - **Mayhem's sweep time** (rulings R35, R36). The agent signs the SOL sweep at about (d+1) 00:00:00Z, not exactly:

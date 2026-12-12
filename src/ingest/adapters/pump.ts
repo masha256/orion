@@ -1628,28 +1628,42 @@ function appFeeTx(tx: SolanaFullTx, scan: string, feeWallet: string): AppFeeTx {
 /** R40: a held app-fee day must rise by at least this share of a normal day (the median of the line's last days). */
 const APP_HELD_SHARE = { num: 1n, den: 2n };
 const APP_HELD_REFERENCE_DAYS = 7;
+/** R40 (fix round 3): the fewest non-held days among the last 7 that can size a full day. */
+const APP_HELD_MIN_REFERENCE = 3;
 
 /**
- * R40: the size of a full day of app fees before `day`, for the held check: the median of the line's last 7 days before
- * it, from its stored one-day rows (ctx.observations; a held 0 among them counts) and the days computed earlier in this
- * run (a first backfill has no stored row yet; a computed day replaces a stored one). Null when there is none at all.
+ * R40: the size of a full day of app fees before `day`, for the held check: the median of the non-held days among the
+ * line's last 7 days before it, from its stored one-day rows (ctx.observations) and the days computed earlier in this run
+ * (a first backfill has no stored row yet; a computed day replaces a stored one). A held day never counts (a stored 0, or
+ * a computed point with `held: true` or 0), so a run of held days cannot lower the bar. Fewer than 3 non-held days among
+ * the last 7: `reference` is null and `nonHeld` says how many there were.
  */
-async function appHeldReference(ctx: SourceContext, metric: string, day: string, computed: DailyPoint[]): Promise<{ days: string[]; medianRaw: bigint; thresholdRaw: bigint } | null> {
-  const byDay = new Map<string, number>();
+async function appHeldReference(
+  ctx: SourceContext,
+  metric: string,
+  day: string,
+  computed: DailyPoint[],
+): Promise<{ nonHeld: number; reference: { days: string[]; medianRaw: bigint; thresholdRaw: bigint } | null }> {
+  // null: a held day (kept so it still takes one of the last 7 places).
+  const byDay = new Map<string, number | null>();
   for (const o of ctx.observations ? await ctx.observations(metric) : []) {
     if (o.periodDays !== 1) continue;
     const d = observationDays(o.observedAt, o.periodDays)[0]!;
-    if (d < day) byDay.set(d, o.value);
+    if (d < day) byDay.set(d, o.value === 0 ? null : o.value);
   }
-  for (const p of computed) if (p.day < day) byDay.set(p.day, p.value);
-  const days = [...byDay.keys()].sort().slice(-APP_HELD_REFERENCE_DAYS);
-  if (days.length === 0) return null;
+  for (const p of computed) {
+    if (p.day >= day) continue;
+    const held = p.value === 0 || (p.slice !== null && typeof p.slice === 'object' && !Array.isArray(p.slice) && p.slice.held === true);
+    byDay.set(p.day, held ? null : p.value);
+  }
+  const days = [...byDay.keys()].sort().slice(-APP_HELD_REFERENCE_DAYS).filter((d) => byDay.get(d) !== null);
+  if (days.length < APP_HELD_MIN_REFERENCE) return { nonHeld: days.length, reference: null };
   const raws = days.map((d) => BigInt(Math.round(byDay.get(d)! * 10 ** USDC_DECIMALS))).sort((a, b) => (a < b ? -1 : a > b ? 1 : 0));
   const mid = raws.length >> 1;
   const medianRaw = raws.length % 2 === 1 ? raws[mid]! : (raws[mid - 1]! + raws[mid]!) / 2n;
   // Rounded up: a rise must reach the share, never fall a raw unit short of it.
   const thresholdRaw = (medianRaw * APP_HELD_SHARE.num + APP_HELD_SHARE.den - 1n) / APP_HELD_SHARE.den;
-  return { days, medianRaw, thresholdRaw };
+  return { nonHeld: days.length, reference: { days, medianRaw, thresholdRaw } };
 }
 
 /**
@@ -1665,10 +1679,11 @@ async function appHeldReference(ctx: SourceContext, metric: string, day: string,
  * start before `valid_from` (2026-10-22, the first full day of regular sweeps, Q-E) are not written. A day with no sweep by
  * the fee wallet is held (R38, R40) only if its own USDC account `fee_wallet_usdc` (3F72P7…) rose between B(d) and
  * B(d+1) (read only then, from its last tx before each boundary, owner checked) by at least 50% of the median of the
- * line's last 7 days before d (`appHeldReference`: stored rows and days computed earlier in the run): a full day of fees
+ * non-held days among the line's last 7 before d (`appHeldReference`: stored rows and days computed earlier in the run; a
+ * held day, stored 0 or `held: true`, never counts; at least 3 are needed): a full day of fees
  * waiting in the fee wallet. The day is then 0, the slice has `held: true`, `held_usdc_raw` and `held_threshold_raw`, the
  * advisory `pump:app_fee_held:<d>`, and the next sweep carries the fees (shifted, never missed). Otherwise (a smaller
- * rise: e.g. the leftovers of a fee wallet whose sweeps moved to another destination, review I1; no reference day; or the
+ * rise: e.g. the leftovers of a fee wallet whose sweeps moved to another destination, review I1; fewer than 3 reference days; or the
  * balance unreadable) it fails (sweeps run ~400 a day: none means the sweep path moved or the read broke), never 0. The fee wallet
  * and its USDC account 3F72P7… took fees from 2026-10-19 20:17Z, but its first sweep into 4iWr1P was 2026-10-21T20:34:40Z,
  * a ~$332k catch-up of 10-19 20:17Z..10-21 that no day can carry (10-20 has no sweep at all).
@@ -1727,14 +1742,19 @@ async function appFeesDaily(ctx: SourceContext, params: Record<string, unknown>)
       else other++;
     }
     // R38/R40: no sweep is a held day (0; the next sweep carries the fees) only if the fee wallet's USDC account rose by a
-    // full day of fees (≥ 50% of the median of the line's last 7 days); its leftovers alone never pass.
+    // full day of fees (≥ 50% of the median of the non-held days among the line's last 7, at least 3 of them); its
+    // leftovers alone never pass.
     let held: { raw: bigint; thresholdRaw: bigint; days: string[] } | null = null;
     if (sweeps === 0) {
       const none =
         `pump: no USDC sweep signed by ${feeWallet} into ${scan} on ${day} (slots ${b0.slot}..${b1.slot}; ${rows.length} txs read: ${payouts} payouts, ` +
         `${inflows.length} excluded inflows, ${other} other); sweeps run ~400 a day: the sweep path moved or the read broke, never 0`;
-      const ref = await appHeldReference(ctx, metric, day, points);
-      if (ref === null) throw new Error(`${none}; not held (R40): no stored or computed day of the line before ${day} to size a full day of fees`);
+      const { nonHeld, reference: ref } = await appHeldReference(ctx, metric, day, points);
+      if (ref === null) {
+        throw new Error(
+          `${none}; not held (R40): no reference to judge a held day: ${nonHeld} non-held day${nonHeld === 1 ? '' : 's'} of the line among its last ${APP_HELD_REFERENCE_DAYS} before ${day}, need ${APP_HELD_MIN_REFERENCE}`,
+        );
+      }
       let before: bigint;
       let after: bigint;
       try {
@@ -1871,8 +1891,8 @@ export const pumpAdapters: AdapterDef[] = [
       '32-byte address; its mint is checked), valid_from: ISO instant of the scan account\'s first tx (days starting before it are not written), days? (3; a backfill\'s ' +
       '--backfill-days instead), max_scan_days? (1..400, default 3), rpc_url_env? (ORION_SOL_RPC_URL). Per day: Σ the scan account\'s USDC increase in its txs ' +
       'between day boundaries that the fee wallet signed, in dollars; other inflows (excluded, listed) and outflows (payouts, counted) are not fees; a day with no sweep is 0 ' +
-      'with an advisory if fee_wallet_usdc rose between the boundaries by at least 50% of the median of the line\'s last 7 days (stored or computed earlier in the run) ' +
-      '(held: the next sweep carries the fees, R38/R40), else (or with no such day) it fails.',
+      'with an advisory if fee_wallet_usdc rose between the boundaries by at least 50% of the median of the non-held days among the line\'s last 7 (stored or computed earlier in the run; ' +
+      'held days never count) (held: the next sweep carries the fees, R38/R40), else (or with fewer than 3 such days) it fails.',
     validateParams: validateAppFee,
     run: appFeesDaily,
   },

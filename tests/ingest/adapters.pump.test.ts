@@ -2448,18 +2448,56 @@ describe('pump.app_fees_daily', () => {
 
     it('days computed earlier in the same run are a reference too (a first backfill)', async () => {
       // 12-04 has one real sweep (366.0703 USDC); no stored day: the threshold is 183.03515 USDC = 183_035_150 raw.
+      // Two stored days (300 and 1,000 USDC) and the computed 12-04: three reference days, median 366.0703 (without 12-04
+      // there would be only two, too few: R40 fix round 3).
       const rows = [movedSweep('day04', B('2026-12-04') + 50), ...payoutsOnly()];
-      const run = (hi: number) => appFeeSettled(appFeeChain(rows, { walletUsdc: at(0, hi) }), { stored: ['2026-12-03'] }).result;
+      const observations = [{ day: '2026-12-02', value: 300 }, { day: '2026-12-03', value: 1000 }];
+      const run = (hi: number) => appFeeSettled(appFeeChain(rows, { walletUsdc: at(0, hi) }), { stored: ['2026-12-03'], observations }).result;
       const v = (await run(183_035_150)) as Series;
       expect(v.points.map((p) => [p.day, p.value])).toEqual([['2026-12-04', 366.0703], ['2026-12-05', 0]]);
       expect(v.points[1]!.slice).toMatchObject({ held: true, held_threshold_raw: 183_035_150 });
-      await expect(run(183_035_149)).rejects.toThrow(/below the threshold 183035150 raw \(50% of the median \$366\.0703 of the line's last 1 day, 2026-12-04\)/);
+      await expect(run(183_035_149)).rejects.toThrow(/below the threshold 183035150 raw \(50% of the median \$366\.0703 of the line's last 3 days, 2026-12-02\.\.2026-12-04\)/);
     });
 
     it('no reference day at all (a first run) fails, never 0', async () => {
       await expect(appFeeSettled(appFeeChain(payoutsOnly(), { walletUsdc: at(0, 90_000_000_000) })).result).rejects.toThrow(
-        new RegExp(`${prefix}.*never 0; not held \\(R40\\): no stored or computed day of the line before 2026-12-05 to size a full day of fees`),
+        new RegExp(`${prefix}.*never 0; not held \\(R40\\): no reference to judge a held day: 0 non-held days of the line among its last 7 before 2026-12-05, need 3`),
       );
+    });
+
+    // R40 fix round 3: the reference median counts only non-held days (a stored 0, or a computed point with held: true or
+    // 0, is left out), so a run of held days cannot lower the bar; it needs at least 3 of them among the last 7 days.
+    it('fewer than 3 non-held reference days among the last 7 fails, never 0 (held zeros do not count)', async () => {
+      const few = [{ day: '2026-11-28', value: 150_000 }, { day: '2026-11-29', value: 150_000 }, { day: '2026-12-03', value: 0 }, { day: '2026-12-04', value: 0 }];
+      await expect(appFeeSettled(appFeeChain(payoutsOnly(), { walletUsdc: at(0, 90_000_000_000) }), { observations: few }).result).rejects.toThrow(
+        new RegExp(`${prefix}.*never 0; not held \\(R40\\): no reference to judge a held day: 2 non-held days of the line among its last 7 before 2026-12-05, need 3`),
+      );
+      // A third non-held day older than the last 7 rows does not count either.
+      const old = [{ day: '2026-11-20', value: 150_000 }, ...['2026-11-25', '2026-11-26', '2026-11-27'].map((day) => ({ day, value: 0 })), ...few];
+      await expect(appFeeSettled(appFeeChain(payoutsOnly(), { walletUsdc: at(0, 90_000_000_000) }), { observations: old }).result).rejects.toThrow(/no reference to judge a held day: 2 non-held days/);
+    });
+
+    it('two consecutive held days: the second is judged against the non-held median, not one lowered by held zeros', async () => {
+      // Stored: 4 real days (11-27..11-30, median $150,000), then held zeros 12-01..12-03. The run computes 12-04 (held: a
+      // full day's rise) and 12-05, whose rise is only 10,000 USDC. Counting the zeros, 12-05's last 7 days would have a
+      // median of 0 (any rise passes); without them its reference is 11-28..11-30 (median $150,000, threshold 75,000 USDC).
+      const runOf = [
+        ...['2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30'].map((day, i) => ({ day, value: [150_000, 140_000, 160_000, 150_000][i]! })),
+        ...['2026-12-01', '2026-12-02', '2026-12-03'].map((day) => ({ day, value: 0 })),
+      ];
+      const wallet = (third: number) => [{ slot: B('2026-12-04') - 3, raw: 1_000_000 }, { slot: B('2026-12-05') - 3, raw: 101_000_000_000 }, { slot: B('2026-12-06') - 3, raw: third }];
+      const run = (third: number) => appFeeSettled(appFeeChain(payoutsOnly(), { walletUsdc: wallet(third) }), { stored: ['2026-12-03'], observations: runOf }).result;
+      await expect(run(111_000_000_000)).rejects.toThrow(
+        new RegExp(`no USDC sweep signed by ${APP_FEE_WALLET} into ${APP_SCAN} on 2026-12-05 .*rose 10000000000 raw USDC over the day \\(101000000000 to 111000000000\\), below the threshold 75000000000 raw \\(50% of the median \\$150000 of the line's last 3 days, 2026-11-28\\.\\.2026-11-30\\)`),
+      );
+      // A full day's rise on 12-05 is held; 12-04 was judged on its own last 7 (11-27..11-30: median $150,000).
+      const v = (await run(181_000_000_000)) as Series;
+      expect(v.points.map((p) => [p.day, p.value])).toEqual([['2026-12-04', 0], ['2026-12-05', 0]]);
+      expect(v.points.map((p) => (p.slice as { held_threshold_raw: number }).held_threshold_raw)).toEqual([75_000_000_000, 75_000_000_000]);
+      expect((v.warnings ?? []).filter((w) => w.dedupeKey.startsWith('pump:app_fee_held:')).map((w) => (w.detail as { reference_days: string[] }).reference_days)).toEqual([
+        ['2026-11-27', '2026-11-28', '2026-11-29', '2026-11-30'],
+        ['2026-11-28', '2026-11-29', '2026-11-30'],
+      ]);
     });
 
     it('a day with sweeps never reads the fee wallet\'s USDC account or the stored rows, and carries no held flag', async () => {

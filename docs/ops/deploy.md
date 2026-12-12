@@ -1461,9 +1461,10 @@ complete queue nothing. The script also STOPs before queueing while a pump backf
    `pump:mayhem_early_sweep:<day>` (the day's SOL `SweepFees` landed before 00:00:00Z but within 10 s, ruling R36:
    counted as the day's, `early_seconds` in the row; seen on 10-18, 1 s early; one more than 10 s early fails the day) and
    `pump:app_fee_held:<day>` (no sweep into the app fee's scan account but the fee wallet's own USDC account 3F72P7…
-   rose over the day by at least 50% of the median of the line's last 7 days, rulings R38/R40: the day is 0, `held:
+   rose over the day by at least 50% of the median of the non-held days among the line's last 7 (held days never count), rulings R38/R40: the day is 0, `held:
    true`, the next sweep carries it; 10-20, before the line's start, was such a day). An app no-sweep day with a smaller
-   rise, or with no earlier day of the line to size it, still fails the line. A Mayhem day with no SOL `SweepFees` in its
+   rise, or with fewer than 3 non-held days among the line's last 7 to size it
+   ("no reference to judge a held day"), still fails the line. A Mayhem day with no SOL `SweepFees` in its
    window fails the line ("… never 0 (R40: a held or late sweep cannot be told apart cheaply; check the chain)"): look
    up the agent's SweepFees around (d+1) 00:00Z on the chain and ask Mike before any manual row.
    Read them and ack with the note "R6 backfill: <what it is>". A failed line goes to the thread.

@@ -270,7 +270,7 @@ metrics:
   # App fee (web + mobile, 0.45 percent): the sum of USDC into app_fee_usdc_in in txs app_fee_wallet signed, in dollars
   # at par; other inflows (a treasury top-up, reward payouts back) are excluded. A day with no sweep is 0 (advisory
   # pump:app_fee_held) if app_fee_wallet_usdc rose between the day's boundaries by at least 50% of the median of the line's
-  # last 7 days (a full day of fees waiting for the next sweep, R38/R40), else the read fails. The line starts 2026-10-22, the first
+  # non-held days among its last 7, at least 3 (a held day never lowers it) (a full day of fees waiting for the next sweep, R38/R40), else the read fails. The line starts 2026-10-22, the first
   # full day of regular sweeps (Q-E): the fee wallet took fees from 2026-10-19 20:17Z but its first sweep into
   # app_fee_usdc_in was 2026-10-21T20:34:40Z, a ~$332k catch-up of 10-19 20:17Z..10-21. Not attributed to days, so not
   # counted: ~$307k (10-20 ~$151k, 10-21 ~$156k, as collected) plus ~$25k of 10-19's partial day.
