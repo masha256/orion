@@ -346,16 +346,16 @@ this rows export: the yield report holds window sums, not days.
   ~500 txs a day, each read; every USDC sweep must hold all 8 reserved USDC ATAs). Consecutive days' windows share their
   bound, so a USDC sweep is counted on exactly one day: a late one (R34 dropped any after +60 s) shifts at most a day,
   never drops. The window closes before the nightly (00:45Z prod), so yesterday is final when written (a stored day is
-  never re-read, R4); a run before (d+1) 00:32Z fails the Mayhem line. Rows stored before R39 counted only the 70 s
-  window's USDC sweeps.
-- **Held days** (ruling R38, Mike: revenue may shift between days, never be missed). A day with no sweep stores 0 only
-  when the holder's balance rose that day: Mayhem with no SOL `SweepFees` in its window and the 8 reserved recipients'
-  lamports higher at the window's start than at the end of the previous day's window, with no SOL `SweepFees` between
-  those two points on the history of one reserved WSOL ATA (`wsol_probe`, BZeq7y…, 463MEn's; every SOL sweep drains all
-  8; read on held days only; one there fails the line as an off-schedule sweep) (`held: true`, `held_probe_txs`,
-  advisory `pump:mayhem_sweep_held:<day>`; USDC still counted); app fee with no sweep and the fee wallet's USDC account 3F72P7…
-  (`fee_wallet_usdc`) higher at B(d+1) than at B(d) (`held: true`, `held_usdc_raw`, advisory `pump:app_fee_held:<day>`).
-  The next sweep carries the held fees. No rise still fails the line, never 0.
+  never re-read, R4); a run before (d+1) 00:32Z fails the Mayhem line. The probe is listed only once the signature
+  index shows the window's end (≤ 30 s, else the line fails; R40). Rows stored before R39 counted only the 70 s
+  window's USDC sweeps (not re-measured: every historical USDC sweep landed seconds after 00:00Z, findings mayhem-early).
+- **Held days** (rulings R38, R40; Mike: revenue may shift between days, never be missed). Only the app fee has one: a
+  day with no sweep stores 0 when the fee wallet's USDC account 3F72P7… (`fee_wallet_usdc`) is higher at B(d+1) than at
+  B(d) by at least 50% of the median of the line's last 7 days (stored rows and days computed earlier in the run;
+  `held: true`, `held_usdc_raw`, `held_threshold_raw`, advisory `pump:app_fee_held:<day>`); the next sweep carries the
+  held fees. A smaller rise (e.g. leftovers after the sweep destination moved), or no earlier day, fails the line.
+  Mayhem has none since R40: a day with no SOL `SweepFees` in its window fails the line, because a held day cannot be
+  told apart from a late or mid-day sweep without reading ~49k txs a day.
 - **Mayhem's sweep time** (rulings R35, R36). The agent signs the SOL sweep at about (d+1) 00:00:00Z, not exactly:
   stage's backfill met 10-28's 4 s late (00:00:04Z) and 10-18's 1 s early (10-18T23:59:59Z, one slot before B(10-19)).
   The scan is the agent's txs in [(d+1) 00:00:00Z − 10 s, +60 s); the one SOL sweep anywhere in it is day d's, an early

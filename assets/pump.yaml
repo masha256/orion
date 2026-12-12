@@ -64,9 +64,6 @@ contracts:
   # R39: mayhem_reserved_7's USDC ATA. Every USDC SweepFees drains all 8 reserved USDC ATAs, so this one account's history
   # (~500 txs a day, mostly trades) holds every USDC sweep; the adapter checks its owner and mint in each tx it reads.
   mayhem_reserved_usdc_probe: "D3ANwvaijotpP2BZJTxHs7mdhKaNDZ8JgWAZRAGX5wva"
-  # R38: mayhem_reserved_7's WSOL ATA. Every SOL SweepFees drains all 8 reserved WSOL ATAs, so on a held day (no SOL sweep in
-  # the window) this account's history over the day shows any mid-day SOL sweep; the adapter checks its owner and mint.
-  mayhem_reserved_wsol_probe: "BZeq7y8ajn5Pjpy5KjEhF6eBY2H9ippTpqCtQLQPsmJf"
   mayhem_agent: "Gygj9QQby4j2jryqyqBHvLP7ctv2SaANgh4sCb69BUpA" # the Mayhem agent's trading wallet; signs the daily SweepFees at about 00:00:00Z (R35/R36: 10 s early to 60 s late accepted)
   # Terminal: its fee wallet sweeps 50/50 to treasury and buyback and tops up the cashback float.
   terminal_fee: "J5XGHmzrRmnYWbmw45DbYkdZAU2bwERFZ11qCDXPvFB5"
@@ -84,7 +81,7 @@ contracts:
   # nothing into app_fee_usdc_in until 2026-10-21T20:34:40Z, a ~$332k catch-up of 10-19 20:17Z..10-21 (Q-E).
   app_fee_wallet: "KfHbT5Jrr5SV3CDkQVCLiSNWyVv5DmuVaCzbAHrzMFQ" # the app fee wallet since 2026-10-19 20:17Z; signs the sweeps (never scanned)
   app_fee_usdc_in: "4iWr1Pc2cjnPxTUwbfSUZRGX9ffMAZwqpWyorfca2faN" # USDC token account the sweeps pay (of the rewards wallet BNrYN...)
-  app_fee_wallet_usdc: "3F72P7DKhYUZtTtz7WcgTcqcTe8trr2z8TBRw2mVXtnr" # app_fee_wallet's own USDC account (R38: read only on a day with no sweep)
+  app_fee_wallet_usdc: "3F72P7DKhYUZtTtz7WcgTcqcTe8trr2z8TBRw2mVXtnr" # app_fee_wallet's own USDC account (R38/R40: read only on a day with no sweep)
   buyback_wallet: "2ifjKjqtETDeHXKsrRxeKWUuwUtXxNS4HepT6eftj6Qz" # receives the swept vault SOL, buys and burns PUMP (pump.fun + PumpSwap)
 
 external_ids:
@@ -243,17 +240,16 @@ metrics:
   # reserved recipients' USDC drop at par in every USDC SweepFees of [d 00:30:00Z, (d+1) 00:30:00Z), found on
   # mayhem_reserved_usdc_probe's history (each equal to the agent's USDC gain; Rulings R34, R39: consecutive days' USDC
   # windows tile, so no USDC sweep is dropped or counted twice; a run needs (d+1) 00:32Z). The SOL window is
-  # [00:00:00Z − 10 s, +60 s): an early (R36) or late (R35) sweep is the day's, with an advisory. No SOL sweep in it: the
-  # SOL part is 0 (advisory pump:mayhem_sweep_held) if the reserved recipients' lamports rose over the day (held: the next
-  # sweep carries it, R38) and mayhem_reserved_wsol_probe's history between the SOL windows shows no SOL SweepFees (one
-  # there is off schedule: the read fails naming it), else the read fails; two fail. amount = value / the day's
+  # [00:00:00Z − 10 s, +60 s): an early (R36) or late (R35) sweep is the day's, with an advisory. No SOL sweep in it (even
+  # with a USDC one), or two, fails the read (R40: a held or late sweep cannot be told apart cheaply; check the chain).
+  # amount = value / the day's
   # mean SOL price (a SOL-equivalent, as Terminal's; the SOL drop is in the row's slice).
   flow_usd.mayhem_fees:
     type: flow
     unit: usd
     cadence: daily
     staleness_days: 4
-    source: { type: adapter, name: pump.mayhem_fees_daily, params: { global: pump_global, reserved: [ mayhem_reserved_1, mayhem_reserved_2, mayhem_reserved_3, mayhem_reserved_4, mayhem_reserved_5, mayhem_reserved_6, mayhem_reserved_7, mayhem_reserved_8 ], agent: mayhem_agent, usdc_probe: mayhem_reserved_usdc_probe, wsol_probe: mayhem_reserved_wsol_probe, valid_from: "2026-10-17T00:00:00Z", price_ref: "solana:mainnet/So11111111111111111111111111111111111111112", days: 3 } }
+    source: { type: adapter, name: pump.mayhem_fees_daily, params: { global: pump_global, reserved: [ mayhem_reserved_1, mayhem_reserved_2, mayhem_reserved_3, mayhem_reserved_4, mayhem_reserved_5, mayhem_reserved_6, mayhem_reserved_7, mayhem_reserved_8 ], agent: mayhem_agent, usdc_probe: mayhem_reserved_usdc_probe, valid_from: "2026-10-17T00:00:00Z", price_ref: "solana:mainnet/So11111111111111111111111111111111111111112", days: 3 } }
 
   # Terminal fees net of cashback, SOL part + USDC part (Ruling R31). SOL part: the change in terminal_fee +
   # terminal_cashback between boundaries + the fee wallet's sweeps to treasury and buyback, less any top-up or refund the
@@ -273,8 +269,8 @@ metrics:
 
   # App fee (web + mobile, 0.45 percent): the sum of USDC into app_fee_usdc_in in txs app_fee_wallet signed, in dollars
   # at par; other inflows (a treasury top-up, reward payouts back) are excluded. A day with no sweep is 0 (advisory
-  # pump:app_fee_held) if app_fee_wallet_usdc rose between the day's boundaries (the fees wait for the next sweep, R38),
-  # else the read fails. The line starts 2026-10-22, the first
+  # pump:app_fee_held) if app_fee_wallet_usdc rose between the day's boundaries by at least 50% of the median of the line's
+  # last 7 days (a full day of fees waiting for the next sweep, R38/R40), else the read fails. The line starts 2026-10-22, the first
   # full day of regular sweeps (Q-E): the fee wallet took fees from 2026-10-19 20:17Z but its first sweep into
   # app_fee_usdc_in was 2026-10-21T20:34:40Z, a ~$332k catch-up of 10-19 20:17Z..10-21. Not attributed to days, so not
   # counted: ~$307k (10-20 ~$151k, 10-21 ~$156k, as collected) plus ~$25k of 10-19's partial day.

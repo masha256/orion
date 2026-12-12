@@ -71,6 +71,11 @@ import { ALL_ASSETS } from '../helpers/syntheticReport.js';
  * Phase 3 R6 ruling R38 fix round 1 (RET-22) re-pinned pump's pack only: pump.mayhem_fees_daily's paramsDoc (wsol_probe;
  * a held day needs no SOL SweepFees on it between the SOL windows). Only that text moved; no value or metric. The 12 other
  * packs are byte-identical.
+ *
+ * Phase 3 R6 ruling R40 (RET-22) re-pinned pump's pack only: the paramsDoc of pump.mayhem_fees_daily (no wsol_probe, no
+ * held day: none fails; the USDC probe listed once the signature index shows the window end) and pump.app_fees_daily
+ * (held needs a rise of 50% of the median of the line's last 7 days). Only that text moved; no value or metric. The 12
+ * other packs are byte-identical.
  */
 const GOLDEN = fileURLToPath(new URL('./golden/packs-13.json', import.meta.url));
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));

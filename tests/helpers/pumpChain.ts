@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { loadAsset } from '../../src/config/load.js';
 import type { AssetConfig } from '../../src/config/schema.js';
+import type { Observation } from '../../src/db/observations.js';
 import { getAdapter } from '../../src/ingest/adapters/registry.js';
 import { accountKeysOf, type SolanaFullTx } from '../../src/ingest/solana/reader.js';
 import { decodeAmmGlobalConfig, decodeBuybackVault, decodeGlobal, SOL_MINT, USDC_MINT } from '../../src/ingest/solana/pumpDecode.js';
@@ -275,6 +276,8 @@ export interface RunOpts {
   env?: Record<string, string>;
   /** The run's clock (default NOW, 2026-12-07T03:00Z: yesterday 12-06). */
   now?: string;
+  /** The metric's stored one-day rows (ctx.observations; R40: the app fee's held threshold reads them). */
+  observations?: { day: string; value: number }[];
 }
 
 /** One curve run over the chain: what it asked of the stores, and the run's promise (unsettled: see the reader's pace). */
@@ -400,6 +403,7 @@ export function swapRun(chain: Chain, mint: SwapMint, o: RunOpts = {}) {
 function adapterRun(name: string, asset: AssetConfig, chain: Chain, params: Record<string, unknown>, o: RunOpts) {
   const http = chain.http();
   const storedAsked: string[] = [];
+  const observationsAsked: string[] = [];
   const priceAsked: { ref: string; fromMs: number; toMs: number }[] = [];
   const ctx: SourceContext = sourceCtx({
     asset, nowIso: o.now ?? NOW, http, env: o.env ?? { ORION_SOL_RPC_URL: KEYED },
@@ -418,8 +422,15 @@ function adapterRun(name: string, asset: AssetConfig, chain: Chain, params: Reco
     },
     ...(o.backfillDays !== undefined ? { backfillDays: o.backfillDays } : {}),
     ...(o.explicitBackfill !== undefined ? { explicitBackfill: o.explicitBackfill } : {}),
+    observations: async (m) => {
+      observationsAsked.push(m);
+      return (o.observations ?? []).map(({ day, value }, i) => ({
+        id: i + 1, assetId: 'pump', metricKey: m, observedAt: new Date(Date.parse(`${day}T00:00:00Z`) + 86_400_000).toISOString(), periodDays: 1, value,
+        source: 'onchain', sourceDetail: null, status: 'confirmed', citationUrl: null, quotedText: null, fetchedAt: NOW, supersededBy: null,
+      }) as Observation);
+    },
   });
-  return { http, storedAsked, priceAsked, result: getAdapter(name).run(ctx, params) };
+  return { http, storedAsked, priceAsked, observationsAsked, result: getAdapter(name).run(ctx, params) };
 }
 
 const flowMetric = (name: string, params: Record<string, unknown>) => ({ type: 'flow', unit: 'usd', cadence: 'daily', staleness_days: 4, source: { type: 'adapter', name, params } });
@@ -430,11 +441,9 @@ export const AGENT = 'Gygj9QQby4j2jryqyqBHvLP7ctv2SaANgh4sCb69BUpA';
 export const RESERVED = decodeGlobal(snapData('pump_global')).reservedFeeRecipients;
 export const RESERVED_NAMES = RESERVED.map((_, i) => `mayhem_reserved_${i + 1}`);
 export const MAYHEM_METRIC = 'flow_usd.mayhem_fees';
-export const mayhemParams = (): Record<string, unknown> => ({ global: 'pump_global', reserved: RESERVED_NAMES, agent: 'mayhem_agent', usdc_probe: 'mayhem_reserved_usdc_probe', wsol_probe: 'mayhem_reserved_wsol_probe', valid_from: TEST_VALID_FROM, price_ref: SOL_REF, days: 3 });
+export const mayhemParams = (): Record<string, unknown> => ({ global: 'pump_global', reserved: RESERVED_NAMES, agent: 'mayhem_agent', usdc_probe: 'mayhem_reserved_usdc_probe', valid_from: TEST_VALID_FROM, price_ref: SOL_REF, days: 3 });
 /** R39: the reserved recipient 463MEn's USDC ATA; every USDC SweepFees touches it (and the other 7). */
 export const USDC_PROBE = 'D3ANwvaijotpP2BZJTxHs7mdhKaNDZ8JgWAZRAGX5wva';
-/** R38: the reserved recipient 463MEn's WSOL ATA; every SOL SweepFees drains it (and the other 7 reserved WSOL ATAs). */
-export const WSOL_PROBE = 'BZeq7y8ajn5Pjpy5KjEhF6eBY2H9ippTpqCtQLQPsmJf';
 
 /** The real SweepFees at `at` 00:00:00Z (= day at−1's fees). */
 export const mayhemSweep = (at: string) => tx(`mayhem_sweep_at_${at}T00Z`);
@@ -448,17 +457,15 @@ export const sweepRow = (at: string, o: Partial<AgentRow> = {}): AgentRow => ({ 
 /** An agent trade (no SweepFees): moves no reserved lamports. */
 export const agentTrade = (sig: string, slot: number): AgentRow => ({ body: txOf(sig, slot, [AGENT, PAYER], [10 * SOL, SOL], [10 * SOL - 5000, SOL]), pos: 5 });
 
-/** The reserved recipients' lamports at `slot`: one synthetic tx each (all 8 at `lamports`, or one figure each). */
-export interface ReservedBalance { slot: number; lamports: number | number[] }
-
 /**
  * The agent's history (`rows`); a row whose body holds the USDC probe is on the probe's history too (R39), as are
- * `probeRows` alone (e.g. users' trades into it); likewise the WSOL probe and `wsolRows` (R38). `reserved` puts
- * synthetic balances on the 8 reserved recipients (R38).
+ * `probeRows` alone (e.g. users' trades into it). The signature index shows a row at HEAD on the first reserved
+ * recipient (`index_tip`, never fetched: they take a tx on every Mayhem trade), so the USDC read's index wait (R40, review
+ * M1) passes; `indexTip: false` leaves it out.
  */
-export function mayhemChain(rows: AgentRow[], opts: { global?: Buffer | null; probeRows?: AgentRow[]; wsolRows?: AgentRow[]; reserved?: ReservedBalance[] } = {}): Chain {
+export function mayhemChain(rows: AgentRow[], opts: { global?: Buffer | null; probeRows?: AgentRow[]; indexTip?: boolean } = {}): Chain {
   const c = new Chain();
-  const load = (r: AgentRow, n: number, on: 'agent' | 'usdc' | 'wsol') => {
+  const load = (r: AgentRow, n: number, on: 'agent' | 'usdc') => {
     const body = clone(r.body) as SolanaFullTx;
     if (r.slot !== undefined) body.slot = r.slot;
     if (r.sig !== undefined) body.transaction.signatures[0] = r.sig;
@@ -467,18 +474,10 @@ export function mayhemChain(rows: AgentRow[], opts: { global?: Buffer | null; pr
     const keys = accountKeysOf(body);
     if (on === 'agent') c.add(AGENT, row, body);
     if (on === 'usdc' || (on === 'agent' && keys.includes(USDC_PROBE))) c.add(USDC_PROBE, row, body);
-    if (on === 'wsol' || (on === 'agent' && keys.includes(WSOL_PROBE))) c.add(WSOL_PROBE, row, body);
   };
   rows.forEach((r, n) => load(r, n, 'agent'));
   (opts.probeRows ?? []).forEach((r, n) => load(r, n, 'usdc'));
-  (opts.wsolRows ?? []).forEach((r, n) => load(r, n, 'wsol'));
-  (opts.reserved ?? []).forEach(({ slot, lamports }, k) => {
-    RESERVED.forEach((address, i) => {
-      const l = Array.isArray(lamports) ? lamports[i]! : lamports;
-      const sig = `reserved_${k}_${i}`;
-      c.add(address, { signature: sig, slot, pos: 1, err: null }, txOf(sig, slot, [PAYER, address], [10 * SOL, l - 1000], [10 * SOL - 5000, l]));
-    });
-  });
+  if (opts.indexTip !== false) c.add(RESERVED[0]!, { signature: 'index_tip', slot: HEAD, pos: 1, err: null });
   c.reads = [{ slot: HEAD - 300, data: new Map([[GLOBAL, opts.global === undefined ? globalData() : opts.global]]) }];
   return c;
 }
@@ -486,7 +485,7 @@ export function mayhemChain(rows: AgentRow[], opts: { global?: Buffer | null; pr
 export function mayhemAsset(params: Record<string, unknown>, contracts: Record<string, string> = {}): AssetConfig {
   return {
     ...pumpBase,
-    contracts: { ...pumpBase.contracts, pump_global: GLOBAL, mayhem_agent: AGENT, mayhem_reserved_usdc_probe: USDC_PROBE, mayhem_reserved_wsol_probe: WSOL_PROBE, ...Object.fromEntries(RESERVED_NAMES.map((n, i) => [n, RESERVED[i]!])), ...contracts },
+    contracts: { ...pumpBase.contracts, pump_global: GLOBAL, mayhem_agent: AGENT, mayhem_reserved_usdc_probe: USDC_PROBE, ...Object.fromEntries(RESERVED_NAMES.map((n, i) => [n, RESERVED[i]!])), ...contracts },
     metrics: { ...pumpBase.metrics, [MAYHEM_METRIC]: flowMetric('pump.mayhem_fees_daily', params) },
   } as unknown as AssetConfig;
 }

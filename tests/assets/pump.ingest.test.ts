@@ -169,7 +169,9 @@ describe('assets/pump.yaml', () => {
     // Re-pinned (Phase 3 R6 R38/R39, RET-22): contracts app_fee_wallet_usdc and mayhem_reserved_usdc_probe, the app fee's
     // fee_wallet_usdc and Mayhem's usdc_probe params.
     // Re-pinned (Phase 3 R6 R38 fix round 1, RET-22): contract mayhem_reserved_wsol_probe and Mayhem's wsol_probe param.
-    expect(loadAsset(ROOT, 'pump').hash).toBe('c304459897fc5e93cf7b9af06108c29e9c96ed1c322923d1af8180cb837da99c');
+    // Re-pinned (Phase 3 R6 R40, RET-22): contract mayhem_reserved_wsol_probe and the wsol_probe param removed again, so
+    // the hash is R38/R39's (6ebc1e9) once more.
+    expect(loadAsset(ROOT, 'pump').hash).toBe('d630091c6e2940d6f4eb2ab571d845412e7e99d9c1a85f24ebfb51ceaabbd435');
   });
 
   it('reads revenue first party: five products (PumpSwap one source per claimed mint), each from its own named accounts (Phase 3 R6)', () => {
