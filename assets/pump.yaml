@@ -64,6 +64,9 @@ contracts:
   # R39: mayhem_reserved_7's USDC ATA. Every USDC SweepFees drains all 8 reserved USDC ATAs, so this one account's history
   # (~500 txs a day, mostly trades) holds every USDC sweep; the adapter checks its owner and mint in each tx it reads.
   mayhem_reserved_usdc_probe: "D3ANwvaijotpP2BZJTxHs7mdhKaNDZ8JgWAZRAGX5wva"
+  # R38: mayhem_reserved_7's WSOL ATA. Every SOL SweepFees drains all 8 reserved WSOL ATAs, so on a held day (no SOL sweep in
+  # the window) this account's history over the day shows any mid-day SOL sweep; the adapter checks its owner and mint.
+  mayhem_reserved_wsol_probe: "BZeq7y8ajn5Pjpy5KjEhF6eBY2H9ippTpqCtQLQPsmJf"
   mayhem_agent: "Gygj9QQby4j2jryqyqBHvLP7ctv2SaANgh4sCb69BUpA" # the Mayhem agent's trading wallet; signs the daily SweepFees at about 00:00:00Z (R35/R36: 10 s early to 60 s late accepted)
   # Terminal: its fee wallet sweeps 50/50 to treasury and buyback and tops up the cashback float.
   terminal_fee: "J5XGHmzrRmnYWbmw45DbYkdZAU2bwERFZ11qCDXPvFB5"
@@ -242,14 +245,15 @@ metrics:
   # windows tile, so no USDC sweep is dropped or counted twice; a run needs (d+1) 00:32Z). The SOL window is
   # [00:00:00Z − 10 s, +60 s): an early (R36) or late (R35) sweep is the day's, with an advisory. No SOL sweep in it: the
   # SOL part is 0 (advisory pump:mayhem_sweep_held) if the reserved recipients' lamports rose over the day (held: the next
-  # sweep carries it, R38), else the read fails; two fail. amount = value / the day's
+  # sweep carries it, R38) and mayhem_reserved_wsol_probe's history between the SOL windows shows no SOL SweepFees (one
+  # there is off schedule: the read fails naming it), else the read fails; two fail. amount = value / the day's
   # mean SOL price (a SOL-equivalent, as Terminal's; the SOL drop is in the row's slice).
   flow_usd.mayhem_fees:
     type: flow
     unit: usd
     cadence: daily
     staleness_days: 4
-    source: { type: adapter, name: pump.mayhem_fees_daily, params: { global: pump_global, reserved: [ mayhem_reserved_1, mayhem_reserved_2, mayhem_reserved_3, mayhem_reserved_4, mayhem_reserved_5, mayhem_reserved_6, mayhem_reserved_7, mayhem_reserved_8 ], agent: mayhem_agent, usdc_probe: mayhem_reserved_usdc_probe, valid_from: "2026-10-17T00:00:00Z", price_ref: "solana:mainnet/So11111111111111111111111111111111111111112", days: 3 } }
+    source: { type: adapter, name: pump.mayhem_fees_daily, params: { global: pump_global, reserved: [ mayhem_reserved_1, mayhem_reserved_2, mayhem_reserved_3, mayhem_reserved_4, mayhem_reserved_5, mayhem_reserved_6, mayhem_reserved_7, mayhem_reserved_8 ], agent: mayhem_agent, usdc_probe: mayhem_reserved_usdc_probe, wsol_probe: mayhem_reserved_wsol_probe, valid_from: "2026-10-17T00:00:00Z", price_ref: "solana:mainnet/So11111111111111111111111111111111111111112", days: 3 } }
 
   # Terminal fees net of cashback, SOL part + USDC part (Ruling R31). SOL part: the change in terminal_fee +
   # terminal_cashback between boundaries + the fee wallet's sweeps to treasury and buyback, less any top-up or refund the

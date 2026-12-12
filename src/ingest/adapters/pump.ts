@@ -635,8 +635,8 @@ const MAYHEM_USDC_SETTLE_MS = 2 * 60_000;
 const mayhemUsdcWindow = (day: string) => ({ fromMs: dayStartMs(day) + MAYHEM_USDC_CUT_MS, untilMs: dayStartMs(addDays(day, 1)) + MAYHEM_USDC_CUT_MS });
 
 function validateMayhem(p: Record<string, unknown>, ctx?: AdapterValidateContext): string[] {
-  const out = [...commonParamIssues(p, ['global', 'reserved', 'agent', 'usdc_probe', 'valid_from'], ctx), ...validFromIssues(p)];
-  for (const k of ['global', 'agent', 'usdc_probe']) if (!isName(p[k])) out.push(`${k} must be a contract name`);
+  const out = [...commonParamIssues(p, ['global', 'reserved', 'agent', 'usdc_probe', 'wsol_probe', 'valid_from'], ctx), ...validFromIssues(p)];
+  for (const k of ['global', 'agent', 'usdc_probe', 'wsol_probe']) if (!isName(p[k])) out.push(`${k} must be a contract name`);
   if (!Array.isArray(p.reserved) || p.reserved.length !== 8 || !p.reserved.every(isName)) out.push('reserved must be a list of 8 contract names');
   else if (new Set(p.reserved).size !== p.reserved.length) out.push('reserved must not name a contract twice');
   return out;
@@ -831,10 +831,11 @@ function measureUsdcSweep(tx: SolanaFullTx, day: string, agent: string, reserved
 }
 
 /**
- * R39: the probe (one reserved recipient's USDC account) as a tx holds it: every token balance of it must be USDC owned by
- * a reserved recipient, and the tx must hold one; else the read fails naming the tx (a wrong probe would hide the sweeps).
+ * A probe (one reserved recipient's token account: USDC for R39, WSOL for R38) as a tx holds it: every token balance of it
+ * must be of `mint` and owned by a reserved recipient, and the tx must hold one; else the read fails naming the tx (a wrong
+ * probe would hide the sweeps).
  */
-function checkProbe(tx: SolanaFullTx, probe: VaultRef, reserved: VaultRef[]): void {
+function checkProbe(tx: SolanaFullTx, probe: VaultRef, reserved: VaultRef[], mint: string, kind: 'USDC' | 'WSOL', ruling: string): void {
   const sig = tx.transaction.signatures[0]!;
   const index = accountKeysOf(tx).indexOf(probe.address);
   const owners = new Set(reserved.map((r) => r.address));
@@ -843,13 +844,13 @@ function checkProbe(tx: SolanaFullTx, probe: VaultRef, reserved: VaultRef[]): vo
     if (!Array.isArray(list)) throw new Error(`pump: ${probe.name} ${probe.address} in tx ${sig}: its token balances are not a list`);
     for (const b of list) {
       if ((b as { accountIndex?: unknown }).accountIndex !== index) continue;
-      if (b.mint !== USDC_MINT || typeof b.owner !== 'string' || !owners.has(b.owner)) {
-        throw new Error(`pump: ${probe.name} ${probe.address} in tx ${sig} is a token account of mint ${String(b.mint)} owned by ${String(b.owner)}, not a reserved recipient's USDC account (R39)`);
+      if (b.mint !== mint || typeof b.owner !== 'string' || !owners.has(b.owner)) {
+        throw new Error(`pump: ${probe.name} ${probe.address} in tx ${sig} is a token account of mint ${String(b.mint)} owned by ${String(b.owner)}, not a reserved recipient's ${kind} account (${ruling})`);
       }
       seen++;
     }
   }
-  if (index < 0 || seen === 0) throw new Error(`pump: ${probe.name} ${probe.address} in tx ${sig} holds no token balance of it (R39: the probe must be a reserved recipient's USDC account)`);
+  if (index < 0 || seen === 0) throw new Error(`pump: ${probe.name} ${probe.address} in tx ${sig} holds no token balance of it (${ruling}: the probe must be a reserved recipient's ${kind} account)`);
 }
 
 /** Day d's USDC sweeps (R39): the agent's USDC SweepFees on the probe's history in the day's USDC window. */
@@ -869,7 +870,7 @@ async function mayhemUsdcDay(reader: SolanaReader, day: string, agent: string, r
   const rows = (await reader.signaturesBetween(probe.address, from, until)).filter((r) => r.err === null).reverse();
   const found = await mapConcurrent(rows, FETCH_CONCURRENCY, async (r) => {
     const tx = await windowTx(reader, r.signature, from, until, `${probe.name}`);
-    checkProbe(tx, probe, reserved);
+    checkProbe(tx, probe, reserved, USDC_MINT, 'USDC', 'R39');
     const logs = tx.meta?.logMessages;
     if (!Array.isArray(logs)) throw new Error(`pump: ${probe.name} transaction ${r.signature} has no log messages`);
     // A SweepFees changing the reserved USDC is a USDC sweep (checked and measured); trades and others are not.
@@ -898,6 +899,37 @@ async function reservedRise(reader: SolanaReader, day: string, reserved: VaultRe
 }
 
 /**
+ * R38 (fix round 1): a held-candidate day must show no SOL sweep between the SOL windows. A SweepFees at, say, 12:00Z
+ * (outside every SOL window) followed by accrual would still leave a rise, so the held check alone would store 0 and miss
+ * that sweep. Every SOL SweepFees drains all 8 reserved WSOL accounts (each real one does), so the history of one of them,
+ * `wsol_probe` (463MEn's WSOL ATA), holds every SOL sweep. Its successful txs in [start, end) (the end of day d−1's SOL
+ * window to the start of day d's: the held check's two points, so the windows tile) are each read, the probe's owner and
+ * mint checked; a SweepFees in them changing the reserved set's lamports or WSOL (any signer) fails the read naming it:
+ * an off-schedule sweep cannot be assigned to a day, it needs a human. Returns the probe's tx count. Read on held days only.
+ */
+async function midDaySolSweeps(reader: SolanaReader, day: string, agent: string, reserved: VaultRef[], probe: VaultRef, start: Boundary, end: Boundary): Promise<number> {
+  const rows = (await reader.signaturesBetween(probe.address, start, end)).filter((r) => r.err === null).reverse();
+  const found = await mapConcurrent(rows, FETCH_CONCURRENCY, async (r) => {
+    const tx = await windowTx(reader, r.signature, start, end, `${probe.name}`);
+    checkProbe(tx, probe, reserved, SOL_MINT, 'WSOL', 'R38');
+    const logs = tx.meta?.logMessages;
+    if (!Array.isArray(logs)) throw new Error(`pump: ${probe.name} transaction ${r.signature} has no log messages`);
+    if (!(logs.includes(SWEEP_FEES_LOG) && movesReserved(tx, reserved))) return null;
+    const by = signersOf(tx).includes(agent) ? 'signed by the agent' : `not signed by the agent ${agent}`;
+    return `${r.signature} (${by}, at ${typeof tx.blockTime === 'number' ? isoSec(tx.blockTime) : 'no block time'})`;
+  });
+  const sweeps = found.filter((x): x is string => x !== null);
+  if (sweeps.length > 0) {
+    throw new Error(
+      `pump: a Mayhem SweepFees moved the reserved set's SOL off schedule on ${day}: ${sweeps.join(', ')} on ${probe.name} ${probe.address}'s history in ` +
+        `[${isoSec((dayStartMs(day) + MAYHEM_WINDOW_MS) / 1000)}, ${isoSec((dayStartMs(addDays(day, 1)) - MAYHEM_EARLY_MS) / 1000)}) (slots ${start.slot}..${end.slot}), between the day's SOL windows; the day looked held, ` +
+        'but its fees were swept mid-day: day attribution unknown, needs a human (R38)',
+    );
+  }
+  return rows.length;
+}
+
+/**
  * Mayhem mode's protocol fees per closed UTC day (scoping d-uncovered-fees.md §1.1). Mayhem trades pay their protocol fee
  * to the 8 reserved fee recipients (pump Global `reserved_fee_recipients`, checked against the config every run), their
  * WSOL accounts and their USDC accounts; the agent drains the SOL with one `SweepFees` tx it signs at about 00:00:00Z
@@ -909,8 +941,10 @@ async function reservedRise(reader: SolanaReader, day: string, reserved: VaultRe
  *   Σ the lamport fall of the reserved recipients and their WSOL accounts (the agent receives it less the tx fee it
  *   pays, R18), at day d's mean SOL price. More than one, one outside [23:59:50Z, 00:01:00Z), or an agent inflow other
  *   than that fails the read naming the day. None (even with USDC sweeps) is a held day (R38) only if Σ the reserved
- *   recipients' lamports at the window's start is above Σ at the end of day d−1's window (fees accrued, nothing swept):
- *   the SOL part is 0, the slice has `held: true`, `held_rise_lamports`, `held_slots`, and the advisory
+ *   recipients' lamports at the window's start is above Σ at the end of day d−1's window (fees accrued) and the history
+ *   of `wsol_probe` (one reserved WSOL account; every SOL sweep drains all 8) over that span holds no SweepFees changing the
+ *   reserved set's SOL (nothing swept mid-day; one there fails the read naming it, R38 fix round 1, `midDaySolSweeps`):
+ *   the SOL part is 0, the slice has `held: true`, `held_rise_lamports`, `held_slots`, `held_probe_txs`, and the advisory
  *   `pump:mayhem_sweep_held:<day>`; the next sweep then carries both days (a shift, never a miss). No rise (or the
  *   balances unreadable) fails the read, never 0. One after 00:00:00Z (R35) is the day's, with `late_seconds` in the
  *   slice (omitted when on time, as `noop_sweeps`) and the advisory `pump:mayhem_late_sweep:<day>`; one before it (R36)
@@ -936,6 +970,7 @@ async function mayhemFeesDaily(ctx: SourceContext, params: Record<string, unknow
   const agent = ctx.contract(params.agent as string);
   const reserved = (params.reserved as string[]).map((name) => contractRef(ctx, name));
   const probe = contractRef(ctx, params.usdc_probe as string);
+  const wsolProbe = contractRef(ctx, params.wsol_probe as string);
 
   // 1. The days (R4, R10), none before valid_from (M1): nothing to compute fails before any request.
   const plan = await planFrom(ctx, MAYHEM, params);
@@ -998,7 +1033,7 @@ async function mayhemFeesDaily(ctx: SourceContext, params: Record<string, unknow
     }
     // R38: no SOL sweep is a held day (SOL part 0, the next sweep carries it) only if the reserved set's lamports rose.
     let s: MayhemSweep | null = null;
-    let held: { rise: bigint; slots: [number, number] } | null = null;
+    let held: { rise: bigint; slots: [number, number]; probeTxs: number } | null = null;
     if (moving.length === 0) {
       const seen = [
         ...(usdcMoving.length > 0 ? [`${usdcMoving.length} USDC-only: ${usdcMoving.map(sigOf).join(', ')}`] : []),
@@ -1017,7 +1052,9 @@ async function mayhemFeesDaily(ctx: SourceContext, params: Record<string, unknow
       if (rise.after <= rise.before) {
         throw new Error(`${none}; not held (R38): the reserved recipients' lamports went from ${rise.before} at slot ${rise.start.slot} to ${rise.after} at slot ${rise.end.slot}, no rise`);
       }
-      held = { rise: rise.after - rise.before, slots: [rise.start.slot, rise.end.slot] };
+      // R38 fix round 1: and only if no SOL sweep landed between the SOL windows (one would be missed); held days only.
+      const probeTxs = await midDaySolSweeps(reader, day, agent, reserved, wsolProbe, rise.start, rise.end);
+      held = { rise: rise.after - rise.before, slots: [rise.start.slot, rise.end.slot], probeTxs };
     } else {
       s = measureSweep(moving[0]!, day, atMs / 1000, agent, reserved);
     }
@@ -1038,7 +1075,7 @@ async function mayhemFeesDaily(ctx: SourceContext, params: Record<string, unknow
       day, value: sol * price + usdcUsd, amount: usdcRaw === 0n ? sol : sol + usdcUsd / price,
       slice: s === null
         ? {
-          basis: 'sweep_fees', held: true, held_rise_lamports: lamportsJson(held!.rise, 'held rise'), held_slots: held!.slots, reserved_decrease_lamports: 0,
+          basis: 'sweep_fees', held: true, held_rise_lamports: lamportsJson(held!.rise, 'held rise'), held_slots: held!.slots, held_probe_txs: held!.probeTxs, reserved_decrease_lamports: 0,
           scanned_txs: rows.length, window_slots: [from.slot, until.slot], usdc_sweeps: usdcSlice, ...(noops.length > 0 ? { noop_sweeps: noops.length, noop_signatures: noops } : {}),
         }
         : {
@@ -1054,8 +1091,8 @@ async function mayhemFeesDaily(ctx: SourceContext, params: Record<string, unknow
       warnings.push({
         dedupeKey: `pump:mayhem_sweep_held:${day}`,
         detail: {
-          day, held_rise_lamports: lamportsJson(held.rise, 'held rise'), held_slots: held.slots,
-          note: 'no SOL SweepFees in the day\'s window, and the reserved recipients\' lamports rose over the day: the fees are held, the SOL part is 0 and the next sweep carries them (R38: shifted, not missed)',
+          day, held_rise_lamports: lamportsJson(held.rise, 'held rise'), held_slots: held.slots, held_probe_txs: held.probeTxs,
+          note: 'no SOL SweepFees in the day\'s window or between the SOL windows (the WSOL probe\'s history), and the reserved recipients\' lamports rose over the day: the fees are held, the SOL part is 0 and the next sweep carries them (R38: shifted, not missed)',
         },
       });
     }
@@ -1086,7 +1123,7 @@ async function mayhemFeesDaily(ctx: SourceContext, params: Record<string, unknow
     const usdcNote = u.sweeps.length > 0 ? ` + ${usdcUsd} USDC in ${u.sweeps.length} USDC sweep${u.sweeps.length === 1 ? '' : 's'} (${u.sweeps.map((x) => x.signature.slice(0, 8)).join(', ')})` : ' + no USDC sweep';
     const noopNote = noops.length > 0 ? `; ${noops.length} no-op SweepFees ignored (${noops.map((n) => n.slice(0, 8)).join(', ')})` : '';
     if (s === null) {
-      read.push(`${day} held: no SOL sweep, the reserved recipients rose ${held!.rise} lamports (R38)${usdcNote}${noopNote}`);
+      read.push(`${day} held: no SOL sweep, the reserved recipients rose ${held!.rise} lamports, no SOL sweep on ${wsolProbe.name}'s ${held!.probeTxs} txs over the day (R38)${usdcNote}${noopNote}`);
       continue;
     }
     // After the "(agent nets …)" group, so r6_acceptance.py's `<day> tx <sig> <n> lamports (` parse holds (R35 review M1).
@@ -1101,7 +1138,7 @@ async function mayhemFeesDaily(ctx: SourceContext, params: Record<string, unknow
     points,
     token: SOL_TOKEN,
     detail:
-      `pump mayhem fees (the reserved recipients' SOL fall in ${agent}'s SweepFees at about 00:00:00Z the next day (10 s early to 60 s late, R35/R36; none and the set rose: held, 0, R38) at the day's mean SOL price + their USDC fall in its SweepFees of [d 00:30Z, d+1 00:30Z) on ${probe.address}'s history at par (R39); ` +
+      `pump mayhem fees (the reserved recipients' SOL fall in ${agent}'s SweepFees at about 00:00:00Z the next day (10 s early to 60 s late, R35/R36; none, the set rose and no mid-day sweep on ${wsolProbe.address}: held, 0, R38) at the day's mean SOL price + their USDC fall in its SweepFees of [d 00:30Z, d+1 00:30Z) on ${probe.address}'s history at par (R39); ` +
       `amount in SOL = value / price): days ${list(points.map((p) => p.day))}; ` +
       `already stored: ${list(plan.stored)}${left}${plan.note}${miss}; ${list(read)}; reserved list = Global at slot ${slot}; ${reader.stats.requests} RPC requests`,
     ...(warnings.length > 0 ? { warnings } : {}),
@@ -1819,9 +1856,11 @@ export const pumpAdapters: AdapterDef[] = [
       'global: contract name (pump Global), reserved: the 8 reserved fee recipient contract names in Global order (reserved_fee_recipient, then reserved_fee_recipients), ' +
       `agent: contract name (the SweepFees signer), valid_from: ISO instant of the line's first day (days starting before it are not written), price_ref: ${SOL_REF}, days? (3; a backfill's --backfill-days instead), max_scan_days? (1..400, default 3), ` +
       'usdc_probe: contract name (one reserved recipient\'s USDC account; its history holds every USDC SweepFees, R39), ' +
+      'wsol_probe: contract name (one reserved recipient\'s WSOL account; its history holds every SOL SweepFees, read on held days only, R38), ' +
       'rpc_url_env? (ORION_SOL_RPC_URL). Per day d, from the agent\'s SweepFees txs of [(d+1) 00:00:00Z − 10 s, +60 s): the one that changes the lamports or WSOL of ' +
       'the reserved set (two, one outside that window, or an agent inflow other than its drop less its tx fee fails; one after 00:00:00Z (R35) or before it (R36) is counted with an advisory; ' +
-      'none: SOL part 0 with an advisory if the reserved recipients\' lamports rose over the day (held, R38), else the run fails): Σ the lamport fall of the reserved recipients ' +
+      'none: SOL part 0 with an advisory if the reserved recipients\' lamports rose over the day and wsol_probe\'s history between the SOL windows holds no ' +
+      'SweepFees changing the reserved set\'s SOL (held, R38; one there is an off-schedule sweep: the run fails naming it), else the run fails): Σ the lamport fall of the reserved recipients ' +
       'and their WSOL accounts, at day d\'s mean SOL price; plus, at par, Σ the USDC fall of the reserved recipients\' USDC accounts in every agent SweepFees that changes ' +
       'them on usdc_probe\'s history in [d 00:30:00Z, (d+1) 00:30:00Z) (each must hold all 8 and equal the agent\'s USDC gain, else the run fails; a run needs (d+1) 00:32Z, R39); ' +
       'SweepFees that change neither are no-op re-sweeps: ignored, counted and warned. ' +

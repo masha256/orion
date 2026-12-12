@@ -430,9 +430,11 @@ export const AGENT = 'Gygj9QQby4j2jryqyqBHvLP7ctv2SaANgh4sCb69BUpA';
 export const RESERVED = decodeGlobal(snapData('pump_global')).reservedFeeRecipients;
 export const RESERVED_NAMES = RESERVED.map((_, i) => `mayhem_reserved_${i + 1}`);
 export const MAYHEM_METRIC = 'flow_usd.mayhem_fees';
-export const mayhemParams = (): Record<string, unknown> => ({ global: 'pump_global', reserved: RESERVED_NAMES, agent: 'mayhem_agent', usdc_probe: 'mayhem_reserved_usdc_probe', valid_from: TEST_VALID_FROM, price_ref: SOL_REF, days: 3 });
+export const mayhemParams = (): Record<string, unknown> => ({ global: 'pump_global', reserved: RESERVED_NAMES, agent: 'mayhem_agent', usdc_probe: 'mayhem_reserved_usdc_probe', wsol_probe: 'mayhem_reserved_wsol_probe', valid_from: TEST_VALID_FROM, price_ref: SOL_REF, days: 3 });
 /** R39: the reserved recipient 463MEn's USDC ATA; every USDC SweepFees touches it (and the other 7). */
 export const USDC_PROBE = 'D3ANwvaijotpP2BZJTxHs7mdhKaNDZ8JgWAZRAGX5wva';
+/** R38: the reserved recipient 463MEn's WSOL ATA; every SOL SweepFees drains it (and the other 7 reserved WSOL ATAs). */
+export const WSOL_PROBE = 'BZeq7y8ajn5Pjpy5KjEhF6eBY2H9ippTpqCtQLQPsmJf';
 
 /** The real SweepFees at `at` 00:00:00Z (= day at−1's fees). */
 export const mayhemSweep = (at: string) => tx(`mayhem_sweep_at_${at}T00Z`);
@@ -451,21 +453,25 @@ export interface ReservedBalance { slot: number; lamports: number | number[] }
 
 /**
  * The agent's history (`rows`); a row whose body holds the USDC probe is on the probe's history too (R39), as are
- * `probeRows` alone (e.g. users' trades into it). `reserved` puts synthetic balances on the 8 reserved recipients (R38).
+ * `probeRows` alone (e.g. users' trades into it); likewise the WSOL probe and `wsolRows` (R38). `reserved` puts
+ * synthetic balances on the 8 reserved recipients (R38).
  */
-export function mayhemChain(rows: AgentRow[], opts: { global?: Buffer | null; probeRows?: AgentRow[]; reserved?: ReservedBalance[] } = {}): Chain {
+export function mayhemChain(rows: AgentRow[], opts: { global?: Buffer | null; probeRows?: AgentRow[]; wsolRows?: AgentRow[]; reserved?: ReservedBalance[] } = {}): Chain {
   const c = new Chain();
-  const load = (r: AgentRow, n: number, onAgent: boolean) => {
+  const load = (r: AgentRow, n: number, on: 'agent' | 'usdc' | 'wsol') => {
     const body = clone(r.body) as SolanaFullTx;
     if (r.slot !== undefined) body.slot = r.slot;
     if (r.sig !== undefined) body.transaction.signatures[0] = r.sig;
     if (r.blockTime !== undefined) body.blockTime = r.blockTime;
     const row = { signature: body.transaction.signatures[0]!, slot: body.slot, pos: r.pos ?? n + 1, err: r.err ?? body.meta?.err ?? null };
-    if (onAgent) c.add(AGENT, row, body);
-    if (!onAgent || accountKeysOf(body).includes(USDC_PROBE)) c.add(USDC_PROBE, row, body);
+    const keys = accountKeysOf(body);
+    if (on === 'agent') c.add(AGENT, row, body);
+    if (on === 'usdc' || (on === 'agent' && keys.includes(USDC_PROBE))) c.add(USDC_PROBE, row, body);
+    if (on === 'wsol' || (on === 'agent' && keys.includes(WSOL_PROBE))) c.add(WSOL_PROBE, row, body);
   };
-  rows.forEach((r, n) => load(r, n, true));
-  (opts.probeRows ?? []).forEach((r, n) => load(r, n, false));
+  rows.forEach((r, n) => load(r, n, 'agent'));
+  (opts.probeRows ?? []).forEach((r, n) => load(r, n, 'usdc'));
+  (opts.wsolRows ?? []).forEach((r, n) => load(r, n, 'wsol'));
   (opts.reserved ?? []).forEach(({ slot, lamports }, k) => {
     RESERVED.forEach((address, i) => {
       const l = Array.isArray(lamports) ? lamports[i]! : lamports;
@@ -480,7 +486,7 @@ export function mayhemChain(rows: AgentRow[], opts: { global?: Buffer | null; pr
 export function mayhemAsset(params: Record<string, unknown>, contracts: Record<string, string> = {}): AssetConfig {
   return {
     ...pumpBase,
-    contracts: { ...pumpBase.contracts, pump_global: GLOBAL, mayhem_agent: AGENT, mayhem_reserved_usdc_probe: USDC_PROBE, ...Object.fromEntries(RESERVED_NAMES.map((n, i) => [n, RESERVED[i]!])), ...contracts },
+    contracts: { ...pumpBase.contracts, pump_global: GLOBAL, mayhem_agent: AGENT, mayhem_reserved_usdc_probe: USDC_PROBE, mayhem_reserved_wsol_probe: WSOL_PROBE, ...Object.fromEntries(RESERVED_NAMES.map((n, i) => [n, RESERVED[i]!])), ...contracts },
     metrics: { ...pumpBase.metrics, [MAYHEM_METRIC]: flowMetric('pump.mayhem_fees_daily', params) },
   } as unknown as AssetConfig;
 }

@@ -350,8 +350,10 @@ this rows export: the yield report holds window sums, not days.
   window's USDC sweeps.
 - **Held days** (ruling R38, Mike: revenue may shift between days, never be missed). A day with no sweep stores 0 only
   when the holder's balance rose that day: Mayhem with no SOL `SweepFees` in its window and the 8 reserved recipients'
-  lamports higher at the window's start than at the end of the previous day's window (`held: true`, advisory
-  `pump:mayhem_sweep_held:<day>`; USDC still counted); app fee with no sweep and the fee wallet's USDC account 3F72P7…
+  lamports higher at the window's start than at the end of the previous day's window, with no SOL `SweepFees` between
+  those two points on the history of one reserved WSOL ATA (`wsol_probe`, BZeq7y…, 463MEn's; every SOL sweep drains all
+  8; read on held days only; one there fails the line as an off-schedule sweep) (`held: true`, `held_probe_txs`,
+  advisory `pump:mayhem_sweep_held:<day>`; USDC still counted); app fee with no sweep and the fee wallet's USDC account 3F72P7…
   (`fee_wallet_usdc`) higher at B(d+1) than at B(d) (`held: true`, `held_usdc_raw`, advisory `pump:app_fee_held:<day>`).
   The next sweep carries the held fees. No rise still fails the line, never 0.
 - **Mayhem's sweep time** (rulings R35, R36). The agent signs the SOL sweep at about (d+1) 00:00:00Z, not exactly:

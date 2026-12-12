@@ -1457,10 +1457,12 @@ complete queue nothing. The script also STOPs before queueing while a pump backf
    `pump:mayhem_early_sweep:<day>` (the day's SOL `SweepFees` landed before 00:00:00Z but within 10 s, ruling R36:
    counted as the day's, `early_seconds` in the row; seen on 10-18, 1 s early; one more than 10 s early fails the day),
    `pump:mayhem_sweep_held:<day>` (no SOL `SweepFees` in the day's window but the reserved recipients' lamports rose
-   over the day, ruling R38: the SOL part is 0, `held: true` in the row, and the next sweep carries both days: a shift,
+   over the day, and none mid-day on the reserved WSOL probe BZeq7y…'s history, ruling R38: the SOL part is 0, `held: true` in the row, and the next sweep carries both days: a shift,
    never a miss) and `pump:app_fee_held:<day>` (no sweep into the app fee's scan account but the fee wallet's own USDC
    account 3F72P7… rose over the day, ruling R38: the day is 0, `held: true`, the next sweep carries it; seen on 10-20
-   before the line's start). A no-sweep day without that rise still fails the line.
+   before the line's start). A no-sweep day without that rise still fails the line, and so does a Mayhem held day with
+   an off-schedule SOL `SweepFees` between the day's windows ("moved the reserved set's SOL off schedule … needs a
+   human (R38)": its fees cannot be put on a day; ask Mike before any manual row).
    Read them and ack with the note "R6 backfill: <what it is>". A failed line goes to the thread.
 
 **Soak (stage):** one scheduled nightly on the tag with no failed source, each of the six lines and the burn pair written
