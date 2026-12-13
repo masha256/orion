@@ -836,11 +836,28 @@ function measureUsdcSweep(tx: SolanaFullTx, day: string, agent: string, reserved
 }
 
 /**
+ * Whether account `index` of `tx` is read-only (from the message header for static keys; loaded addresses are writable
+ * first, then read-only). A tx without a usable header counts as writable, so nothing is skipped on it.
+ */
+function readOnlyAt(tx: SolanaFullTx, index: number): boolean {
+  const msg = tx.transaction.message as { accountKeys: unknown[]; header?: { numRequiredSignatures?: unknown; numReadonlySignedAccounts?: unknown; numReadonlyUnsignedAccounts?: unknown } };
+  const h = msg.header;
+  const [sigs, roSigned, roUnsigned] = [h?.numRequiredSignatures, h?.numReadonlySignedAccounts, h?.numReadonlyUnsignedAccounts];
+  if (![sigs, roSigned, roUnsigned].every((x) => typeof x === 'number' && Number.isInteger(x) && x >= 0)) return false;
+  const n = msg.accountKeys.length;
+  if (index < (sigs as number)) return index >= (sigs as number) - (roSigned as number);
+  if (index < n) return index >= n - (roUnsigned as number);
+  return index - n >= (tx.meta?.loadedAddresses?.writable ?? []).length;
+}
+
+/**
  * The USDC probe (one reserved recipient's USDC account, R39) as a tx holds it: every token balance of it must be USDC
  * owned by a reserved recipient, and the tx must hold one; else the read fails naming the tx (a wrong probe would hide the
- * sweeps).
+ * sweeps). R41: a tx that lists the probe read-only, holds no token balance of it and is not signed by the agent is
+ * skipped (false): it cannot move the probe's USDC (e.g. a third party's ExtendLookupTable naming it, 3nPk1N2e…,
+ * 2026-12-11T19:15:18Z). A writable listing or an agent-signed tx without a balance still fails.
  */
-function checkProbe(tx: SolanaFullTx, probe: VaultRef, reserved: VaultRef[]): void {
+function checkProbe(tx: SolanaFullTx, probe: VaultRef, reserved: VaultRef[], agent: string): boolean {
   const sig = tx.transaction.signatures[0]!;
   const index = accountKeysOf(tx).indexOf(probe.address);
   const owners = new Set(reserved.map((r) => r.address));
@@ -855,7 +872,9 @@ function checkProbe(tx: SolanaFullTx, probe: VaultRef, reserved: VaultRef[]): vo
       seen++;
     }
   }
+  if (index >= 0 && seen === 0 && readOnlyAt(tx, index) && !signersOf(tx).includes(agent)) return false;
   if (index < 0 || seen === 0) throw new Error(`pump: ${probe.name} ${probe.address} in tx ${sig} holds no token balance of it (R39: the probe must be a reserved recipient's USDC account)`);
+  return true;
 }
 
 /** Day d's USDC sweeps (R39): the agent's USDC SweepFees on the probe's history in the day's USDC window. */
@@ -884,7 +903,7 @@ async function mayhemUsdcDay(reader: SolanaReader, day: string, agent: string, r
   const rows = (await reader.signaturesBetween(probe.address, from, until)).filter((r) => r.err === null).reverse();
   const found = await mapConcurrent(rows, FETCH_CONCURRENCY, async (r) => {
     const tx = await windowTx(reader, r.signature, from, until, `${probe.name}`);
-    checkProbe(tx, probe, reserved);
+    if (!checkProbe(tx, probe, reserved, agent)) return null;
     const logs = tx.meta?.logMessages;
     if (!Array.isArray(logs)) throw new Error(`pump: ${probe.name} transaction ${r.signature} has no log messages`);
     // A SweepFees changing the reserved USDC is a USDC sweep (checked and measured); trades and others are not.

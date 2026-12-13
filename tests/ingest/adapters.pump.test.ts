@@ -1720,6 +1720,27 @@ describe('pump.mayhem_fees_daily', () => {
       await expect(mayhemSettled(mayhemChain([realRow()], { probeRows: [{ body: bare }] }), DAY1).result).rejects.toThrow(/in tx probe_bare holds no token balance of it/);
     });
 
+    it('R41: a tx listing the probe read-only with no token balance of it, not signed by the agent, is read and skipped', async () => {
+      // Real: a third party's ExtendLookupTable naming the probe (3nPk1N2e…, 2026-12-11T19:15:18Z) stopped prod's backfill.
+      const at = txOf('x', firstSlotAt(D1 + 7200), [PAYER], [SOL], [SOL]);
+      const alt = { ...clone(tx('mayhem_probe_alt_extend_2026-12-11')), slot: at.slot, blockTime: at.blockTime };
+      const v = (await mayhemSettled(mayhemChain([realRow(), usdcAt(D2 + 5)], { probeRows: [{ body: alt }] }), DAY1).result) as Series;
+      expect(v.points[0]!.slice).toMatchObject({ usdc_sweeps: { count: 1, signatures: [noopSig], probe_txs: 2 } });
+      // Read-only but signed by the agent: still fails.
+      const signed = txOf('probe_ro_agent', firstSlotAt(D1 + 7200), [AGENT, USDC_PROBE], [SOL, 2_039_280], [SOL - 5000, 2_039_280]);
+      signed.transaction.message.header.numReadonlyUnsignedAccounts = 1;
+      await expect(mayhemSettled(mayhemChain([realRow()], { probeRows: [{ body: signed }] }), DAY1).result).rejects.toThrow(/in tx probe_ro_agent holds no token balance of it/);
+      // Read-only through an address lookup table (loaded read-only), third-party signer: skipped.
+      const loaded = txOf('probe_loaded_ro', firstSlotAt(D1 + 7200), [PAYER], [SOL], [SOL - 5000]);
+      loaded.meta.loadedAddresses = { writable: [], readonly: [USDC_PROBE] } as never;
+      const w = (await mayhemSettled(mayhemChain([realRow(), usdcAt(D2 + 5)], { probeRows: [{ body: loaded }] }), DAY1).result) as Series;
+      expect(w.points[0]!.slice).toMatchObject({ usdc_sweeps: { count: 1, probe_txs: 2 } });
+      // Loaded writable with no balance: still fails.
+      const loadedW = txOf('probe_loaded_w', firstSlotAt(D1 + 7200), [PAYER], [SOL], [SOL - 5000]);
+      loadedW.meta.loadedAddresses = { writable: [USDC_PROBE], readonly: [] } as never;
+      await expect(mayhemSettled(mayhemChain([realRow()], { probeRows: [{ body: loadedW }] }), DAY1).result).rejects.toThrow(/in tx probe_loaded_w holds no token balance of it/);
+    });
+
     it('a USDC sweep in the SOL window that is not on the probe\'s history fails (it would bypass the day\'s USDC scan)', async () => {
       const t = clone(NOOP);
       const keys = t.transaction.message.accountKeys as string[];
