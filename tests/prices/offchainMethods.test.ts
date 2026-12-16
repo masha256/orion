@@ -1,6 +1,6 @@
 import { fileURLToPath } from 'node:url';
 import { afterAll, describe, expect, it } from 'vitest';
-import { solanaPriceTransport, SOLANA_SLOT_SEC } from '../../src/ingest/transport/solana.js';
+import { MAX_SKIP_RUN, solanaPriceTransport, SOLANA_SLOT_SEC } from '../../src/ingest/transport/solana.js';
 import { loadPrices, type PriceEntry } from '../../src/prices/config.js';
 import type { MethodRead } from '../../src/prices/evmMethods.js';
 import {
@@ -325,10 +325,28 @@ function lbPair(activeId = -2885, o: { x?: string; y?: string; rx?: string; ry?:
   return { owner: 'LBUZKhRxPF3XUpBCjp4YzTKgLccjZhTSDM9YuVaPwxo', lamports: 7_182_720, data: [buf.toString('base64'), 'base64'] };
 }
 
-interface SolFake { txs: Record<string, FakeTx[]>; accounts?: Record<string, unknown>; head?: number; failSignatures?: string }
+interface SolFake {
+  txs: Record<string, FakeTx[]>;
+  accounts?: Record<string, unknown>;
+  head?: number;
+  failSignatures?: string;
+  /** RET-329: produced blocks with no transaction. */
+  empty?: number[];
+  /** RET-329: extra skipped slots (-32007), on top of every 53rd. */
+  skip?: number[];
+  /** RET-329: slots whose getBlock answers -32009 ("missing in long-term storage") once, then the block. */
+  missingOnce?: number[];
+  /** RET-329: slots whose getBlock always answers -32009 (a skipped slot). */
+  missingAlways?: number[];
+}
 /** Solana JSON-RPC over the fake HTTP: one route, answering by method. */
 function solanaHttp(f: SolFake): FakeHttp {
   const head = f.head ?? HEAD;
+  const skip = new Set(f.skip ?? []);
+  const empty = new Set(f.empty ?? []);
+  const missingOnce = new Set(f.missingOnce ?? []);
+  const missingAlways = new Set(f.missingAlways ?? []);
+  const isSkipped = (s: number) => skipped(s) || skip.has(s);
   const err = (code: number, message: string) => ({ jsonrpc: '2.0', id: 1, error: { code, message } });
   const ok = (result: unknown) => ({ jsonrpc: '2.0', id: 1, result });
   return http({
@@ -340,14 +358,15 @@ function solanaHttp(f: SolFake): FakeHttp {
         case 'getBlockTime': {
           const s = params[0] as number;
           if (s > head) return err(-32004, `Block not available for slot ${s}`);
-          if (skipped(s)) return err(-32007, `Slot ${s} was skipped, or missing due to ledger jump to recent snapshot`);
+          if (isSkipped(s)) return err(-32007, `Slot ${s} was skipped, or missing due to ledger jump to recent snapshot`);
           return ok(timeOfSlot(s));
         }
         case 'getBlock': {
           const s = params[0] as number;
           expect(params[1]).toMatchObject({ transactionDetails: 'signatures', maxSupportedTransactionVersion: 1, rewards: false });
-          if (skipped(s)) return err(-32007, `Slot ${s} was skipped, or missing due to ledger jump to recent snapshot`);
-          return ok({ blockTime: timeOfSlot(s), blockHeight: s - 20_000_000, signatures: [`blk${s}a`, `blk${s}b`] });
+          if (isSkipped(s)) return err(-32007, `Slot ${s} was skipped, or missing due to ledger jump to recent snapshot`);
+          if (missingAlways.has(s) || missingOnce.delete(s)) return err(-32009, `Slot ${s} was skipped, or missing in long-term storage`);
+          return ok({ blockTime: timeOfSlot(s), blockHeight: s - 20_000_000, signatures: empty.has(s) ? [] : [`blk${s}a`, `blk${s}b`] });
         }
         case 'getSignaturesForAddress': {
           const [address, opts] = params as [string, { before?: string; limit: number }];
@@ -453,6 +472,69 @@ describe('PUMP: PumpSwap vaults after the last swap before H+1h, checked against
     expect(txReqs.map(([s]) => s)).toEqual(['pumpOK', 'dlmmADD', 'dlmmSWAP']); // failed signatures are never fetched
     expect(txReqs.every(([, o]) => o.maxSupportedTransactionVersion === 1)).toBe(true);
     expect(r.calls).toBe(h.calls.length);
+  });
+
+  // RET-329: slot 481318392 (2026-12-14 07:00:00Z) was a produced block with no transaction; the next one had 450.
+  const blockSlots = (h: FakeHttp) => rpcCalls(h, 'getBlock').map((c) => (c.body as { params: unknown[] }).params[0]);
+  /** The next `n` slots after `from` that the fake chain does not skip by itself (every 53rd is skipped). */
+  const producedAfter = (from: number, n: number) => {
+    const out: number[] = [];
+    for (let s = from + 1; out.length < n; s++) if (!skipped(s)) out.push(s);
+    return out;
+  };
+
+  it('RET-329: an empty boundary block, then a skipped slot: the seek is the first tx of the next block with one', async () => {
+    const [skipS, txS] = producedAfter(seekSlot, 2) as [number, number];
+    // A PumpSwap swap inside the skipped-over range would be after H+1h: there is none (skipped/empty blocks hold no tx).
+    const h = solanaHttp({ ...world(), empty: [seekSlot], skip: [skipS] });
+    const r = await priceHourOffchain(deps({ solana: solanaPriceTransport(h, SOL_URL) }), [PUMP], H, FEEDS);
+    expect(r.missing).toEqual([]);
+    const p = r.prices.get(PUMP.ref)!;
+    expect(p.usd).toBeCloseTo(0.0035042 * USDC_USD, 12);
+    expect(p.detail).toMatchObject({ slot: seekSlot, seek_slot: txS, seek_signature: `blk${txS}a`, signature: 'pumpOK', check: { signature: 'dlmmSWAP' } });
+    // Every slot from the boundary is asked once, in order, up to the first block with a transaction.
+    const asked = blockSlots(h);
+    expect(asked[0]).toBe(seekSlot);
+    expect(asked.at(-1)).toBe(txS);
+    expect(asked).toEqual(Array.from({ length: txS - seekSlot + 1 }, (_, i) => seekSlot + i));
+    const sigReqs = rpcCalls(h, 'getSignaturesForAddress').map((c) => (c.body as { params: [string, { before: string }] }).params[1].before);
+    expect(sigReqs).toEqual([`blk${txS}a`, `blk${txS}a`]);
+    expect(r.calls).toBe(h.calls.length);
+  });
+
+  it('RET-329: a non-empty boundary block keeps today\'s detail (no seek_slot) and asks one getBlock', async () => {
+    const h = solanaHttp(world());
+    const r = await priceHourOffchain(deps({ solana: solanaPriceTransport(h, SOL_URL) }), [PUMP], H, FEEDS);
+    expect(r.prices.get(PUMP.ref)!.detail).not.toHaveProperty('seek_slot');
+    expect(blockSlots(h)).toEqual([seekSlot]);
+  });
+
+  it('RET-329: -32009 is asked once more (a produced block can answer it transiently) before it counts as skipped', async () => {
+    const [next] = producedAfter(seekSlot, 1) as [number];
+    const h = solanaHttp({ ...world(), empty: [seekSlot], missingOnce: [next] });
+    const r = await priceHourOffchain(deps({ solana: solanaPriceTransport(h, SOL_URL) }), [PUMP], H, FEEDS);
+    expect(r.prices.get(PUMP.ref)!.detail).toMatchObject({ slot: seekSlot, seek_slot: next, seek_signature: `blk${next}a` });
+    expect(blockSlots(h).filter((s) => s === next)).toHaveLength(2);
+
+    const [a, b] = producedAfter(seekSlot, 2) as [number, number];
+    const h2 = solanaHttp({ ...world(), empty: [seekSlot], missingAlways: [a] });
+    const r2 = await priceHourOffchain(deps({ solana: solanaPriceTransport(h2, SOL_URL) }), [PUMP], H, FEEDS);
+    expect(r2.prices.get(PUMP.ref)!.detail).toMatchObject({ seek_slot: b, seek_signature: `blk${b}a` });
+    expect(blockSlots(h2).filter((s) => s === a)).toHaveLength(2);
+  });
+
+  it('RET-329: no transaction within MAX_SKIP_RUN slots of the boundary is a clear error', async () => {
+    const run = Array.from({ length: MAX_SKIP_RUN }, (_, i) => seekSlot + i);
+    const h = solanaHttp({ ...world(), empty: run });
+    await expect(priceHourOffchain(deps({ solana: solanaPriceTransport(h, SOL_URL) }), [PUMP], H, FEEDS)).rejects.toThrow(
+      `solana: no transaction in the ${MAX_SKIP_RUN} slots from ${seekSlot} (the block at 2026-11-10T14:00:00.000Z)`,
+    );
+    expect(blockSlots(h)).toEqual(run);
+  });
+
+  it('RET-329: a boundary slot that now answers as skipped is an error, never a later block', async () => {
+    const h = solanaHttp({ ...world(), missingAlways: [seekSlot] });
+    await expect(priceHourOffchain(deps({ solana: solanaPriceTransport(h, SOL_URL) }), [PUMP], H, FEEDS)).rejects.toThrow(`solana: slot ${seekSlot}, found as the block at 2026-11-10T14:00:00.000Z, now answers as skipped`);
   });
 
   it('the Meteora check reads the LbPair\'s reserve_x/reserve_y (once per run) and ignores a pair-owned spam USDC account', async () => {

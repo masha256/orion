@@ -110,6 +110,41 @@ export const MAX_SKIP_RUN = 64;
 /** Ruling R8 / M8: pump.fun's own hosts are never read (its Terms §21(h)); PUMP is read only through our own Solana RPC. */
 const FORBIDDEN_HOST = /(^|\.)pump\.fun$/i;
 
+/** "Slot N was skipped, or missing in long-term storage": also a transient answer for a produced block (reader.ts R9). */
+const MISSING_IN_STORAGE_CODE = -32009;
+
+/**
+ * RET-329: the signature cursor for "everything before the block at `iso`". `slot` is that block (slotAt's answer, so
+ * produced); its first transaction is the cursor. An empty block moves on to the next produced block that has one,
+ * passing skipped slots, within MAX_SKIP_RUN slots: the same rule as the ingest reader's boundary
+ * (src/ingest/solana/reader.ts `boundaryAt`), read with getBlock alone (one request per slot). -32009 is asked once
+ * more before a slot counts as skipped: a produced block answering it transiently would otherwise let its transactions,
+ * stamped at or after `iso`, in before the cursor.
+ */
+export async function firstTransactionFrom(sol: Pick<SolanaPriceTransport, 'blockSignature'>, slot: number, iso: string): Promise<{ slot: number; signature: string }> {
+  for (let s = slot; s < slot + MAX_SKIP_RUN; s++) {
+    let sig: string | null = null;
+    let skipped = false;
+    for (let attempt = 0; ; attempt++) {
+      try {
+        sig = await sol.blockSignature(s);
+        break;
+      } catch (err) {
+        if (!(err instanceof SolanaRpcError) || err.code === null || !SKIPPED_SLOT_CODES.has(err.code)) throw err;
+        if (attempt === 0 && err.code === MISSING_IN_STORAGE_CODE) continue;
+        skipped = true;
+        break;
+      }
+    }
+    if (skipped) {
+      if (s === slot) throw new Error(`solana: slot ${s}, found as the block at ${iso}, now answers as skipped`);
+      continue;
+    }
+    if (sig !== null) return { slot: s, signature: sig };
+  }
+  throw new Error(`solana: no transaction in the ${MAX_SKIP_RUN} slots from ${slot} (the block at ${iso})`);
+}
+
 interface SlotTime {
   slot: number;
   time: number;

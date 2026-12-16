@@ -1,5 +1,6 @@
 import { MS_PER_HOUR } from '../db/prices.js';
 import type { HttpTransport } from '../ingest/transport/http.js';
+import { firstTransactionFrom } from '../ingest/transport/solana.js';
 import { toFiniteNumber } from '../ingest/units.js';
 import { OrionError } from '../types.js';
 import { methodSource, type PriceEntry, type PriceMethod } from './config.js';
@@ -320,15 +321,17 @@ async function solanaHour(deps: PriceDeps, sol: SolanaPriceTransport, e: PriceEn
   const endTs = hourMs / 1000 + 3600;
   const slot = await sol.slotAt(endTs);
   if (slot === null) return { reason: 'no_block_yet' };
-  const seek = await sol.blockSignature(slot);
-  if (seek === null) throw new Error(`solana block ${slot} has no transaction to seek from`);
+  // RET-329: an empty boundary block (481318392 at 2026-12-14 07:00:00Z) seeks from the next block with a transaction.
+  const cursor = await firstTransactionFrom(sol, slot, new Date(endTs * 1000).toISOString());
+  const seek = cursor.signature;
+  const seekAt = cursor.slot === slot ? {} : { seek_slot: cursor.slot };
   // Every swap of the pool writes its quote vault, so the vault's signatures are the pool's swaps (and its failures).
   const found = await lastTx(sol, m.quote_vault, seek, endTs, MAX_PRIMARY_TX, (tx) => vaultReserves(tx, m, mint));
-  if (!found.ok) return { reason: found.reason, detail: { slot, seek_signature: seek, ...found.detail } };
+  if (!found.ok) return { reason: found.reason, detail: { slot, ...seekAt, seek_signature: seek, ...found.detail } };
   const primary = {
     usd: found.value.inUsdc * usdc,
     source: methodSource(m),
-    detail: { slot, seek_signature: seek, signature: found.signature, block_time: found.blockTime, last_swap_age_s: found.ageS, ...found.value.detail, in_usdc: found.value.inUsdc, usdc_usd: usdc },
+    detail: { slot, ...seekAt, seek_signature: seek, signature: found.signature, block_time: found.blockTime, last_swap_age_s: found.ageS, ...found.value.detail, in_usdc: found.value.inUsdc, usdc_usd: usdc },
   };
   const check = methodOf(e.check);
   let read: MethodRead | null = null;

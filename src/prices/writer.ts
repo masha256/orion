@@ -30,6 +30,13 @@ const DAY_MS = 24 * H;
 export const HOUR_BLOCK_MIN_AGE_SEC = 3600;
 /** How far around the written hours the breach rule reads stored rows (a null gap neither breaches nor resets; no row resets). */
 const BREACH_WINDOW_HOURS = 48;
+/**
+ * RET-329: chains whose failures are usually one hour's (an unusual block), not the transport's: a failed hour is recorded
+ * (`errors`, `read_failed`) and the walk goes on to the older hours, until this many hours in a row failed (a dead RPC
+ * is then not asked for every hour of the range). Every other chain stops at its first failed hour.
+ */
+const HOUR_ISOLATED_CHAINS: ReadonlySet<string> = new Set(['solana']);
+const MAX_FAILED_HOURS_IN_A_ROW = 3;
 
 // ---- the per-chain registry (Ruling R4) ------------------------------------------------------------------------------
 
@@ -200,7 +207,8 @@ const message = (err: unknown): string => (err instanceof Error ? err.message : 
  * under the ref's primary source (methodSource), from the ref's `valid_from` on. Quote refs are read with the ref but
  * written only when asked for. Each row stores the check's gap, label and the read's detail; a breach is |gap| over the
  * check's tolerance (a `bound`: any gap but 0) for `consecutive` stored hours in a row, reported once per run of
- * breaching hours at the hour that completes it. A transport failure on a chain stops that chain for the run (`errors`).
+ * breaching hours at the hour that completes it. A transport failure on a chain stops that chain for the run (`errors`);
+ * on Solana a failed hour is recorded and the run goes on, stopping after MAX_FAILED_HOURS_IN_A_ROW failed hours (RET-329).
  */
 export async function writeChainPrices(
   db: Db,
@@ -267,11 +275,11 @@ export async function writeChainPrices(
     return rpc;
   };
   const methodDeps: PriceDeps = { ...deps, rpcFor: rpcOf };
-  const state = new Map<string, { cache: BlockReadCache; blocks: ChainBlocks | null; failed: boolean }>();
+  const state = new Map<string, { cache: BlockReadCache; blocks: ChainBlocks | null; failed: boolean; failedInARow: number }>();
   const stateOf = (chain: string) => {
     let s = state.get(chain);
     if (!s) {
-      s = { cache: new Map(), blocks: isEvm(chain) ? new ChainBlocks(rpcOf(chain), dbHourBlocks(db, Number(chain.slice(7)))) : null, failed: false };
+      s = { cache: new Map(), blocks: isEvm(chain) ? new ChainBlocks(rpcOf(chain), dbHourBlocks(db, Number(chain.slice(7)))) : null, failed: false, failedInARow: 0 };
       state.set(chain, s);
     }
     return s;
@@ -344,6 +352,14 @@ export async function writeChainPrices(
         complete = false;
         for (const e of todo) result.missing.push({ ref: e.ref, hourMs: h, reason: 'read_failed' });
       };
+      /** RET-329: on an hour-isolated chain one failed hour is recorded like `fail` but the walk goes on, until MAX_FAILED_HOURS_IN_A_ROW. */
+      const failHour = (h: number, err: unknown, todo: PriceEntry[]): 'stop' | 'next' => {
+        st.failedInARow += 1;
+        fail(h, err, todo);
+        if (!HOUR_ISOLATED_CHAINS.has(chain) || st.failedInARow >= MAX_FAILED_HOURS_IN_A_ROW) return 'stop';
+        st.failed = false;
+        return 'next';
+      };
 
       for (const h of hours) {
         // A lost lease / abort stops at the next hour; the chain-day read so far is not committed (below).
@@ -403,9 +419,10 @@ export async function writeChainPrices(
           r = await method(methodDeps, ready, { hourMs: h, blocks: null }, { feedUsd: feeds, checks: checksAt.get(h) ?? new Map(), feeds: [], cache: st.cache });
         } catch (err) {
           if (err instanceof OrionError) throw err;
-          fail(h, err, ready);
-          break;
+          if (failHour(h, err, ready) === 'stop') break;
+          continue;
         }
+        st.failedInARow = 0;
         result.calls[chain] = (result.calls[chain] ?? 0) + (r.calls ?? 0);
         collect(ready, h, r);
       }

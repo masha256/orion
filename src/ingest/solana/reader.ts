@@ -226,6 +226,8 @@ export function solanaReader(http: HttpTransport, url: string, opts: SolanaReade
       knownTime = t;
     }
     // The boundary block's first transaction is the signature cursor: an empty block moves on to the next produced one.
+    // The price writer seeks by the same rule (transport/solana.ts `firstTransactionFrom`, RET-329); this loop also needs
+    // each block's time, so it reads getBlockTime first.
     for (let s = slot; s < slot + MAX_SKIP_RUN; s++) {
       const t = s === slot && knownTime !== null ? knownTime : await blockTime(s);
       if (t === null) {

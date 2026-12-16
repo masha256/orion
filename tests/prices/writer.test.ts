@@ -473,6 +473,50 @@ describe('off-chain chains: the registry, and chain 1\'s feeds handed on (R4, R5
     expect(row!.check_gap_pct).toBeCloseTo(((3.4 - 3.3573) / 3.3573) * 100, 4);
   });
 
+  describe('RET-329: a failed Solana hour no longer stops the older hours; three failed hours in a row still stop the chain', () => {
+    const PUMP = bySymbol('PUMP');
+    const SIX = Array.from({ length: 6 }, (_, i) => at('2026-11-10T00:00:00Z') + i * HOUR); // 00:00 .. 05:00
+    const solanaFailingAt = (failing: number[]) => {
+      const tried: number[] = [];
+      PRICE_CHAIN_METHODS.solana = async (_deps, entries, hour, ctx) => {
+        tried.push(hour.hourMs);
+        if (failing.includes(hour.hourMs)) throw new Error(`solana block ${hour.hourMs} unreadable`);
+        const usdc = ctx.feedUsd!.get(USDC_USD_ETH)!;
+        return { prices: new Map(entries.map((e) => [e.ref, { usd: 0.0035 * usdc, source: 'chain:solana_vaults', checkGapPct: null, check: 'chain:meteora_dlmm', detail: {} }])), missing: [] };
+      };
+      return tried;
+    };
+    const run = () => writeChainPrices(testDb(), deps({ 'eip155:1': ethChain('2026-11-11T00:00:00Z', (_n, t) => feed(USDC_USD_ETH, 1, t - 60)) }, '2026-11-11T00:00:00Z'), [PUMP.ref], SIX[0]!, SIX[5]! + HOUR);
+
+    it('one failed hour: recorded (error + read_failed), and every older hour is still priced', async () => {
+      const tried = solanaFailingAt([SIX[3]!]);
+      const r = await run();
+      expect(tried).toEqual([...SIX].reverse());
+      expect(r.written).toEqual({ [PUMP.ref]: 5 });
+      expect(r.errors).toEqual([{ chain: 'solana', hourMs: SIX[3]!, error: `solana block ${SIX[3]!} unreadable` }]);
+      expect(r.missing).toEqual([{ ref: PUMP.ref, hourMs: SIX[3]!, reason: 'read_failed' }]);
+      expect(r.reachedMs).toBeNull(); // the day is not complete
+      expect((await rows(PUMP.ref)).map((x) => x.ts)).toEqual([0, 1, 2, 4, 5].map((i) => iso(SIX[i]!)));
+    });
+
+    it('a priced hour resets the run: two failures, a success, two failures read every hour', async () => {
+      const tried = solanaFailingAt([SIX[5]!, SIX[4]!, SIX[2]!, SIX[1]!]);
+      const r = await run();
+      expect(tried).toEqual([...SIX].reverse());
+      expect(r.written).toEqual({ [PUMP.ref]: 2 });
+      expect(r.errors.map((e) => e.hourMs)).toEqual([SIX[5]!, SIX[4]!, SIX[2]!, SIX[1]!]);
+    });
+
+    it('three failed hours in a row stop the chain for the run, as today\'s first failure did', async () => {
+      const tried = solanaFailingAt([SIX[4]!, SIX[3]!, SIX[2]!]);
+      const r = await run();
+      expect(tried).toEqual([SIX[5]!, SIX[4]!, SIX[3]!, SIX[2]!]);
+      expect(r.written).toEqual({ [PUMP.ref]: 1 });
+      expect(r.errors.map((e) => e.hourMs)).toEqual([SIX[4]!, SIX[3]!, SIX[2]!]);
+      expect(r.missing.map((m) => [m.hourMs, m.reason])).toEqual([[SIX[4]!, 'read_failed'], [SIX[3]!, 'read_failed'], [SIX[2]!, 'read_failed']]);
+    });
+  });
+
   it('refuses a ref not in prices.yaml, and a ref whose chain has no registered method', async () => {
     const d = deps({}, '2026-11-11T00:00:00Z');
     await expect(writeChainPrices(testDb(), d, ['eip155:1/0x0000000000000000000000000000000000000001'], at(HOURS[0]!), at(HOURS[1]!))).rejects.toMatchObject({ code: 'unknown_price_ref' });
