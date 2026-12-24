@@ -379,13 +379,14 @@ from DefiLlama; routine runs don't, since they read only the last 7 days, all on
 `r7-backfill.sh` runs after the deploy, on the day of a finished nightly; the order, the timing and what CRV shows
 meanwhile are in docs/ops/deploy.md "Phase 3 R7 release". A window whose days are all stored queues nothing, so a rerun
 resumes at the first incomplete one. In `--fake` mode the ten refs become the word `refs` in the file name (the slug would
-be too long); `commands.log` has the full calls.
+be too long); `commands.log` has the full calls. A fake run starts with a `FAKE RUN` line, marks its verdicts `FAKE` and works
+in `~/r7-fake-<env>/`; a real run works in `~/r7-<env>/` and refuses to start while `R7_NOW` is set.
 
 `r7_weekly.py` is the last gate before the published figure changes. Its inputs, all saved files:
 
 - **rows**: `r7_weekly.py sql <FROM..TO>` prints the `sql-ro` query (`data show` prints no `coverage`). Export about 65 days
   a file (an estimate, not measured): a reply cut at 1 MB is not valid JSON and is refused.
-- **claims, tokens**: `claims_decoded_W0m30_to_head.json` and `tokens.json` in
+- **claims, sweep, tokens**: `claims_decoded_W0m30_to_head.json`, `old_vm_and_v1_sweep.json` and `tokens.json` in
   `~/.hermes/profiles/raymond/workspace/orion/phase3-r7-scoping/raw/a-votemarket/` (read there, never copied here).
 - **prices**: one DEV-ONLY price per token, `{"prices": {"<ref>": <usd>}}`. From the scoping's weekly points (their mean):
 
@@ -395,17 +396,20 @@ jq '{_label: "DEV-ONLY: mean of the weekly points", prices: (.prices | with_entr
       .key |= (sub("^ethereum:"; "eip155:1/") | sub("^arbitrum:"; "eip155:42161/") | sub("^base:"; "eip155:8453/"))
       | .value |= (.prices | map(.[1]) | add / length)))}' $S/devonly_prices_llama.json > prices.json
 python3 tools/phase3-proof/r7_weekly.py check 2026-06-18..<yesterday> --rows rows-1.json rows-2.json rows-3.json \
-  --claims $S/claims_decoded_W0m30_to_head.json --tokens $S/tokens.json --prices prices.json
+  --claims $S/claims_decoded_W0m30_to_head.json --sweep $S/old_vm_and_v1_sweep.json --tokens $S/tokens.json \
+  --prices prices.json
 ```
 
 AZND has no price in that file: the check fails naming it, if the rows hold it, until one is added by hand.
 
 - **What the claims file covers**: `0x8c2c` on Arbitrum and Base, whole days 2026-05-20..2026-12-22 (`r7_weekly.py claims`
   prints it). Later days are listed as not compared. Its first and last days are partial, so they are not used.
-- **`0x5e5c` is not in it.** Its claims in the scoping window all paid CJPY, which Orion does not price. On a day whose row
-  shows claims read on `0x5e5c`, a CJPY amount above the claims file's is listed as "explained only by 0x5e5c, not verified"
-  and named again in the result line. Any other token, a shortfall, or a different claim count on the other two markets
-  is a mismatch.
+- **`0x5e5c` comes from the sweep file**: its 84 raw `Claim` logs, days 2026-06-18..2026-12-22. The log names no token, so
+  each claim's token is that of the transfer out of `0x5e5c` of exactly its amount in its own transaction (CJPY for all 84).
+  The outflows run to the scoping's head and every one is a claim's payout or fee, so no claim is missing up to there. These
+  days are compared like the others, with no exception. A row with `0x5e5c` claims on any other day fails, by name.
+- **Non-holder claims** are listed with their transaction hashes, taken from the claim files; "tx not available" on a day
+  they do not cover.
 - **The dollar columns do not decide.** The scoping's side is its own per-claim dollars, without Convex and without the
   tokens Orion does not price (`weekly_26w.json`'s claimed column holds both, so it is not comparable). A week outside
   +/-5% is flagged to be explained.

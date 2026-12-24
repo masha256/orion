@@ -59,7 +59,7 @@ def query(name, now=None):
     if name == "price_hours" and now:
         refs = ", ".join(f"$${r}$$" for r in REFS)
         return (f"select token_ref as ref, to_char(ts at time zone $$UTC$$, $$YYYY-MM-DD$$) as day, count(distinct ts)::int as n from prices "
-                f"where token_ref in ({refs}) and source <> $$coingecko$$ and date_trunc($$hour$$, ts) = ts "
+                f"where token_ref in ({refs}) and (starts_with(source, $$chain:$$) or starts_with(source, $$first_party:$$)) and date_trunc($$hour$$, ts) = ts "
                 f"and ts >= $${VALID_FROM}T00:00:00Z$$ and ts < $${whole_hour(instant(now)):%Y-%m-%dT%H:%M:%SZ}$$ group by 1, 2 order by 1, 2")
     if name == "days":
         return (f"select to_char((observed_at - interval $$1 day$$) at time zone $$UTC$$, $$YYYY-MM-DD$$) as day, count(*)::int as n, "

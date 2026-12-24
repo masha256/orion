@@ -19,8 +19,9 @@
 #
 # Remote calls, the `sql-ro` quoting and `--fake <dir>` are r3-lib.sh's (sourced): no ssh in fake mode; each call
 # `R <verb> <args...>` reads <dir>/<slug>[.<n>].json by its slug rule (a sql-ro call's slug is `sql-ro_<query name>`),
-# calls are logged to ~/r7-<env>/.fake/r7-backfill/commands.log, no sleep. R7_NOW (an ISO instant) fixes "now"; R7_POLLS caps
-# the polls of each job (default 240, one a minute).
+# calls are logged to ~/r7-fake-<env>/.fake/r7-backfill/commands.log, no sleep. A fake run starts with a FAKE RUN line,
+# marks its verdicts FAKE and works in ~/r7-fake-<env>/, never in the real ~/r7-<env>/. R7_NOW (an ISO instant) fixes "now"
+# in fake mode only: a real run refuses it. R7_POLLS caps the polls of each job (default 240, one a minute).
 set -u
 
 HERE=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
@@ -42,7 +43,13 @@ done
 [ ${#POS[@]} -eq 1 ] || stop "$USAGE"
 ENV=${POS[0]}
 case "$ENV" in stage|prod) ;; *) stop "$USAGE" ;; esac
-W=~/r7-$ENV
+if [ -n "$FAKE" ]; then
+  echo "FAKE RUN: no env was read, every reply comes from $FAKE; nothing below is a result"
+  MARK="FAKE "; W=~/r7-fake-$ENV
+else
+  [ -z "${R7_NOW+set}" ] || stop "R7_NOW is set: it is for --fake only (unset it)"
+  MARK=""; W=~/r7-$ENV
+fi
 mkdir -p "$W" || stop "cannot make $W"
 if [ -n "$FAKE" ]; then FS=$W/.fake/$SCRIPT; rm -rf "$FS"; mkdir -p "$FS" || stop "cannot make $FS"; fi
 NAP=60; POLLS=${R7_POLLS:-240}; [ -n "$FAKE" ] && NAP=0
@@ -68,9 +75,10 @@ anomalies() { R data anomalies crv > "$W/anomalies.json" || stop "data anomalies
 
 # go: the go/no-go and the open warnings, from $W/days.json; its exit code is the go/no-go's.
 go() {
-  local rc
+  local rc verdict
   anomalies
-  $CHECK go "$W/days.json" "$ENV" "$(now_iso)"; rc=$?
+  verdict=$($CHECK go "$W/days.json" "$ENV" "$(now_iso)"); rc=$?
+  echo "$MARK$verdict"
   $CHECK notes "$W/days.json" "$W/anomalies.json" || exit 1
   return $rc
 }
@@ -135,4 +143,5 @@ done
 
 say "3 go/no-go"
 go || exit 1
-echo "r7-backfill done on $ENV: paste the lines above into the thread"
+echo "${MARK}r7-backfill done on $ENV"
+[ -n "$FAKE" ] || echo "paste the lines above into the thread"

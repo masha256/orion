@@ -28,6 +28,8 @@ PUSDC, ACRV = "0xc8a096b7d583fc1cc4692563d61d41642ced8441", "0x11cdb42b0eb46d95f
 PEVA, PCJPY = "0xa63a7a53e0952306dddf189821e74e4153fa8dd8", "0x3d3fdfb13750c78af5706a32b6ceff7896cf0d60"
 BUSDC = "0x833589fcd6edb6e08f4c7c32d4f71b54bda02913"
 ZERO = "0x" + "0" * 40
+OLD_VM, FEES = "0x5e5c922a5eeab508486eb906ebe7bdffb05d81e5", "0x175e94ad5029e62ef876d94eb15f822c8027e4c0"
+NOBODY, OLD_DAY = "0x00000000000000000000000000000000000000b2", "2026-07-16"
 ARB, OLD, BASE = "votemarket_v2_curve_arb", "votemarket_v2_curve_arb_old", "votemarket_v2_curve_base"
 
 
@@ -66,7 +68,29 @@ class World:
             "eth_natives": {USDC[9:]: {"symbol": "USDC", "decimals": 6}, CRV[9:]: {"symbol": "CRV", "decimals": 18},
                             EVA[9:]: {"symbol": "evaUSDT", "decimals": 6}, CJPY[9:]: {"symbol": "CJPY", "decimals": 18}},
         }
+        for ref, (symbol, decimals) in r7_weekly.PRICED.items():
+            self.tokens["eth_natives"][ref[9:]] = {"symbol": symbol, "decimals": decimals}
         self.prices = {"_label": "DEV-ONLY test prices", "prices": {USDC: 1.0, CRV: 0.2, EVA: 1.0, CJPY: 0.005}}
+        # One day with two claims on 0x5e5c: a voter's 600 CJPY units and Convex's 300.
+        self.sweep = {"old_vm_window_events": {"arb": [], "base": [], "op": []}, "old_vm_transfers_out_W0_to_head": {"arb": []}}
+        self.old_claim(OLD_DAY, VOTER, 600, 25)
+        self.old_claim(OLD_DAY, CONVEX, 300, 12)
+        c = self.cov(OLD_DAY)
+        c["markets"][OLD]["logs"] = 2
+        c["unpriced"][CJPY] = {"raw": "600", "claims": 1, "known": True}
+        c["excluded"][CONVEX]["claims"] = 2
+        c["excluded"][CONVEX]["rawByToken"][CJPY] = "300"
+
+    def old_claim(self, day, account, amount, fee, token=PCJPY):
+        """A raw `Claim` log of 0x5e5c, and the two ERC20 transfers its transaction made: the payout and the fee."""
+        self.n += 1
+        tx = f"0x{self.n:064x}"
+        self.sweep["old_vm_window_events"]["arb"].append({
+            "address": OLD_VM, "blockNumber": hex(self.n), "blockTimestamp": hex(ts(day)), "logIndex": "0x7", "removed": False, "transactionHash": tx,
+            "topics": [r7_weekly.CLAIM_TOPIC0, f"0x{95:064x}", "0x" + account[2:].rjust(64, "0")], "data": f"0x{amount:064x}{fee:064x}{ts(day, 0):064x}"})
+        for li, to, value in ((5, account, amount), (6, FEES, fee)):
+            self.sweep["old_vm_transfers_out_W0_to_head"]["arb"].append(
+                {"chain": "arb", "token": token, "from": OLD_VM, "to": to, "value": value, "ts": ts(day), "tx": tx, "li": li})
 
     def claim(self, day, account, token, amount, fee=0, usd=0.0, chain="arb"):
         self.n += 1
@@ -106,11 +130,12 @@ class Base(unittest.TestCase):
         (self.d / "claims.json").write_text(json.dumps({"claims": self.w.claims}))
         (self.d / "tokens.json").write_text(json.dumps(self.w.tokens))
         (self.d / "prices.json").write_text(json.dumps(self.w.prices))
+        (self.d / "sweep.json").write_text(json.dumps(self.w.sweep))
         (self.d / "rows.json").write_text(json.dumps({"rows": self.w.rows, "rowCount": len(self.w.rows)}))
 
-    def check(self, window=WINDOW, rows=("rows.json",)):
+    def check(self, window=WINDOW, rows=("rows.json",), sweep=("--sweep", "sweep.json")):
         self.save()
-        return self.cli("check", window, "--rows", *rows, "--claims", "claims.json", "--tokens", "tokens.json", "--prices", "prices.json")
+        return self.cli("check", window, "--rows", *rows, "--claims", "claims.json", "--tokens", "tokens.json", "--prices", "prices.json", *sweep)
 
     def fails(self, *texts, window=WINDOW):
         rc, out = self.check(window)
@@ -128,7 +153,7 @@ class Pass(Base):
         self.assertEqual(rc, 0, out)
         self.assertIn("claims file: 0x8c2c", out)
         self.assertIn("full days 2026-06-18..2026-12-16", out)
-        self.assertIn("exact: 182 day(s) compared, 2026-06-18..2026-12-16, 546 token-days; 0 mismatches", out)
+        self.assertIn("exact: 182 day(s) compared, 2026-06-18..2026-12-16, 547 token-days; 0 mismatches", out)
         # week, days, Orion net 7 x 101, Convex 70, fee 28.28, unpriced claims 7, non-holder 0, over budget 0, the
         # scoping's non-Convex dollars on priced tokens 7 x 100 (evaUSDT left out), Convex 70, gap.
         self.assertRegex(out, r"2026-06-18\s+7/7\s+707\s+70\s+28\s+7\s+0\s+0\s+\|\s+700\s+70\s+\+1\.0%\n")
@@ -147,15 +172,38 @@ class Pass(Base):
         self.assertEqual(rc, 0, out)
 
     def test_every_non_holder_and_over_budget_entry_is_listed(self):
-        self.w.claim("2026-10-01", VOTER, PUSDC, 7, 0, 0.0)
-        c = self.w.cov("2026-10-01")
-        c["nonHolder"] = [{"account": VOTER, "claims": 1, "usd": 0.5, "rawByToken": {USDC: "7"}}]
-        c["markets"][ARB]["logs"] = 4
-        c["overBudget"] = [{"contract": "0x8c2c", "campaignId": "9", "epoch": "1", "grossRaw": "2", "rewardPerPeriod": "1"}]
+        self.w.claim("2026-10-01", NOBODY, PUSDC, 7, 0, 0.0)
+        tx = self.w.claims[-1]["tx"]
+        self.non_holder("2026-10-01")
+        self.w.cov("2026-10-01")["overBudget"] = [{"contract": "0x8c2c", "campaignId": "9", "epoch": "1", "grossRaw": "2", "rewardPerPeriod": "1"}]
         rc, out = self.check()
         self.assertEqual(rc, 0, out)
-        self.assertIn(f"non-holder 2026-10-01 {VOTER}: 1 claim(s), $0.50", out)
+        self.assertIn(f"non-holder 2026-10-01 {NOBODY}: 1 claim(s), $0.50, tx {tx}\n", out)
         self.assertIn("over budget 2026-10-01 campaign 9", out)
+
+    def non_holder(self, day):
+        c = self.w.cov(day)
+        c["nonHolder"] = [{"account": NOBODY, "claims": 1, "usd": 0.5, "rawByToken": {USDC: "7"}}]
+        c["markets"][ARB]["logs"] = 4
+
+    def test_a_non_holder_past_the_claims_file_has_no_tx(self):
+        self.w.claim("2026-12-17", NOBODY, PUSDC, 7, 0, 0.0)  # in the file, but on its partial last day
+        self.w.rows.append(self.w.row("2026-12-17"))
+        self.non_holder("2026-12-17")
+        rc, out = self.check(f"{FROM}..2026-12-17")
+        self.assertEqual(rc, 0, out)
+        self.assertIn(f"non-holder 2026-12-17 {NOBODY}: 1 claim(s), $0.50, tx not available", out)
+
+    def test_an_account_that_was_a_holder_for_some_of_its_claims(self):
+        for n in (7, 8):
+            self.w.claim("2026-10-01", NOBODY, PUSDC, n, 0, 0.0)
+        self.non_holder("2026-10-01")
+        c = self.w.cov("2026-10-01")
+        c["byRef"][USDC] = {"raw": "100000008", "usd": 101.0, "claims": 2}
+        c["markets"][ARB].update(logs=5, counted=2)
+        rc, out = self.check()
+        self.assertEqual(rc, 0, out)
+        self.assertRegex(out, r"tx one of 0x\w{64}, 0x\w{64}\n")
 
 
 class MissingData(Base):
@@ -271,6 +319,11 @@ class Mismatches(Base):
         del self.w.tokens["eth_natives"][CJPY[9:]]
         self.fails(f"no Ethereum decimals in the tokens file: {CJPY} (pCJPY): read them on chain")
 
+    def test_a_priced_ref_absent_from_the_file(self):
+        dola = next(r for r, (s, _) in r7_weekly.PRICED.items() if s == "DOLA")
+        del self.w.tokens["eth_natives"][dola[9:]]
+        self.fails(f"no Ethereum decimals in the tokens file: {dola} (DOLA): read them on chain")
+
     def test_a_week_off_by_more_than_five_percent_is_flagged_for_reading(self):
         for d in days("2026-10-01", "2026-10-07"):
             self.w.at(d)["value"] = self.w.cov(d)["byRef"][USDC]["usd"] = 110.0
@@ -307,42 +360,103 @@ class PricedShare(Base):
 
 
 class OldContract(Base):
-    """0x5e5c is not in the claims file: its claims (all CJPY in the scoping window) are named, never passed silently."""
+    """0x5e5c's claims come from the sweep file's raw logs, each token from the payout in the claim's own transaction."""
 
-    def old_day(self, d="2026-07-16"):
-        c = self.w.cov(d)
-        c["markets"][OLD]["logs"] = 2
-        c["unpriced"][CJPY] = {"raw": "900", "claims": 2, "known": True}
-        return c
+    def logs(self):
+        return self.w.sweep["old_vm_window_events"]["arb"]
 
-    def test_a_cjpy_excess_on_a_day_with_old_claims_is_listed(self):
-        self.old_day()
+    def payouts(self):
+        return self.w.sweep["old_vm_transfers_out_W0_to_head"]["arb"]
+
+    def test_a_matching_day_passes(self):
         rc, out = self.check()
         self.assertEqual(rc, 0, out)
-        self.assertIn("explained only by 0x5e5c, not verified: 2026-07-16 CJPY +900 (2 claims)", out)
-        self.assertIn("RESULT: PASS, except 1 day(s) explained only by 0x5e5c", out)
+        self.assertIn("0x5e5c (Arbitrum): 2 claims on 1 day(s), 2026-07-16..2026-07-16, scanned from 2026-06-18; tokens by payout: CJPY 2", out)
+        self.assertNotIn("not verified", out)
+        self.assertTrue(out.rstrip().endswith("RESULT: PASS"), out)
 
-    def test_it_excuses_no_other_token(self):
-        self.old_day()["byRef"][USDC]["raw"] = "100000001"
-        self.fails("raw mismatch 2026-07-16 USDC: Orion 100000001, scoping 100000000 (+1)")
+    def test_one_unit_in_the_total(self):
+        for raw, diff in (("601", "Orion 901, scoping 900 (+1)"), ("599", "Orion 899, scoping 900 (-1)")):
+            self.w.cov(OLD_DAY)["unpriced"][CJPY]["raw"] = raw
+            self.fails(f"raw mismatch {OLD_DAY} CJPY: {diff}", "; 1 mismatch,"[:-1])
 
-    def test_it_excuses_no_shortfall(self):
-        self.w.claim("2026-07-16", VOTER, PCJPY, 1000)
-        c = self.old_day()
-        c["markets"][ARB]["logs"] = 4
-        c["unpriced"][CJPY]["claims"] = 3
-        self.fails("raw mismatch 2026-07-16 CJPY: Orion 900, scoping 1000 (-100)")
+    def test_one_unit_in_the_convex_part(self):
+        c = self.w.cov(OLD_DAY)
+        c["unpriced"][CJPY]["raw"], c["excluded"][CONVEX]["rawByToken"][CJPY] = "599", "301"
+        out = self.fails(f"Convex mismatch {OLD_DAY} CJPY: Orion 301, scoping 300 (+1)")
+        self.assertNotIn("raw mismatch", out)  # the total is right
 
-    def test_a_cjpy_excess_without_old_claims_is_a_mismatch(self):
-        c = self.old_day()
-        c["markets"][OLD]["logs"] = 0
-        c["markets"][ARB]["logs"] = 5
-        self.fails("raw mismatch 2026-07-16 CJPY: Orion 900, scoping 0 (+900)", f"{ARB} read 5 claims, scoping 3")
+    def test_the_claims_read_are_compared(self):
+        c = self.w.cov(OLD_DAY)
+        c["markets"][OLD]["logs"] = 3
+        c["unpriced"][CJPY]["claims"] = 2
+        self.fails(f"{OLD_DAY}: {OLD} read 3 claims, scoping 2")
 
-    def test_old_claims_that_add_nothing_are_a_mismatch(self):
-        c = self.old_day()
-        c["unpriced"][CJPY]["raw"] = "0"
-        self.fails("2026-07-16: 2 claims on 0x5e5c but no CJPY above the scoping's")
+    def test_a_day_orion_has_no_old_claims_for(self):
+        self.w.old_claim("2026-08-01", VOTER, 40, 2)
+        self.fails("raw mismatch 2026-08-01 CJPY: Orion 0, scoping 40 (-40)", f"2026-08-01: {OLD} read 0 claims, scoping 1")
+
+    def test_a_day_the_sweep_cannot_cover_fails(self):
+        for day, window in (("2026-12-17", f"{FROM}..2026-12-17"), ("2026-06-17", f"2026-06-17..{TO}")):
+            with self.subTest(day):
+                self.w = World()
+                r = self.w.row(day)
+                r["coverage"]["markets"][OLD]["logs"] = 1
+                r["coverage"]["unpriced"][CJPY] = {"raw": "5", "claims": 1, "known": True}
+                self.w.rows.append(r)
+                self.fails(f"{day}: 1 claim(s) on 0x5e5c, a day the sweep file does not cover", window=window)
+
+    def test_a_missing_sweep_input_fails(self):
+        rc, out = self.check(sweep=())
+        self.assertEqual(rc, 2, out)
+        self.assertIn("--sweep", out)
+        rc, out = self.check(sweep=("--sweep", "gone.json"))
+        self.assertEqual(rc, 2, out)
+        self.assertIn("gone.json: not readable JSON", out)
+
+    def test_a_sweep_without_claims_fails(self):
+        self.logs().clear()
+        self.payouts().clear()
+        self.fails("the sweep file has no 0x5e5c claims")
+
+    def test_the_token_is_the_payouts_never_assumed(self):
+        for t in self.payouts():
+            t["token"] = PUSDC
+        self.fails(f"raw mismatch {OLD_DAY} CJPY: Orion 900, scoping 0 (+900)", f"raw mismatch {OLD_DAY} USDC: Orion 100000000, scoping 100000900 (-900)")
+
+    def test_a_claim_without_its_payout_fails(self):
+        del self.payouts()[0]
+        self.fails(f"0x5e5c claim {self.logs()[0]['transactionHash']} log 7: its token is unknown (no transfer of 600 in its transaction)")
+
+    def test_an_outflow_without_a_claim_fails(self):
+        del self.logs()[0]
+        self.fails("0x5e5c paid out 600", "but no claim log explains it: the claim logs may be incomplete")
+
+    def test_malformed_logs(self):
+        def cut(x): x["data"] = x["data"][:-64]
+        def other(x): x["address"] = PUSDC
+        def removed(x): x["removed"] = True
+        def topics(x): x["topics"].pop()
+        def early(x): x["blockTimestamp"] = hex(ts("2026-06-17"))
+        def bare(x): del x["transactionHash"]
+        for f in (cut, other, removed, topics, early, bare):
+            with self.subTest(f.__name__):
+                self.w = World()
+                f(self.logs()[0])
+                rc, out = self.check()
+                self.assertEqual(rc, 2, out)
+                self.assertIn("sweep.json: 0x5e5c log 0: ", out)
+
+    def test_a_log_listed_twice(self):
+        self.logs().append(dict(self.logs()[0]))
+        rc, out = self.check()
+        self.assertEqual(rc, 2, out)
+        self.assertIn("listed twice", out)
+
+    def test_the_event_is_the_one_in_the_repos_fixture(self):
+        text = (HERE.parent.parent / "tests" / "fixtures" / "votemarket" / "old-5e5c-sample.json").read_text().lower()
+        self.assertIn(r7_weekly.CLAIM_TOPIC0, text)
+        self.assertIn(r7_weekly.OLD_CONTRACT, text)
 
 
 class BadInput(Base):
@@ -350,6 +464,34 @@ class BadInput(Base):
         rc, out = self.check(**kw)
         self.assertEqual(rc, 2, out)
         self.assertIn(text, out)
+        self.assertNotIn("Traceback", out)
+
+    def test_a_malformed_part_is_named(self):
+        def f(change, text):
+            with self.subTest(text):
+                self.w = World()
+                change(self.w.at("2026-10-05"), self.w.cov("2026-10-05"))
+                self.bad(f"2026-10-05: {text}")
+        f(lambda r, c: c["byRef"][USDC].pop("raw"), f"malformed byRef {USDC}: no raw")
+        f(lambda r, c: c["byRef"][USDC].pop("claims"), f"malformed byRef {USDC}: no claims")
+        f(lambda r, c: c["byRef"][USDC].update(usd="1"), f"malformed byRef {USDC}: usd '1'")
+        f(lambda r, c: c.update(byRef=[]), "malformed coverage: byRef []")
+        f(lambda r, c: c["unpriced"].update({EVA: None}), f"malformed unpriced {EVA}: None")
+        f(lambda r, c: c["unpriced"][EVA].pop("known"), f"malformed unpriced {EVA}: no known")
+        f(lambda r, c: c["excluded"][CONVEX].pop("rawByToken"), f"malformed excluded {CONVEX}: no rawByToken")
+        f(lambda r, c: c["markets"][ARB].pop("logs"), f"malformed markets {ARB}: no logs")
+        f(lambda r, c: c["nonHolder"].append({"claims": 1}), "malformed nonHolder 0: no account")
+        f(lambda r, c: c["overBudget"].append({}), "malformed overBudget 0: no contract")
+        f(lambda r, c: c.update(feeUsd=None), "malformed coverage: feeUsd None")
+        f(lambda r, c: r.update(value=float("nan")), "value nan is not a number")
+
+    def test_a_row_without_a_day(self):
+        self.w.rows[4]["day"] = None
+        self.bad("a row without a day")
+
+    def test_a_claim_without_a_tx(self):
+        del self.w.claims[4]["tx"]
+        self.bad("no tx")
 
     def test_two_rows_of_one_day(self):
         self.w.rows.append(copy.deepcopy(self.w.rows[3]))
@@ -392,7 +534,7 @@ class BadInput(Base):
 class Claims(Base):
     def test_the_reader_alone(self):
         self.save()
-        rc, out = self.cli("claims", "--claims", "claims.json", "--tokens", "tokens.json")
+        rc, out = self.cli("claims", "--sweep", "sweep.json", "--claims", "claims.json", "--tokens", "tokens.json")
         self.assertEqual(rc, 0, out)
         self.assertIn("arb 552 claims 2026-06-17T12:00:00Z..2026-12-17T12:00:00Z", out)
         self.assertIn("full days 2026-06-18..2026-12-16 (182)", out)
@@ -402,7 +544,7 @@ class Claims(Base):
     def test_it_reports_what_it_cannot_map(self):
         del self.w.tokens["l2"][f"arb:{PEVA}"]
         self.save()
-        rc, out = self.cli("claims", "--claims", "claims.json", "--tokens", "tokens.json")
+        rc, out = self.cli("claims", "--sweep", "sweep.json", "--claims", "claims.json", "--tokens", "tokens.json")
         self.assertEqual(rc, 1, out)
         self.assertIn(f"token arb:{PEVA} is not in the tokens file", out)
 

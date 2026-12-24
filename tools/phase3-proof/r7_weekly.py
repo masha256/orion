@@ -5,16 +5,16 @@ docs/superpowers/specs/2026-12-23-orion-phase3-r7-crv-vote-incentives-design.md)
 
     r7_weekly.py sql <FROM..TO>        print the sql-ro export of those days (docs/ops/deploy.md "Phase 3 R7 release"). A
                                        reply is cut at 1 MB: export about 65 days (estimate) at a time, one file each
-    r7_weekly.py claims --claims <claims_decoded_W0m30_to_head.json> --tokens <tokens.json>
-                                       what the claims file covers, and the decimals check
-    r7_weekly.py check <FROM..TO> --rows <export.json>... --claims <..> --tokens <..> --prices <prices.json>
+    r7_weekly.py claims --claims <claims_decoded_W0m30_to_head.json> --sweep <old_vm_and_v1_sweep.json> --tokens <tokens.json>
+                                       what the two claim files cover, and the decimals check
+    r7_weekly.py check <FROM..TO> --rows <export.json>... --claims <..> --sweep <..> --tokens <..> --prices <prices.json>
 
 `check` prints and judges:
   exact     for every day of the window that has a row and that the claims file covers in full: Orion's raw amounts
             (counted + excluded + non-holder + unpriced) equal the claims file's per token, and Convex's part on its own,
-            with zero tolerance; also the claims read per market. The claims file holds 0x8c2c only. 0x5e5c's claims are
-            visible in the row's market counts; all of them in the scoping window paid CJPY, so on a day with 0x5e5c claims
-            a CJPY excess, and nothing else, is listed as "explained only by 0x5e5c, not verified".
+            with zero tolerance; also the claims read per market. The claims file holds 0x8c2c only: 0x5e5c's claims are
+            decoded from the sweep file's raw logs, each token read from the claim's own payout transfer. A row with
+            0x5e5c claims on a day the sweep does not cover fails.
   weeks     per Thursday week (UTC): Orion's dollars beside the claims file's DEV-ONLY dollars for the same money (not
             Convex, priced tokens only), the gap on the days both have; a gap outside +/-5% is flagged for reading, never
             a failure. Non-holder claims stay in the scoping's side; Orion leaves them out and counts them.
@@ -29,6 +29,7 @@ mismatch, a share below 90%, nothing compared); 2 an input that cannot be read a
 import argparse
 import datetime
 import json
+import math
 import sys
 from collections import defaultdict
 from pathlib import Path
@@ -38,6 +39,9 @@ from r4_check import ACTIVE, Stop, day_add, day_range, load, rows, span  # noqa:
 
 ASSET, METRIC = "crv", "flow_usd.vote_incentives"
 # assets/crv.yaml's config of the metric, repeated here; test_r7_weekly.py holds it to the YAML.
+OLD_CONTRACT = "0x5e5c922a5eeab508486eb906ebe7bdffb05d81e5"  # Arbitrum
+CLAIM_TOPIC0 = "0x318e0a24a7fc05b12e358902d9d58475434a01768f87a4319fb35dc5b533e986"  # src/ingest/eventsum/votemarket.ts
+SWEEP_FROM = "2026-06-18"  # W0, the first day the sweep file scanned (the scoping a-votemarket.md: window from 00:00Z)
 CONVEX = "0x989aeb4d175e16225e39e87d0d97a3360524ad80"
 MARKETS = {"arb": "votemarket_v2_curve_arb", "base": "votemarket_v2_curve_base"}  # by the claims file's chain
 OLD_MARKET = "votemarket_v2_curve_arb_old"  # 0x5e5c, not in the claims file
@@ -62,7 +66,6 @@ PRICED = {  # price_refs, with prices.yaml's symbol and decimals
     "eip155:1/0x73968b9a57c6e53d41345fd57a6e6ae27d6cdb2f": ("SDT", 18),
     "eip155:1/0x2a8e1e676ec238d8a992307b495b45b3feaa5e86": ("OUSD", 18),
 }
-CJPY = "eip155:1/0x1cfa5641c01406ab8ac350ded7d735ec41298372"  # all that 0x5e5c paid in the scoping window (campaigns 95, 96)
 CHAIN_IDS = {"arb": 42161, "base": 8453}
 PARTS = ("markets", "byRef", "excluded", "nonHolder", "unpriced", "feeUsd", "overBudget")  # EventSumSlice (eventSum.ts)
 SHARE_DAYS, SHARE_FLOOR, FLAG = 182, 0.90, 0.05
@@ -157,8 +160,11 @@ class Tokens:
             elif eth["decimals"] != t.get("decimals"):
                 bad.append(f"decimals differ: {key} ({t.get('symbol')}) {t.get('decimals')}, {ref} {eth['decimals']}")
         for ref, (symbol, decimals) in PRICED.items():
-            if ref in self.eth and self.eth[ref].get("decimals") != decimals:
-                bad.append(f"decimals differ: {ref} ({symbol}) {self.eth[ref].get('decimals')} on chain, prices.yaml {decimals}")
+            on_chain = (self.eth.get(ref) or {}).get("decimals")
+            if on_chain is None:
+                bad.append(f"no Ethereum decimals in the tokens file: {ref} ({symbol}): read them on chain")
+            elif on_chain != decimals:
+                bad.append(f"decimals differ: {ref} ({symbol}) {on_chain} on chain, prices.yaml {decimals}")
         return bad, n
 
 
@@ -179,20 +185,34 @@ class Claims:
                 raise Bad(f"{where}: amount is not an exact integer")
             if type(c.get("ts")) is not int or not isinstance(c.get("token"), str) or not isinstance(c.get("account"), str):
                 raise Bad(f"{where}: no ts, token or account")
+            if not isinstance(c.get("tx"), str) or type(c.get("li")) is not int:
+                raise Bad(f"{where}: no tx or li")
             key = (c["chain"], c["tx"], c["li"])
             if key in seen:
                 raise Bad(f"{where}: listed twice")
             seen.add(key)
             c["day"], c["token"], c["account"] = day_of(c["ts"]), c["token"].lower(), c["account"].lower()
+            c["market"] = MARKETS[c["chain"]]
         self.by_day = defaultdict(list)
         for c in self.all:
             self.by_day[c["day"]].append(c)
         # Both chains were scanned over one span, whose ends the file does not state: the first and the last claim's days
         # may be partial, every day strictly between them is whole.
         self.full = [d for d in day_range(day_add(min(self.by_day), 1), day_add(max(self.by_day), -1))] if self.by_day else []
+        self.sweep = None
+
+    def add(self, sweep):
+        """0x5e5c's claims join their days. Both scans ran to the scoping's head, so the sweep covers this file's full days
+        from its own first day on."""
+        self.sweep = sweep
+        for c in sweep.claims:
+            self.by_day[c["day"]].append(c)
+
+    def covers_old(self, day):
+        return day in self.full and day >= SWEEP_FROM
 
     def lines(self):
-        out = ["claims file: 0x8c2c (Arbitrum and Base) only; the old Arbitrum contract 0x5e5c is not in it"]
+        out = ["claims file: 0x8c2c (Arbitrum and Base) only; 0x5e5c comes from the sweep file"]
         for chain in CHAIN_IDS:
             ts = [c["ts"] for c in self.all if c["chain"] == chain]
             out.append(f"  {chain} {len(ts)} claims" + (f" {iso(min(ts))}..{iso(max(ts))}" if ts else ""))
@@ -201,18 +221,129 @@ class Claims:
 
     def unmapped(self, tokens):
         n = defaultdict(int)
-        for c in self.all:
+        for c in self.all + self.sweep.claims:
             if not tokens.known(c["chain"], c["token"]):
                 n[f"{c['chain']}:{c['token']}"] += 1
         return [f"token {t} is not in the tokens file ({k} claim(s)): it cannot be mapped to its Ethereum token" for t, k in sorted(n.items())]
 
 
+class Sweep:
+    """old_vm_and_v1_sweep.json: 0x5e5c's raw logs over the scoping's window, and its ERC20 outflows from the same first day
+    to the head. A `Claim` log names no token, so each claim's token is read from its payout: the transfer out of 0x5e5c
+    of exactly its amount in its own transaction. Every outflow must be a claim's payout or fee: one that is not means a
+    claim log is missing (the outflows run to the head, the logs perhaps only to the window's end)."""
+
+    def __init__(self, path):
+        doc = load(path)
+        try:
+            logs, outs = doc["old_vm_window_events"]["arb"], doc["old_vm_transfers_out_W0_to_head"]["arb"]
+        except (KeyError, TypeError):
+            logs = outs = None
+        if not isinstance(logs, list) or not isinstance(outs, list):
+            raise Bad(f"{path}: not the scoping's sweep file (no 0x5e5c logs and outflows)")
+        self.claims, self.bad = [], []
+        seen = set()
+        for i, x in enumerate(logs):
+            try:
+                c = self.decode(x)
+            except (KeyError, TypeError, ValueError, AttributeError, IndexError) as e:
+                raise Bad(f"{path}: 0x5e5c log {i}: {type(e).__name__} {e}")
+            if c is None:
+                continue
+            if (c["tx"], c["li"]) in seen:
+                raise Bad(f"{path}: 0x5e5c log {i}: listed twice")
+            seen.add((c["tx"], c["li"]))
+            self.claims.append(c)
+        left = defaultdict(list)
+        for i, t in enumerate(outs):
+            if not (isinstance(t, dict) and isinstance(t.get("tx"), str) and isinstance(t.get("token"), str) and type(t.get("value")) is int
+                    and str(t.get("from")).lower() == OLD_CONTRACT):
+                raise Bad(f"{path}: 0x5e5c outflow {i} has no tx, token or exact value, or is not from 0x5e5c")
+            left[t["tx"].lower()].append((t["value"], t["token"].lower()))
+        known = []
+        for c in self.claims:
+            mine = left[c["tx"]]
+            paid = {token for value, token in mine if value == c["amount"]}
+            if len(paid) != 1:
+                why = f"no transfer of {c['amount']}" if not paid else f"transfers of {c['amount']} in {len(paid)} tokens"
+                self.bad.append(f"0x5e5c claim {c['tx']} log {c['li']}: its token is unknown ({why} in its transaction)")
+                continue
+            c["token"] = paid.pop()
+            for value in (c["amount"], c["fee"]):
+                if (value, c["token"]) in mine:
+                    mine.remove((value, c["token"]))
+            known.append(c)
+        self.claims = known
+        self.bad += [f"0x5e5c paid out {value} of {token} in {tx}, but no claim log explains it: the claim logs may be incomplete"
+                     for tx, rest in left.items() for value, token in rest if value]
+        if not seen:
+            self.bad.append("the sweep file has no 0x5e5c claims")
+
+    @staticmethod
+    def decode(x):
+        """`Claim(uint256 indexed campaignId, address indexed account, uint256 amount, uint256 fee, uint256 epoch)`; None: another event."""
+        if x["address"].lower() != OLD_CONTRACT:
+            raise ValueError(f"is from {x['address']}")
+        if x["topics"][0].lower() != CLAIM_TOPIC0:
+            return None
+        if x.get("removed"):
+            raise ValueError("is a removed log")
+        data = x["data"]
+        if len(x["topics"]) != 3 or len(data) != 2 + 3 * 64 or data[:2] != "0x":
+            raise ValueError("is not a Claim log of 3 topics and 3 data words")
+        account = x["topics"][2].lower()
+        if len(account) != 66 or int(account[:26], 16) != 0:
+            raise ValueError("has no account in its third topic")
+        amount, fee, _epoch = (int(data[2 + 64 * i:66 + 64 * i], 16) for i in range(3))
+        ts = int(x["blockTimestamp"], 16)
+        if day_of(ts) < SWEEP_FROM:
+            raise ValueError(f"is of {day_of(ts)}, before the scan's first day {SWEEP_FROM}")
+        return {"chain": "arb", "market": OLD_MARKET, "account": "0x" + account[26:], "amount": amount, "fee": fee, "ts": ts, "day": day_of(ts),
+                "tx": x["transactionHash"].lower(), "li": int(x["logIndex"], 16)}
+
+    def line(self, tokens):
+        n, ds = defaultdict(int), sorted({c["day"] for c in self.claims})
+        for c in self.claims:
+            n[tokens.name(tokens.ref("arb", c["token"]))] += 1
+        return (f"sweep file: 0x5e5c (Arbitrum): {len(self.claims)} claims on {len(ds)} day(s)" + (f", {ds[0]}..{ds[-1]}" if ds else "")
+                + f", scanned from {SWEEP_FROM}; tokens by payout: " + (", ".join(f"{t} {k}" for t, k in sorted(n.items())) or "none"))
+
+
 # ---- Orion's rows --------------------------------------------------------------------------------------------------
 
 def raw(day, v):
-    if not isinstance(v, str) or not v.isdigit():
+    if not isinstance(v, str) or not (v.isascii() and v.isdigit()):
         raise Bad(f"{day}: raw amount {v!r} is not an integer string")
     return int(v)
+
+
+def number(v):
+    return type(v) in (int, float) and math.isfinite(v)
+
+
+KINDS = {"map": lambda v: isinstance(v, dict), "list": lambda v: isinstance(v, list), "text": lambda v: isinstance(v, str), "flag": lambda v: type(v) is bool,
+         "count": lambda v: type(v) is int and v >= 0, "usd": number, "raw": lambda v: True}  # raw(): checked where it is read
+COVERAGE = dict(markets="map", byRef="map", excluded="map", nonHolder="list", unpriced="map", feeUsd="usd", overBudget="list")
+PART = {"markets": dict(logs="count", counted="count"), "byRef": dict(raw="raw", usd="usd", claims="count"),
+        "excluded": dict(claims="count", usd="usd", rawByToken="map"), "unpriced": dict(raw="raw", claims="count", known="flag"),
+        "nonHolder": dict(account="text", claims="count", usd="usd", rawByToken="map"),
+        "overBudget": dict(contract="text", campaignId="text", epoch="text", grossRaw="text", rewardPerPeriod="text")}
+
+
+def shape(day, c):
+    """Stops on the first part of a breakdown that is not EventSumSlice's (src/ingest/adapters/eventSum.ts), naming it."""
+    def of(where, obj, kinds):
+        if not isinstance(obj, dict):
+            raise Bad(f"{day}: malformed {where}: {obj!r}")
+        for k, kind in kinds.items():
+            if k not in obj:
+                raise Bad(f"{day}: malformed {where}: no {k}")
+            if not KINDS[kind](obj[k]):
+                raise Bad(f"{day}: malformed {where}: {k} {obj[k]!r}")
+    of("coverage", c, COVERAGE)
+    for part, kinds in PART.items():
+        for key, x in c[part].items() if isinstance(c[part], dict) else enumerate(c[part]):
+            of(f"{part} {key}", x, kinds)
 
 
 class Row:
@@ -221,6 +352,7 @@ class Row:
     def __init__(self, r):
         self.day, self.value, self.cov = r["day"], r["value"], r["coverage"]
         c = self.cov
+        shape(self.day, c)
         self.counted = {ref: raw(self.day, x["raw"]) for ref, x in c["byRef"].items()}
         self.unpriced = {ref: raw(self.day, x["raw"]) for ref, x in c["unpriced"].items()}
         self.convex = {}
@@ -268,7 +400,9 @@ def read_rows(paths, a, b):
     seen = set()
     for path in paths:
         for r in rows(path):
-            day = r.get("day")
+            day = r.get("day") if isinstance(r, dict) else None
+            if not isinstance(day, str) or len(day) != 10:
+                raise Bad(f"{path}: a row without a day ({str(r)[:100]})")
             if day in seen:
                 raise Bad(f"{path}: two rows for {day}")
             seen.add(day)
@@ -280,7 +414,7 @@ def read_rows(paths, a, b):
             if missing is None or missing:
                 bad.append(f"row without coverage: {day}" + (f" (no {', '.join(missing)})" if missing else ""))
                 continue
-            if type(r.get("value")) not in (int, float):
+            if not number(r.get("value")):
                 raise Bad(f"{path}: {day}: value {r.get('value')!r} is not a number")
             row = Row(r)
             bad += row.problems(r.get("period_days"))
@@ -296,39 +430,41 @@ def read_rows(paths, a, b):
 # ---- the comparisons -----------------------------------------------------------------------------------------------
 
 def compare(by_day, claims, tokens):
-    """The exact comparison: (days compared, token-days compared, mismatches, what only 0x5e5c explains)."""
-    bad, old, pairs = [], [], 0
+    """The exact comparison: (days compared, token-days compared, mismatches)."""
+    bad, pairs = [], 0
     days = [d for d in claims.full if d in by_day]
+    for d, row in sorted(by_day.items()):
+        if row.old_claims and not claims.covers_old(d):
+            bad.append(f"{d}: {row.old_claims} claim(s) on 0x5e5c, a day the sweep file does not cover: they cannot be compared")
     for d in days:
         row = by_day[d]
         want, convex, n = defaultdict(int), defaultdict(int), defaultdict(int)
         for c in claims.by_day.get(d, []):
             ref = tokens.ref(c["chain"], c["token"])
             want[ref] += c["amount"]
-            n[c["chain"]] += 1
+            n[c["market"]] += 1
             if c["account"] == CONVEX:
                 convex[ref] += c["amount"]
-        for chain, market in MARKETS.items():
+        for market in (*MARKETS.values(), OLD_MARKET):
             got = row.cov["markets"].get(market, {}).get("logs", 0)
-            if got != n[chain]:
-                bad.append(f"{d}: {market} read {got} claims, scoping {n[chain]}")
-        old_excess = 0
+            if got != n[market] and (market != OLD_MARKET or claims.covers_old(d)):
+                bad.append(f"{d}: {market} read {got} claims, scoping {n[market]}")
         for what, mine, theirs in (("raw", row.total, want), ("Convex", row.convex, convex)):
             for ref in sorted({*mine, *theirs}, key=tokens.name):
                 x, y = mine.get(ref, 0), theirs.get(ref, 0)
                 pairs += what == "raw"
-                if x == y:
-                    continue
-                if ref == CJPY and row.old_claims > 0 and x > y:
-                    if what == "raw":
-                        old_excess = x - y
-                    continue
-                bad.append(f"{what} mismatch {d} {tokens.name(ref)}: Orion {x}, scoping {y} ({x - y:+d})")
-        if old_excess:
-            old.append(f"{d} CJPY +{old_excess} ({row.old_claims} claims)")
-        elif row.old_claims:
-            bad.append(f"{d}: {row.old_claims} claims on 0x5e5c but no CJPY above the scoping's")
-    return days, pairs, bad, old
+                if x != y:
+                    bad.append(f"{what} mismatch {d} {tokens.name(ref)}: Orion {x}, scoping {y} ({x - y:+d})")
+    return days, pairs, bad
+
+
+def txs(claims, tokens, day, x):
+    """The transactions of a non-holder entry. The row keeps no hash: they are the scoping's claims of that account, that day,
+    in the entry's tokens. An account with more of them than the entry counts held veCRV for some: which is not known."""
+    hits = [c["tx"] for c in claims.by_day.get(day, []) if c["account"] == x["account"].lower() and tokens.ref(c["chain"], c["token"]) in x["rawByToken"]]
+    if day not in claims.full or not hits:
+        return "tx not available"
+    return ("tx " if len(hits) <= x["claims"] else "tx one of ") + ", ".join(dict.fromkeys(hits))
 
 
 def weekly(by_day, claims, tokens, a, b):
@@ -457,35 +593,42 @@ def c_sql(o):
     return 0
 
 
+def read_claims(o):
+    claims = Claims(o.claims)
+    claims.add(Sweep(o.sweep))
+    return claims
+
+
+def claim_problems(claims, tokens):
+    return ([] if claims.all else ["the claims file has no claims"]) + claims.sweep.bad + claims.unmapped(tokens)
+
+
 def c_claims(o):
-    claims, tokens = Claims(o.claims), Tokens(o.tokens)
+    claims, tokens = read_claims(o), Tokens(o.tokens)
     print("\n".join(claims.lines()))
+    print(claims.sweep.line(tokens))
     n = defaultdict(int)
     for c in claims.all:
         n[tokens.ref(c["chain"], c["token"])] += 1
-    print("  tokens (P = priced by Orion): " + ", ".join(f"{tokens.name(r)}{' P' if r in PRICED else ''} {k}" for r, k in sorted(n.items(), key=lambda i: -i[1])))
-    bad = claims.unmapped(tokens) + ([] if claims.all else ["the claims file has no claims"])
-    return verdict(bad + report_decimals(tokens))
+    print("0x8c2c's tokens (P = priced by Orion): " + ", ".join(f"{tokens.name(r)}{' P' if r in PRICED else ''} {k}" for r, k in sorted(n.items(), key=lambda i: -i[1])))
+    return verdict(claim_problems(claims, tokens) + report_decimals(tokens))
 
 
 def c_check(o):
     a, b = window_of(o.window)
-    claims, tokens, prices = Claims(o.claims), Tokens(o.tokens), read_prices(o.prices)
+    claims, tokens, prices = read_claims(o), Tokens(o.tokens), read_prices(o.prices)
     by_day, bad, outside = read_rows(o.rows, a, b)
     print(f"r7 weekly: {ASSET} {METRIC}, window {a}..{b} ({len(day_range(a, b))} days), {len(by_day)} row(s)")
     print("\n".join(claims.lines()))
-    if not claims.all:
-        bad.append("the claims file has no claims")
-    bad += claims.unmapped(tokens)
+    print(claims.sweep.line(tokens))
+    bad += claim_problems(claims, tokens)
 
-    days, pairs, mismatches, old = compare(by_day, claims, tokens)
+    days, pairs, mismatches = compare(by_day, claims, tokens)
     print(f"\nexact: {len(days)} day(s) compared" + (f", {spans(days)}".replace(f" ({len(days)})", "") if days else "")
           + f", {pairs} token-days; {len(mismatches)} mismatch{'' if len(mismatches) == 1 else 'es'}")
     bad += mismatches
     if not days:
         bad.append("no day was compared: no day has both a row and a full day in the claims file")
-    for x in old:
-        print(f"  explained only by 0x5e5c, not verified: {x}")
     past = [d for d in day_range(a, b) if d not in set(claims.full)]
     if past:
         print(f"  not compared, outside the claims file's full days: {spans(past)}")
@@ -501,7 +644,7 @@ def c_check(o):
             if not x["known"]:
                 unlisted[ref].append(d)
         for x in r.cov["nonHolder"]:
-            print(f"  non-holder {d} {x['account']}: {x['claims']} claim(s), ${x['usd']:,.2f}")
+            print(f"  non-holder {d} {x['account']}: {x['claims']} claim(s), ${x['usd']:,.2f}, {txs(claims, tokens, d, x)}")
         for x in r.cov["overBudget"]:
             print(f"  over budget {d} campaign {x['campaignId']} epoch {x['epoch']} on {x['contract']}: gross {x['grossRaw']}, reward {x['rewardPerPeriod']}")
     for ref, ds in unlisted.items():
@@ -510,8 +653,7 @@ def c_check(o):
     sums(by_day, b)
     bad += share(by_day, tokens, prices, a, b)
     bad += report_decimals(tokens)
-    note = f", except {len(old)} day(s) explained only by 0x5e5c" if old else ""
-    return verdict(bad, note + (f"; {len(past)} day(s) not compared" if past else ""))
+    return verdict(bad, f"; {len(past)} day(s) not compared" if past else "")
 
 
 def main(argv):
@@ -524,6 +666,7 @@ def main(argv):
             s.add_argument("window")
         if name != "sql":
             s.add_argument("--claims", required=True)
+            s.add_argument("--sweep", required=True)
             s.add_argument("--tokens", required=True)
         if name == "check":
             s.add_argument("--rows", nargs="+", required=True)

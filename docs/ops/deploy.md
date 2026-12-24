@@ -1566,10 +1566,10 @@ R='ssh -n -i ~/.ssh/orion-<env>_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes o
 4. **Go / no-go before the next nightly**: `$T/tools/phase3-proof/r7-backfill.sh <env> --check` (reads only; step 3 ends with
    it). `GO` = 91 consecutive days to yesterday are stored. Decide while a backfill can still start: before 20:45 UTC on
    prod, 22:45 UTC on stage. **On `NO-GO`, roll back before the nightly slot**: `$T/scripts/release/deploy.sh <env>
-   --rollback` once `$R jobs` shows no running backfill. The old release publishes CRV as before, the days already stored
-   stay, and after the next nightly the block restarts at step 2 with less to do. The alternative is Mike's explicit OK to
-   one night of a blank CRV: no verb holds back a single nightly's publish. On stage a blank night reaches only staging's
-   snapshot repo and channel, but another nightly must then be the soak.
+   --rollback` once `$R jobs` shows no running backfill. The old release publishes CRV as before and the days already stored
+   stay. After that nightly, go on as in "Forward again after a rollback" below, with less to backfill. The alternative is
+   Mike's explicit OK to one night of a blank CRV: no verb holds back a single nightly's publish. On stage a blank night
+   reaches only staging's snapshot repo and channel, but another nightly must then be the soak.
 5. **Accept the report**: `$R report yield crv`: `vote_incentives` and holder flow are figures, no `third_party` source is
    left, and the move from `before/` is what the release notes say. Then the proof table (below) on this env's rows. Mike
    accepts the figures.
@@ -1615,8 +1615,30 @@ names CRV's moves (`vote_incentives`, holder flow and its yields, labels, proven
 
 **Rollback** (section 5): allowed (no migration). The previous release does not read the new rows; its next refresh reads
 llama.box again. Before the purge its line reads the rows it already had. After the purge the line is blank until that
-refresh stores one row, and the older rows are only in the export: no verb restores it, Mike does it by hand. Rolling
-forward again: from step 1; step 3 queues only what is missing.
+refresh stores one row, and the older rows are only in the export: no verb restores it, Mike does it by hand.
+
+**Forward again after a rollback: `switch`, not `deploy.sh`.** `deploy.sh <env> <tag>` stops at its install step with
+`<tag> is already installed (~/releases/<tag>); a release is immutable` and switches nothing. The release is still on the
+env, so, again right after a finished nightly and outside the closed windows:
+
+```
+$R switch <tag>
+```
+
+- **It does what a deploy's own switch does**, because `deploy.sh` calls this same verb: drains the daemon, applies pending
+  migrations (R7 has none), makes the tag current, logs it in `~/deploys.log`, restarts the daemon and waits for its first
+  heartbeat on the tag. It prints `from`, `to`, `migrations` (`[]` here) and the registry. A non-zero exit means it failed:
+  read the message and `$R status`. If the tag is current all the same (the restart failed),
+  `$T/scripts/release/deploy.sh <env> --rollback` goes back; if not, the old release is still current.
+- **It skips the rest of `deploy.sh`**: the tag, tarball and commit checks and the install checks (`asset validate`, `db
+  status`, `asset registry diff`), which passed when this release was installed; **prod's soak gate**; and the report. So do
+  these by hand:
+  1. prod only, before the switch: stage's `status --json` shows `release.tag` = the tag and a `soak` on it, with no
+     `failed_sources` that prod's `last_nightly` lacks. If not, wait for that soak nightly.
+  2. After it: step 2's checks (`$R status`, `$R logs 30`, the 12 other assets against `before/`; if a nightly has run since
+     step 1, save `before/` again on the old release first). `$R status` also gives the next slots.
+- Then step 3 (it queues only what is missing) and step 4.
+- If the switch says `<tag> is not installed` (later installs prune old releases), use `deploy.sh <env> <tag>` as in step 2.
 
 ## The ssh verbs (any release)
 

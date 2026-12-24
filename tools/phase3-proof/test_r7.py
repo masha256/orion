@@ -117,7 +117,7 @@ class Script(unittest.TestCase):
         return p.returncode, p.stdout + p.stderr
 
     def calls(self, env="prod"):
-        f = self.home / f"r7-{env}" / ".fake" / "r7-backfill" / "commands.log"
+        f = self.home / f"r7-fake-{env}" / ".fake" / "r7-backfill" / "commands.log"
         return f.read_text().splitlines() if f.exists() else []
 
     def queued(self):
@@ -316,7 +316,77 @@ class Check(Script):
         self.assertEqual(rc, 1, out)
 
 
+class FakeAndReal(Script):
+    """A fake run cannot be taken for a real one, nor touch its files."""
+
+    def real(self, *args, **extra):
+        """No --fake: `ssh` is a stub that logs the call and fails, so nothing leaves this machine."""
+        bin_ = self.tmp / "bin"
+        bin_.mkdir(exist_ok=True)
+        (bin_ / "ssh").write_text(f'#!/bin/sh\necho "$*" >> "{self.tmp}/ssh.log"\nexit 1\n')
+        (bin_ / "ssh").chmod(0o755)
+        e = {k: v for k, v in os.environ.items() if k not in ("R7_NOW", "R7_POLLS")}
+        e.update(HOME=str(self.home), PATH=f"{bin_}:{os.environ['PATH']}", **extra)
+        p = subprocess.run(["bash", str(HERE / "r7-backfill.sh"), "prod", *args], stdin=subprocess.DEVNULL, capture_output=True, text=True, env=e, timeout=60)
+        return p.returncode, p.stdout + p.stderr, (self.tmp / "ssh.log").exists()
+
+    def verdicts(self, out):
+        return [x for x in out.splitlines() if re.search(r"\bGO: |r7-backfill done", x)]
+
+    def test_a_fake_run_says_so_first_and_in_every_verdict(self):
+        self.world()
+        rc, out = self.run_script()
+        self.assertEqual(rc, 0, out)
+        self.assertRegex(out.splitlines()[0], r"^FAKE RUN: no env was read")
+        self.assertEqual(len(self.verdicts(out)), 2)
+        for x in self.verdicts(out):
+            self.assertTrue(x.startswith("FAKE "), x)
+        self.assertNotIn("paste", out)
+
+    def test_a_fake_no_go(self):
+        self.put("sql-ro_days", self.day_rows([]))
+        self.put("data_anomalies_crv", [])
+        rc, out = self.run_script("--check")
+        self.assertEqual(rc, 1, out)
+        self.assertRegex(out.splitlines()[0], r"^FAKE RUN")
+        self.assertTrue(self.verdicts(out)[0].startswith("FAKE NO-GO: "), out)
+
+    def test_a_fake_run_leaves_the_real_work_directory_alone(self):
+        real = self.home / "r7-prod"
+        real.mkdir()
+        (real / "days.json").write_text("the real run's")
+        self.world()
+        self.assertEqual(self.run_script()[0], 0)
+        self.assertEqual([p.name for p in real.iterdir()], ["days.json"])
+        self.assertEqual((real / "days.json").read_text(), "the real run's")
+
+    def test_a_real_run_refuses_a_fixed_now(self):
+        for now in (NOW, ""):
+            for args in ((), ("--check",)):
+                rc, out, called = self.real(*args, R7_NOW=now)
+                self.assertEqual(rc, 1, out)
+                self.assertIn("STOP: R7_NOW is set: it is for --fake only", out)
+                self.assertFalse(called)
+
+    def test_a_real_run_is_not_marked(self):
+        rc, out, called = self.real("--check")
+        self.assertEqual(rc, 1, out)
+        self.assertTrue(called)
+        self.assertIn("STOP: sql-ro days exit 1", out)
+        self.assertNotIn("FAKE", out)
+        self.assertTrue((self.home / "r7-prod").is_dir())
+
+
 class Config(unittest.TestCase):
+    def test_the_price_query_takes_the_sources_the_adapter_reads(self):
+        q = r7_check.query("price_hours", NOW)
+        src = (HERE.parent.parent / "src" / "db" / "prices.ts").read_text()
+        got = re.findall(r"starts_with\(source, \$\$(\w+:)\$\$\)", q)
+        self.assertEqual(got, re.findall(r"starts_with\(source, '(\w+:)'\)", src[src.index("function chainHourPrices"):]))
+        self.assertEqual(got, ["chain:", "first_party:"])
+        self.assertIn("(starts_with(source, $$chain:$$) or starts_with(source, $$first_party:$$))", q)
+        self.assertNotIn("coingecko", q)
+
     def test_queries_travel_inside_single_quotes(self):
         for q in (r7_check.query("price_hours", "2026-12-28T15:00:00Z"), r7_check.query("days")):
             for bad in ("'", "\\", ";", "?", '"'):
@@ -366,6 +436,15 @@ class DeployBlock(unittest.TestCase):
         used = re.findall(r"`?\$R ([\w-]+)", self.block)
         self.assertGreater(len(used), 5)
         self.assertEqual(set(used) - verbs, set())
+
+    def test_forward_again_after_a_rollback_is_switch_not_deploy(self):
+        remote = (HERE.parent.parent / "scripts" / "provision" / "files" / "orion-remote").read_text()
+        self.assertIn("is already installed", remote)  # why deploy.sh cannot do it
+        self.assertIn("is already installed", self.block)
+        forward = self.block[self.block.index("**Forward again after a rollback"):]
+        self.assertIn("$R switch <tag>", forward)
+        self.assertNotIn("block restarts at step 2", self.block)
+        self.assertNotIn("Rolling\nforward again: from step 1", self.block)
 
     def test_the_refs_and_the_metric_names(self):
         for symbol in r7_check.REFS.values():
