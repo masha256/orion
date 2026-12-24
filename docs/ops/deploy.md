@@ -1500,7 +1500,7 @@ fees only) until 91 consecutive days of `flow_usd.vote_incentives` are stored. T
 `levels` job publishes `latest_levels` alone. So a blank report goes out only if a nightly report (scheduled, or a `job
 run-now nightly_report`) runs before those days are stored. **Deploy right after the env's nightly report has finished and
 finish both backfills before the next one** (prod 00:45 UTC, stage 02:45 UTC). Never `job run-now nightly_report` before
-step 4 says GO. Pausing CRV does not protect it: a paused asset's report is recomputed too, with the new config
+step 5 is accepted. Pausing CRV does not protect it: a paused asset's report is recomputed too, with the new config
 (`fullBody`), and the nightly stops fetching it.
 
 | `flow_usd.vote_incentives` days stored | what CRV shows (`report yield crv`) |
@@ -1525,7 +1525,8 @@ step 4 says GO. Pausing CRV does not protect it: a paused asset's report is reco
 - **The levels snapshot can still carry the old llama.box figure for up to a day.** Nothing refreshes
   `vote_incentive_run_rate_usd` after the switch, but its last `latest_levels` row stays, and the `levels` snapshot (hourly on
   prod, every 6 h on stage) publishes every row. The `retention` job (03:30 UTC) deletes the rows of metrics the config no
-  longer has: frozen until the first 03:30 after the switch. The report does not read it.
+  longer has: the row is frozen until the first 03:30 after the switch, and the published snapshot until the `levels` run
+  after that (up to 6 h later on stage). The report does not read it.
 - **`data reprice crv` now always exits 3** once vote-incentive days exist: one refusal per day (`no token amounts`; a
   `REFUSED` line in the local CLI, a `refused` entry in the env's JSON), the rows untouched. A scripted reprice loop must
   expect it. `data compare-usd crv` counts the same days as `noTokens`.
@@ -1582,7 +1583,8 @@ R='ssh -n -i ~/.ssh/orion-<env>_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes o
    publishes CRV as before and the days already stored stay. After that nightly, go on as in "Forward again after a
    rollback" below, with less to backfill. The alternative is Mike's explicit OK to one night of a blank CRV: no verb holds
    back a single nightly's publish. On stage a blank night reaches only staging's snapshot repo and channel, but another
-   nightly must then be the soak.
+   nightly must then be the soak. **Not when only a few days are missing**: the nightly itself fills up to 7 days a run, so
+   it could complete the 91 and publish a figure nobody accepted. Then roll back.
 5. **Accept the report, before the same nightly slot**: `$R report yield crv`: `vote_incentives` and holder flow are
    figures, no `third_party` source is left, and the move from `before/` is what the release notes say. Then the proof table
    (below) on this env's rows. Mike accepts the figures.
