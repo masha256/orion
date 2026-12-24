@@ -4,10 +4,12 @@ import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
 import { listAssetIds, loadAsset } from '../../src/config/load.js';
 import { entriesFor, loadPrices, methodSource, parsePrices, quoteRefOf, type PriceMethod } from '../../src/prices/config.js';
+import { canonicalJson, sha256 } from '../../src/util/canonical.js';
 
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
 
-// The 17 token refs of the R2 price table (plan Task 1), lowercased; Solana mints keep their base58 case.
+// The token refs of the R2 price table (plan Task 1), SOL (RET-265) and R7's ten (RET-371), lowercased; Solana mints keep
+// their base58 case.
 const REF = {
   CRV: 'eip155:1/0xd533a949740bb3306d119cc777fa900ba034cd52',
   CVX: 'eip155:1/0x4e3fbd56cd56c3e72c1403e103b45db9da5b9d2b',
@@ -27,7 +29,20 @@ const REF = {
   LIT: 'eip155:1/0x232ce3bd40fcd6f80f3d55a522d03f25df784ee2',
   PUMP: 'solana:mainnet/pumpCmXqMfrsAkQ5r49WcJnRayYRqmXz6ae8H7H9Dfn',
   SOL: 'solana:mainnet/So11111111111111111111111111111111111111112',
+  USDC: 'eip155:1/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48',
+  USDT: 'eip155:1/0xdac17f958d2ee523a2206206994597c13d831ec7',
+  DOLA: 'eip155:1/0x865377367054516e17014ccded1e7d814edc9ce4',
+  WFRAX: 'eip155:1/0x04acaf8d2865c0714f79da09645c13fd2888977f',
+  YB: 'eip155:1/0x01791f726b4103694969820be083196cc7c045ff',
+  ALCX: 'eip155:1/0xdbdb4d16eda451d0503b854cf79d55697f90c8df',
+  USG: 'eip155:1/0xb1c2db5d6ca03fce73dbd304d320bf76c55ae1b1',
+  frxUSD: 'eip155:1/0xcacd6fd266af91b8aed52accc382b4e165586e29',
+  SDT: 'eip155:1/0x73968b9a57c6e53d41345fd57a6e6ae27d6cdb2f',
+  OUSD: 'eip155:1/0x2a8e1e676ec238d8a992307b495b45b3feaa5e86',
 } as const;
+
+/** R7's vote-incentive reward tokens (RET-371). */
+const R7 = ['USDC', 'USDT', 'DOLA', 'WFRAX', 'YB', 'ALCX', 'USG', 'frxUSD', 'SDT', 'OUSD'] as const;
 
 type Raw = Record<string, Record<string, unknown> & { primary: Record<string, unknown>; check: Record<string, unknown> }>;
 /** A fresh copy of the committed file's object, to vary. */
@@ -44,7 +59,7 @@ const refusal = (obj: unknown): string => {
 describe('prices.yaml (the committed file)', () => {
   const prices = loadPrices(ROOT);
 
-  it('has the 18 refs of the price table, each with its symbol', () => {
+  it('has the 28 refs of the price table, each with its symbol', () => {
     expect([...prices.keys()].sort()).toEqual(Object.values(REF).sort());
     for (const [symbol, ref] of Object.entries(REF)) expect(prices.get(ref)!.symbol, ref).toBe(symbol);
   });
@@ -59,9 +74,10 @@ describe('prices.yaml (the committed file)', () => {
     expect(quoteRefOf(prices.get(REF.DIEM)!.primary)).toBe(REF.VVV);
   });
 
-  it('valid_from is the first hour Orion writes: 2025-10-13 for the EVM refs, AERO, HYPE, LIT, PUMP, SOL later (Rulings R2, R36)', () => {
+  it('valid_from is the first hour Orion writes: 2025-10-13 for the EVM refs; AERO, HYPE, LIT, PUMP, SOL and the R7 ten later (Rulings R2, R36)', () => {
     // R36: AERO's token and pools exist from 2026-10-21 05:25Z (check pool); 2026-10-22 is its first full priced day.
     const later: Record<string, string> = { [REF.AERO]: '2026-10-22', [REF.HYPE]: '2026-10-01', [REF.LIT]: '2026-10-01', [REF.PUMP]: '2026-10-12', [REF.SOL]: '2026-10-16' };
+    for (const symbol of R7) later[REF[symbol]] = '2026-06-17';
     for (const e of prices.values()) expect(e.validFrom, e.ref).toBe(later[e.ref] ?? '2025-10-13');
   });
 
@@ -100,10 +116,98 @@ describe('prices.yaml (the committed file)', () => {
 
   it('carries the table\'s checks: tolerances, sdCRV\'s bound, cvxCRV and yCRV over 2 consecutive hours', () => {
     const tol = Object.fromEntries(Object.entries(REF).map(([s, ref]) => [s, prices.get(ref)!.check.tolerancePct]));
-    expect(tol).toEqual({ CRV: 1.5, CVX: 2.5, SKY: 2.5, LINK: 2, UNI: 2, crvUSD: 0.5, USDS: 0.5, cvxCRV: 3, sdCRV: 0, yCRV: 3, CAKE: 2, VVV: 2, DIEM: 2, AERO: 2, HYPE: 2, LIT: 3, PUMP: 2, SOL: 2 });
+    expect(tol).toEqual({
+      CRV: 1.5, CVX: 2.5, SKY: 2.5, LINK: 2, UNI: 2, crvUSD: 0.5, USDS: 0.5, cvxCRV: 3, sdCRV: 0, yCRV: 3, CAKE: 2, VVV: 2, DIEM: 2, AERO: 2, HYPE: 2, LIT: 3, PUMP: 2, SOL: 2,
+      USDC: 0.5, USDT: 0.5, DOLA: 3, WFRAX: 3.5, YB: 3, ALCX: 0, USG: 0.5, frxUSD: 0.5, SDT: 2, OUSD: 0.5,
+    });
     expect(prices.get(REF.sdCRV)!.check).toEqual({ kind: 'bound', min_in_quote: 0.3, max_in_quote: 1, quote_ref: REF.CRV, tolerancePct: 0, consecutive: 1, label: 'no_independent_check' });
     for (const ref of [REF.cvxCRV, REF.yCRV]) expect(prices.get(ref)!.check).toMatchObject({ kind: 'curve_get_dy', i: 1, j: 0, quote_ref: REF.CRV, consecutive: 2 });
     expect(prices.get(REF.CRV)!.primary).toEqual({ kind: 'curve_oracle', pool: '0x4eBdF703948ddCEA3B11f675B4D1Fba9d2414A14', index: 1, quote_ref: REF.crvUSD });
+  });
+
+  it('prices.yaml has the ten R7 refs, each with a check and a valid_from', () => {
+    // The whole entry is pinned (RET-371): a repointed pool, feed, coin index or quote would silently reprice CRV's vote
+    // incentives. Methods, pools and tolerances as measured on chain 2026-12-24 (48 hourly samples from 2026-06-17).
+    const ETH_USD = '0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419';
+    const USDC_USD = '0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6';
+    const want: Record<(typeof R7)[number], { decimals: number; primary: object; check: object }> = {
+      USDC: {
+        decimals: 6,
+        primary: { kind: 'chainlink', feed: USDC_USD },
+        check: { kind: 'curve_get_dy', pool: '0x4DEcE678ceceb27446b35C672dC7d61F30bAD69E', i: 0, j: 1, dx: 1000, quote_ref: REF.crvUSD, tolerancePct: 0.5, consecutive: 2 },
+      },
+      USDT: {
+        decimals: 6,
+        primary: { kind: 'chainlink', feed: '0x3E7d1eAB13ad0104d2750B8863b489D65364e32D' },
+        check: { kind: 'curve_get_dy', pool: '0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7', i: 2, j: 1, dx: 1000, quote_ref: REF.USDC, tolerancePct: 0.5, consecutive: 1 },
+      },
+      DOLA: {
+        decimals: 18,
+        primary: { kind: 'chainlink', feed: '0xE33592594f72Cc7ec8a05788be8E8455746C3a32' },
+        check: { kind: 'v2_twap', pool: '0xecfbe9b182f6477a93065c1c11271232147838e5', flavor: 'uniswap', usd_feed: ETH_USD, tolerancePct: 3, consecutive: 2 },
+      },
+      // The check is the FXS/USD feed: FXS is WFRAX's predecessor token, held ~1:1 with it.
+      WFRAX: {
+        decimals: 18,
+        primary: { kind: 'v2_twap', pool: '0x0fe046a9027d8ce9a909f0c93ea2ddcfd8090f87', flavor: 'uniswap', quote_ref: REF.frxUSD },
+        check: { kind: 'chainlink', feed: '0x6Ebc52C8C1089be9eB3945C4350B68B8E4C2233f', tolerancePct: 3.5, consecutive: 2 },
+      },
+      YB: {
+        decimals: 18,
+        primary: { kind: 'curve_oracle', pool: '0xec977f46467a3021785cff88894886e617abd65b', quote_ref: REF.crvUSD },
+        check: { kind: 'v3_spot', pool: '0x6f582cf72ea9084a109be3d04eb58477b869a38e', usd_feed: ETH_USD, tolerancePct: 3, consecutive: 2 },
+      },
+      ALCX: {
+        decimals: 18,
+        primary: { kind: 'v2_twap', pool: '0xc3f279090a47e80990fe3a9c30d24cb117ef91a8', flavor: 'uniswap', usd_feed: ETH_USD },
+        check: { kind: 'bound', min_in_quote: 0.5, max_in_quote: 10, quote_ref: REF.USDC, tolerancePct: 0, consecutive: 1, label: 'no_independent_check' },
+      },
+      USG: {
+        decimals: 18,
+        primary: { kind: 'curve_oracle', pool: '0x97ba10115da528c113462ede9c20d7adc806d93f', index: 0, usd_feed: USDC_USD },
+        check: { kind: 'curve_oracle', pool: '0xefc056790bb19702b2164ec6ea6ba3ae01d81195', index: 0, quote_ref: REF.frxUSD, tolerancePct: 0.5, consecutive: 1 },
+      },
+      frxUSD: {
+        decimals: 18,
+        primary: { kind: 'chainlink', feed: '0x9B4a96210bc8D9D55b1908B465D8B0de68B7fF83' },
+        check: { kind: 'curve_get_dy', pool: '0x13e12bb0e6a2f1a3d6901a59a9d585e89a6243e1', i: 0, j: 1, dx: 1000, quote_ref: REF.crvUSD, tolerancePct: 0.5, consecutive: 2 },
+      },
+      SDT: {
+        decimals: 18,
+        primary: { kind: 'curve_oracle', pool: '0xa19bf6fbf05624282cb6ed498f4761f22e084edd', usd_feed: ETH_USD },
+        check: { kind: 'v2_twap', pool: '0xc465c0a16228ef6fe1bf29c04fdb04bb797fd537', flavor: 'uniswap', usd_feed: ETH_USD, tolerancePct: 2, consecutive: 2 },
+      },
+      // The primary is the Curve EMA, not the OUSD/USD feed: that feed has no data before 2026-10-01.
+      OUSD: {
+        decimals: 18,
+        primary: { kind: 'curve_oracle', pool: '0x68d03ed49800e92d7aa8ab171424007e55fd1f49', index: 0, quote_ref: REF.frxUSD },
+        check: { kind: 'curve_get_dy', pool: '0x6d18e1a7faeb1f0467a77c0d293872ab685426dc', i: 0, j: 1, dx: 1000, quote_ref: REF.USDC, tolerancePct: 0.5, consecutive: 1 },
+      },
+    };
+    for (const symbol of R7) expect(prices.get(REF[symbol]), symbol).toEqual({ ref: REF[symbol], symbol, chain: 'eip155:1', validFrom: '2026-06-17', ...want[symbol] });
+  });
+
+  it('no other asset\'s entriesFor changes (R7\'s ten refs move no config hash)', () => {
+    // sha256(canonicalJson(entriesFor)) per asset, taken at c38dc96, before R7's refs. A pin moves only when a price
+    // method that asset uses is changed on purpose.
+    const pinned: Record<string, string> = {
+      aero: 'dc338c70e280434d870936ff8b557e4fc7bfffc391996fbba84d2f83306f34ee',
+      cake: 'dadc6433569f055fb48e20b7313f39067450dde5ef1a2439270cd8fe17e7befa',
+      // CRV too, until crv.yaml names R7's price_refs.
+      crv: 'caddc27342140a7c883e65e3c2cdce63c2612f7f2d4d4d0afa1e886d730305a4',
+      cvxcrv: 'ace9989875c57e8d5a4ff9a7aa4110056c830b0ca22bbb772bbb25b88de3b360',
+      hype: '063adb24bbf5848b3ae17bee30dfa6d8e30b57b2d049e45af6a1493e318bccd9',
+      link: '03f0d352b667fcc4f26c717705baed23100bb653a9350bf3aaa8ae3bf770d097',
+      lit: '0346d663b197ecb73617ad1daa6ee9c797639af9b374b337b5f9debb04e3fed6',
+      pump: '60fe2a769b0986a3889f8db0ba8c28bafcfda53d34578f8a975f3abf42ac44b6',
+      sdcrv: '27b69c6e28cfb132dd634c0c050b6d7783be0205e072fdca0631721df247480e',
+      sky: '376929af535b8b945b0d9a86ef1e759b6a1976d9807a0bb6f3d31f073eae74fd',
+      uni: 'fa1b2f4cb0a658c4444e90b8a918f91b342a9e3e361d8f550102d52e20631412',
+      vvv: 'cb237d30cdf18b50b4d82b118317fad1613701f02c1a2ffb9c5aaf521819517a',
+      ycrv: 'bc787d2fbc4e0e8e1807cc2a0bb5989d3fc85414553ef33cefd01718c9f5253a',
+    };
+    const now = Object.fromEntries(listAssetIds(ROOT).map((id) => [id, sha256(canonicalJson(entriesFor(loadAsset(ROOT, id).config, prices)))]));
+    expect(now).toEqual(pinned);
   });
 
   it('AERO takes aero.yaml\'s pools and feed', () => {

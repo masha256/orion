@@ -10,7 +10,7 @@
 #   valid_from  the first hour Orion writes for this ref (00:00Z of that day); no row is written for an earlier hour.
 #               Measured by the controller (Ruling R2): every EVM ref but AERO 2025-10-13 (all reads worked at the
 #               2025-10-13T01:00Z block); AERO 2026-10-22 (Ruling R36, replacing R2's 2026-09-23); HYPE and LIT
-#               2026-10-01; PUMP 2026-10-12.
+#               2026-10-01; PUMP 2026-10-12. The ten R7 reward tokens (RET-371) 2026-06-17.
 #   primary     the method whose value is stored. check: a second method compared with it each hour; tolerance_pct is the
 #               allowed gap, consecutive the hours in a row it must be exceeded before it is a breach (default 1).
 #               A `bound` check has no tolerance: its band [min_in_quote, max_in_quote] is the tolerance.
@@ -111,6 +111,103 @@
   valid_from: "2025-10-13"
   primary: { kind: curve_oracle, pool: "0x99f5aCc8EC2Da2BC0771c32814EFF52b712de1E5", quote_ref: "eip155:1/0xd533a949740bb3306d119cc777fa900ba034cd52" }
   check: { kind: curve_get_dy, pool: "0x453D92C7d4263201C69aACfaf589Ed14202d83a4", i: 1, j: 0, dx: 10, quote_ref: "eip155:1/0xd533a949740bb3306d119cc777fa900ba034cd52", tolerance_pct: 3, consecutive: 2 }
+
+# --- R7 vote-incentive reward tokens (RET-23; measured 2026-12-24, 48 hourly samples 2026-06-17..12-22) ----------------
+# USDC: the USDC/USD feed; check get_dy(USDC -> crvUSD, 1,000 USDC) on the Curve crvUSD/USDC pool (~$7.2M) x crvUSD.
+"eip155:1/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48":
+  symbol: USDC
+  decimals: 6
+  chain: "eip155:1"
+  valid_from: "2026-06-17"
+  primary: { kind: chainlink, feed: "0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6" }
+  check: { kind: curve_get_dy, pool: "0x4DEcE678ceceb27446b35C672dC7d61F30bAD69E", i: 0, j: 1, dx: 1000, quote_ref: "eip155:1/0xf939e0a03fb07f59a73314e73794be0e57ac1b4e", tolerance_pct: 0.5, consecutive: 2 }
+
+# USDT: the USDT/USD feed; check get_dy(USDT -> USDC, 1,000 USDT) on 3pool (~$161M) x USDC.
+"eip155:1/0xdac17f958d2ee523a2206206994597c13d831ec7":
+  symbol: USDT
+  decimals: 6
+  chain: "eip155:1"
+  valid_from: "2026-06-17"
+  primary: { kind: chainlink, feed: "0x3E7d1eAB13ad0104d2750B8863b489D65364e32D" }
+  check: { kind: curve_get_dy, pool: "0xbEbc44782C7dB0a1A60Cb6fe97d0b483032FF1C7", i: 2, j: 1, dx: 1000, quote_ref: "eip155:1/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", tolerance_pct: 0.5 }
+
+# DOLA: the DOLA/USD feed; check the Uniswap v2 DOLA/WETH TWAP x ETH/USD (~$48k: a thin check; DOLA's deep pools pair it
+# with unpriced tokens).
+"eip155:1/0x865377367054516e17014ccded1e7d814edc9ce4":
+  symbol: DOLA
+  decimals: 18
+  chain: "eip155:1"
+  valid_from: "2026-06-17"
+  primary: { kind: chainlink, feed: "0xE33592594f72Cc7ec8a05788be8E8455746C3a32" }
+  check: { kind: v2_twap, pool: "0xecfbe9b182f6477a93065c1c11271232147838e5", flavor: uniswap, usd_feed: "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419", tolerance_pct: 3, consecutive: 2 }
+
+# WFRAX: the Fraxswap WFRAX/frxUSD cumulative TWAP (v2 layout, ~$2.2M) x frxUSD; no WFRAX/USD feed exists, so the check is
+# the FXS/USD feed: FXS is the predecessor token, held ~1:1 with WFRAX by the Curve WFRAX/FXS pool (0x54e4...6d9a).
+"eip155:1/0x04acaf8d2865c0714f79da09645c13fd2888977f":
+  symbol: WFRAX
+  decimals: 18
+  chain: "eip155:1"
+  valid_from: "2026-06-17"
+  primary: { kind: v2_twap, pool: "0x0fe046a9027d8ce9a909f0c93ea2ddcfd8090f87", flavor: uniswap, quote_ref: "eip155:1/0xcacd6fd266af91b8aed52accc382b4e165586e29" }
+  check: { kind: chainlink, feed: "0x6Ebc52C8C1089be9eB3945C4350B68B8E4C2233f", tolerance_pct: 3.5, consecutive: 2 }
+
+# YB: the Curve YB/crvUSD EMA (YB in crvUSD, ~$0.38M) x crvUSD; check the Uniswap v3 YB/WETH 1% slot0 x ETH/USD (~$17k;
+# its 1 h observe reverts OLD in most hours, so spot, not TWAP).
+"eip155:1/0x01791f726b4103694969820be083196cc7c045ff":
+  symbol: YB
+  decimals: 18
+  chain: "eip155:1"
+  valid_from: "2026-06-17"
+  primary: { kind: curve_oracle, pool: "0xec977f46467a3021785cff88894886e617abd65b", quote_ref: "eip155:1/0xf939e0a03fb07f59a73314e73794be0e57ac1b4e" }
+  check: { kind: v3_spot, pool: "0x6f582cf72ea9084a109be3d04eb58477b869a38e", usd_feed: "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419", tolerance_pct: 3, consecutive: 2 }
+
+# ALCX: the Sushi ALCX/WETH TWAP (~$0.42M) x ETH/USD. No independent venue with a priced quote (Curve ALCX/FraxBP prices in
+# the LP token; Uniswap pools < $100): a 0.5-10 USDC band (ALCX ranged 1.37-3.80 over 2026-06..12).
+"eip155:1/0xdbdb4d16eda451d0503b854cf79d55697f90c8df":
+  symbol: ALCX
+  decimals: 18
+  chain: "eip155:1"
+  valid_from: "2026-06-17"
+  primary: { kind: v2_twap, pool: "0xc3f279090a47e80990fe3a9c30d24cb117ef91a8", flavor: uniswap, usd_feed: "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419" }
+  check: { kind: bound, min_in_quote: 0.5, max_in_quote: 10, quote_ref: "eip155:1/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", label: no_independent_check }
+
+# USG: the Curve USG/USDC EMA (price_oracle(0): USG in USDC) x USDC/USD; check the Curve USG/frxUSD EMA x frxUSD. Both are
+# USG gauges' own pools.
+"eip155:1/0xb1c2db5d6ca03fce73dbd304d320bf76c55ae1b1":
+  symbol: USG
+  decimals: 18
+  chain: "eip155:1"
+  valid_from: "2026-06-17"
+  primary: { kind: curve_oracle, pool: "0x97ba10115da528c113462ede9c20d7adc806d93f", index: 0, usd_feed: "0x8fFfFfd4AfB6115b954Bd326cbe7B4BA576818f6" }
+  check: { kind: curve_oracle, pool: "0xefc056790bb19702b2164ec6ea6ba3ae01d81195", index: 0, quote_ref: "eip155:1/0xcacd6fd266af91b8aed52accc382b4e165586e29", tolerance_pct: 0.5 }
+
+# frxUSD: the frxUSD/USD feed; check get_dy(frxUSD -> crvUSD, 1,000 frxUSD) on the Curve frxUSD/crvUSD pool (~$7.1M) x crvUSD.
+"eip155:1/0xcacd6fd266af91b8aed52accc382b4e165586e29":
+  symbol: frxUSD
+  decimals: 18
+  chain: "eip155:1"
+  valid_from: "2026-06-17"
+  primary: { kind: chainlink, feed: "0x9B4a96210bc8D9D55b1908B465D8B0de68B7fF83" }
+  check: { kind: curve_get_dy, pool: "0x13e12bb0e6a2f1a3d6901a59a9d585e89a6243e1", i: 0, j: 1, dx: 1000, quote_ref: "eip155:1/0xf939e0a03fb07f59a73314e73794be0e57ac1b4e", tolerance_pct: 0.5, consecutive: 2 }
+
+# SDT: the Curve SDT/WETH EMA (SDT in WETH, ~$0.49M) x ETH/USD; check the Uniswap v2 SDT/WETH TWAP x ETH/USD (~$42k).
+"eip155:1/0x73968b9a57c6e53d41345fd57a6e6ae27d6cdb2f":
+  symbol: SDT
+  decimals: 18
+  chain: "eip155:1"
+  valid_from: "2026-06-17"
+  primary: { kind: curve_oracle, pool: "0xa19bf6fbf05624282cb6ed498f4761f22e084edd", usd_feed: "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419" }
+  check: { kind: v2_twap, pool: "0xc465c0a16228ef6fe1bf29c04fdb04bb797fd537", flavor: uniswap, usd_feed: "0x5f4eC3Df9cbd43714FE2740f5E3616155c5b8419", tolerance_pct: 2, consecutive: 2 }
+
+# OUSD: the Curve frxUSD/OUSD EMA (price_oracle(0): OUSD in frxUSD, ~$98k) x frxUSD; check get_dy(OUSD -> USDC, 1,000 OUSD)
+# on the Curve OUSD/USDC pool (~$0.7M) x USDC. The OUSD/USD feed (0xaf03...7418) has no data before 2026-10-01.
+"eip155:1/0x2a8e1e676ec238d8a992307b495b45b3feaa5e86":
+  symbol: OUSD
+  decimals: 18
+  chain: "eip155:1"
+  valid_from: "2026-06-17"
+  primary: { kind: curve_oracle, pool: "0x68d03ed49800e92d7aa8ab171424007e55fd1f49", index: 0, quote_ref: "eip155:1/0xcacd6fd266af91b8aed52accc382b4e165586e29" }
+  check: { kind: curve_get_dy, pool: "0x6d18e1a7faeb1f0467a77c0d293872ab685426dc", i: 0, j: 1, dx: 1000, quote_ref: "eip155:1/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48", tolerance_pct: 0.5 }
 
 # --- BNB Chain --------------------------------------------------------------------------------------------------------
 # CAKE: the CAKE/USD feed on BNB; check the PancakeSwap v3 CAKE/USDT 1 h TWAP x USDT/USD (BNB).
