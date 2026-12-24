@@ -3,7 +3,10 @@ import { DEFAULT_API_FLOW_BACKFILL_DAYS } from './apiFlow.js';
 import { addDays, utcDay } from './time.js';
 import type { SourceContext } from './types.js';
 
-/** The days a gap-filling flow adapter (the pool scan) reads in one run, and the metric whose stored series sets them. */
+/**
+ * The days a gap-filling flow adapter reads in one run (`planFlowDays`: the pool scan and chain.event_sum), and the
+ * metric whose stored series sets them (`metricOf`: those two and the pump adapters, which plan their own days).
+ */
 
 /** JSON with sorted object keys: equal content gives an equal string. */
 export const canonical = (v: unknown): string => {

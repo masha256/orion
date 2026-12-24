@@ -19,6 +19,9 @@ export const VOTEMARKET_V2_ABI = parseAbi([
   'function getPeriodPerCampaign(uint256 campaignId, uint256 epoch) view returns (Period)',
 ]);
 
+/** How many campaigns a market holds: any answer proves the contract is live at the block read. */
+export const VOTEMARKET_COUNT_ABI = parseAbi(['function campaignCount() view returns (uint256)']);
+
 /** LaPoste TokenFactory: a wrapper's Ethereum token, zero for a token it did not make. */
 export const LAPOSTE_FACTORY_ABI = parseAbi(['function nativeTokens(address token) view returns (address)']);
 

@@ -14,6 +14,7 @@ import { callKey, fakeRpc } from '../helpers/fakeRpc.js';
 import { ingestAsset, STAKING } from '../helpers/ingestAsset.js';
 import { fixture, sourceCtx } from '../helpers/sourceCtx.js';
 import { paramsOf, poolWorld, POOL_METRICS } from '../helpers/poolWorld.js';
+import { eventSumParams, fxDay, votemarketWorld } from '../helpers/votemarketWorld.js';
 import { appFeeChain, appFeeRun, appFeeSampleRows, curveChain, curveRun, mayhemChain, mayhemRun, swapChain, swapRun, sweepRow, terminalChain, terminalRun, tx as pumpTx } from '../helpers/pumpChain.js';
 
 /**
@@ -98,6 +99,9 @@ const SERIES_PUMP: Record<string, Stamp> = {
   'pump.terminal_fees_daily': 'onchain',
   'pump.app_fees_daily': 'onchain',
 };
+
+/** The Votemarket claim sum (Phase 3 R7), rung log_scan: its rows are `onchain`. */
+const SERIES_EVENT_SUM: Record<string, Stamp> = { 'chain.event_sum': 'onchain' };
 
 /** One synthetic Base chain (tests/helpers/poolWorld.ts) through ctx.rpcFor. */
 const poolSample = async (name: string, metric: string): Promise<SourceValue> => {
@@ -351,6 +355,11 @@ const SAMPLES: Record<string, () => Promise<SourceValue>> = {
   'price.token_check': async () => getAdapter('price.token_check').run(await linkPriceCtx(), { ref: priceRef('LINK') }),
   'pool.tape_fees_daily': () => poolSample('pool.tape_fees_daily', POOL_METRICS.gross),
   'pool.vrm_incentives_daily': () => poolSample('pool.vrm_incentives_daily', POOL_METRICS.vote_incentives),
+  // The captured 2026-12-18 Arbitrum claim day.
+  'chain.event_sum': async () => {
+    const world = votemarketWorld({ days: [fxDay('arb-2026-12-18.json')], nowIso: '2026-12-19T03:00:00.000Z', params: eventSumParams('2026-12-18') });
+    return getAdapter('chain.event_sum').run(world.ctx(), world.params);
+  },
 };
 
 async function linkPriceCtx(): Promise<SourceContext> {
@@ -377,7 +386,7 @@ describe('the adapter origin registry (review I-1)', () => {
   });
 
   it('every daily-series adapter registered before R4 still stamps api (the series origin comes from its provenance)', () => {
-    expect(seriesStamps(stamps)).toEqual({ ...SERIES_API, ...SERIES_ONCHAIN, ...SERIES_PUMP });
+    expect(seriesStamps(stamps)).toEqual({ ...SERIES_API, ...SERIES_ONCHAIN, ...SERIES_PUMP, ...SERIES_EVENT_SUM });
   });
 
   it('both pool-scan adapters stamp onchain (rung pool_scan), the origin their rows read back as', () => {
@@ -427,7 +436,7 @@ describe('the adapter origin registry (review I-1)', () => {
     table[series] = 'onchain';
     try {
       expect(mismatches(stamps)).toEqual([]);
-      expect(seriesStamps(stamps)).toEqual({ ...SERIES_API, ...SERIES_ONCHAIN, ...SERIES_PUMP, [series]: 'onchain' });
+      expect(seriesStamps(stamps)).toEqual({ ...SERIES_API, ...SERIES_ONCHAIN, ...SERIES_PUMP, ...SERIES_EVENT_SUM, [series]: 'onchain' });
     } finally {
       table[series] = 'api';
     }

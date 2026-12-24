@@ -6,7 +6,8 @@ import { checkRootChains, scanChainDay } from '../poolscan/scan.js';
 import { priceDay, valueScan, type PriceBook, type ScanValue } from '../poolscan/pricing.js';
 import { discoverVrms, programs, streamedDay, type IncentiveClass, type Program, type StreamedDay } from '../poolscan/incentives.js';
 import { CHAIN_RPC_ENV } from '../transport/chainRpcEnv.js';
-import type { AdapterWarning, DailyPoint, SourceContext, SourceValue } from '../types.js';
+import type { DailyPoint, SourceContext, SourceValue } from '../types.js';
+import { Warnings } from '../warnings.js';
 import type { Json } from '../../provenance/types.js';
 import type { AdapterDef } from './registry.js';
 import { intIn, isoDate } from './dates.js';
@@ -218,27 +219,6 @@ function planDays(ctx: SourceContext, name: string, params: Record<string, unkno
 }
 
 // ---- warnings ----------------------------------------------------------------------------------------------------------
-
-/**
- * Warnings by key: the first sighting's detail plus `days`, every day it was seen (or that day's figures, when given):
- * run.ts keeps one warning per key per request, so a run's days fold into it.
- */
-class Warnings {
-  private byKey = new Map<string, { detail: Record<string, unknown>; seen: Set<string>; days: unknown[] }>();
-  add(key: string, day: string, detail: Record<string, unknown>, perDay?: Record<string, unknown>): void {
-    let w = this.byKey.get(key);
-    if (!w) {
-      w = { detail, seen: new Set(), days: [] };
-      this.byKey.set(key, w);
-    }
-    if (w.seen.has(day)) return;
-    w.seen.add(day);
-    w.days.push(perDay ? { day, ...perDay } : day);
-  }
-  list(): AdapterWarning[] {
-    return [...this.byKey].map(([dedupeKey, w]) => ({ dedupeKey, detail: { ...w.detail, days: w.days } }));
-  }
-}
 
 function driftWarning(w: Warnings, d: Drift, day: string): void {
   w.add(driftDedupeKey(d), day, { kind: d.kind, chain: d.chainId, id: d.id, ...d.detail });

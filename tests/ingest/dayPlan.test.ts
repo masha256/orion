@@ -34,6 +34,11 @@ describe('planFlowDays', () => {
     expect(plan).toEqual({ days: ['2026-11-20', '2026-11-24', '2026-11-25', '2026-11-26'], remainingMissing: 0 });
   });
 
+  it('without storedFlowDays every day of the window is missing', async () => {
+    const plan = await planFlowDays(ctxOf({ backfillDays: 5 }), METRIC, { since: null, maxScanDays: 4 });
+    expect(plan).toEqual({ days: ['2026-11-22', '2026-11-23', '2026-11-24', '2026-11-25'], remainingMissing: 1 });
+  });
+
   it('caps at maxScanDays and counts the rest', async () => {
     const plan = await planFlowDays(ctxOf({ backfillDays: 7, stored: { [METRIC]: ['2026-11-22'] } }), METRIC, { since: null, maxScanDays: 2 });
     expect(plan).toEqual({ days: ['2026-11-20', '2026-11-21'], remainingMissing: 4 });

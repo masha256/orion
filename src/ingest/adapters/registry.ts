@@ -3,6 +3,7 @@ import { OrionError } from '../../types.js';
 import type { SourceContext, SourceValue } from '../types.js';
 import { cakeAdapters } from './cake.js';
 import { crvAdapters } from './crv.js';
+import { eventSumAdapters } from './eventSum.js';
 import { evmAdapters } from './evm.js';
 import { hypeAdapters } from './hype.js';
 import { litAdapters } from './lit.js';
@@ -89,4 +90,4 @@ export function adapterNames(): string[] {
 }
 
 // Asset-specific adapters register here.
-for (const adapter of [...vvvAdapters, ...hypeAdapters, ...crvAdapters, ...cakeAdapters, ...litAdapters, ...solanaAdapters, ...evmAdapters, ...scheduleAdapters, ...priceAdapters, ...poolAdapters, ...pumpAdapters]) registerAdapter(adapter);
+for (const adapter of [...vvvAdapters, ...hypeAdapters, ...crvAdapters, ...cakeAdapters, ...litAdapters, ...solanaAdapters, ...evmAdapters, ...scheduleAdapters, ...priceAdapters, ...poolAdapters, ...pumpAdapters, ...eventSumAdapters]) registerAdapter(adapter);

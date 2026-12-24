@@ -179,6 +179,18 @@ describe('prices.yaml (the committed file)', () => {
     }
   });
 
+  it('entriesFor adds price_refs (Phase 3 R7: every ref chain.event_sum prices), with their quotes', () => {
+    const hype = loadAsset(ROOT, 'hype').config;
+    const withRefs = (price_refs: unknown) => {
+      const metric = { type: 'flow', unit: 'usd', cadence: 'daily', staleness_days: 10, source: { type: 'adapter', name: 'chain.event_sum', params: { price_refs } } };
+      return entriesFor({ ...hype, metrics: { ...hype.metrics, 'flow_usd.vote_incentives': metric } } as unknown as typeof hype, prices).map((e) => e.ref);
+    };
+    // CRV brings its quote, crvUSD; CVX is quoted by a feed. A ref without an entry, a non-string and a non-list add nothing.
+    expect(withRefs([REF.CRV, REF.CVX])).toEqual([REF.HYPE, REF.CRV, REF.CVX, REF.crvUSD].sort());
+    expect(withRefs([REF.LINK, 'eip155:1/0x0000000000000000000000000000000000000001', 42])).toEqual([REF.HYPE, REF.LINK].sort());
+    expect(withRefs(REF.LINK)).toEqual([REF.HYPE]);
+  });
+
   it('methodSource: chain:<kind> for a chain read, first_party:<venue> for a venue API', () => {
     expect(methodSource(prices.get(REF.LINK)!.primary)).toBe('chain:chainlink');
     expect(methodSource(prices.get(REF.PUMP)!.primary)).toBe('chain:solana_vaults');

@@ -128,18 +128,26 @@ export const ADAPTER_ENDPOINTS: Record<string, (params: AdapterParams, asset: As
   // The pool scan reads every chain of its scan block, each through that chain's CHAIN_RPC_ENV var (ctx.rpcFor).
   'pool.tape_fees_daily': (p) => scanRpcs('pool.tape_fees_daily', p),
   'pool.vrm_incentives_daily': (p) => scanRpcs('pool.vrm_incentives_daily', p),
+  // The claim sum reads each market's chain, and Ethereum for the holder check and the reward tokens' prices.
+  'chain.event_sum': (p) => {
+    const markets = p.markets as { chain_id?: unknown }[] | undefined;
+    if (!Array.isArray(markets)) throw new Error('adapter chain.event_sum: params.markets is not a list');
+    return [...new Set([...markets.map((m) => Number(m.chain_id)), 1])].map((id) => chainEnvRpc('chain.event_sum', id));
+  },
 };
+
+/** A chain's rpc endpoint through its CHAIN_RPC_ENV var (ctx.rpcFor). */
+function chainEnvRpc(name: string, chainId: number): Endpoint {
+  const env = CHAIN_RPC_ENV[chainId];
+  if (env === undefined) throw new Error(`adapter ${name}: chain ${chainId} has no RPC env var`);
+  return { kind: 'rpc', chainId, env };
+}
 
 /** One rpc endpoint per chain of a pool-scan block, in config order. */
 function scanRpcs(name: string, p: AdapterParams): Endpoint[] {
   const chains = (p.scan as { chains?: { chain_id?: unknown }[] } | undefined)?.chains;
   if (!Array.isArray(chains)) throw new Error(`adapter ${name}: params.scan.chains is not a list`);
-  return chains.map((c) => {
-    const chainId = Number(c.chain_id);
-    const env = CHAIN_RPC_ENV[chainId];
-    if (env === undefined) throw new Error(`adapter ${name}: chain ${String(c.chain_id)} has no RPC env var`);
-    return { kind: 'rpc', chainId, env };
-  });
+  return chains.map((c) => chainEnvRpc(name, Number(c.chain_id)));
 }
 
 /** The repo's prices.yaml: the price adapters' endpoints follow their ref's method. */

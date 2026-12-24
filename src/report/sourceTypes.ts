@@ -34,6 +34,8 @@ export const ADAPTER_SOURCE_TYPES: Readonly<Record<string, SourceType>> = {
   'chain.view_sum': 'contract_state',
   'chain.v2_pool_twap_price': 'contract_state',
   'chain.cl_pool_spot_price': 'contract_state',
+  // The Votemarket claim events of a curated contract list (Phase 3 R7), priced on chain.
+  'chain.event_sum': 'log_scan',
   'crv.emission_rate_annual': 'contract_state',
   'hype.total_supply': 'first_party_api',
   'hype.circulating_supply': 'first_party_api',
