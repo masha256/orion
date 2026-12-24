@@ -1,15 +1,13 @@
 import { createHash } from 'node:crypto';
-import { DEFAULT_API_FLOW_BACKFILL_DAYS } from '../apiFlow.js';
+import { canonical, metricOf, planFlowDays, type DayPlan } from '../dayPlan.js';
 import { ScanConfigSchema, chainLiveOn, driftDedupeKey, type ChainDayScan, type ChainScan, type Drift, type ScanConfig } from '../poolscan/types.js';
 import { rpcChainReader, type ChainReader } from '../poolscan/reader.js';
 import { checkRootChains, scanChainDay } from '../poolscan/scan.js';
 import { priceDay, valueScan, type PriceBook, type ScanValue } from '../poolscan/pricing.js';
 import { discoverVrms, programs, streamedDay, type IncentiveClass, type Program, type StreamedDay } from '../poolscan/incentives.js';
 import { CHAIN_RPC_ENV } from '../transport/chainRpcEnv.js';
-import { addDays, utcDay } from '../time.js';
 import type { AdapterWarning, DailyPoint, SourceContext, SourceValue } from '../types.js';
 import type { Json } from '../../provenance/types.js';
-import { MS_PER_DAY } from '../../types.js';
 import type { AdapterDef } from './registry.js';
 import { intIn, isoDate } from './dates.js';
 
@@ -161,13 +159,6 @@ function remember<T>(map: Map<string, Promise<T>>, key: string, make: () => Prom
   return p;
 }
 
-const canonical = (v: unknown): string => {
-  if (Array.isArray(v)) return `[${v.map(canonical).join(',')}]`;
-  if (v !== null && typeof v === 'object') {
-    return `{${Object.keys(v as object).sort().map((k) => `${JSON.stringify(k)}:${canonical((v as Record<string, unknown>)[k])}`).join(',')}}`;
-  }
-  return JSON.stringify(v);
-};
 const scanHash = (scan: ScanConfig): string => createHash('sha256').update(canonical(scan)).digest('hex').slice(0, 16);
 
 function readerFor(ctx: SourceContext, memo: RunMemo, chainId: number): ChainReader {
@@ -219,39 +210,11 @@ function chainPrograms(ctx: SourceContext, memo: RunMemo, hash: string, cfg: Cha
 
 // ---- days --------------------------------------------------------------------------------------------------------------
 
-/** The metric whose source carries these params (identity first, then equal content). */
-export function metricOf(ctx: SourceContext, name: string, params: Record<string, unknown>): string {
-  const metrics = Object.entries(ctx.asset.metrics) as [string, { source?: { type: string; name?: string; params?: unknown } }][];
-  const same = metrics.filter(([, d]) => d.source?.type === 'adapter' && d.source.name === name && d.source.params === params);
-  if (same.length === 1) return same[0][0];
-  const want = canonical(params);
-  const equal = metrics.filter(([, d]) => d.source?.type === 'adapter' && d.source.name === name && canonical(d.source.params) === want);
-  if (equal.length === 1) return equal[0][0];
-  throw new Error(`no single metric of ${ctx.asset.id} reads ${name} with these params (${equal.length} do)`);
-}
-
-interface DayPlan {
-  days: string[];
-  remainingMissing: number;
-}
-
-async function planDays(ctx: SourceContext, name: string, params: Record<string, unknown>): Promise<DayPlan> {
-  const today = utcDay(Date.parse(ctx.nowIso));
-  const yesterday = addDays(today, -1);
-  const since = typeof params.since === 'string' ? params.since : null;
-  const window = ctx.backfillDays ?? Math.min(ctx.asset.ingest?.backfill_days ?? DEFAULT_API_FLOW_BACKFILL_DAYS, DEFAULT_API_FLOW_BACKFILL_DAYS);
-  const from = utcDay(Date.parse(ctx.nowIso) - window * MS_PER_DAY);
-  const stored = ctx.storedFlowDays ? await ctx.storedFlowDays(metricOf(ctx, name, params)) : new Set<string>();
-  const ok = (d: string) => since === null || d >= since;
-  const missing: string[] = [];
-  for (let d = from; d <= yesterday; d = addDays(d, 1)) if (ok(d) && !stored.has(d)) missing.push(d);
-  const revision = [-2, -1, 0].map((k) => addDays(yesterday, k)).filter(ok);
-  const all = [...new Set([...missing, ...revision])].sort();
-  if (all.length === 0) throw new Error(`no completed day to scan: since ${since} is after yesterday (${yesterday})`);
-  const cap = (params.max_scan_days as number | undefined) ?? DEFAULT_MAX_SCAN_DAYS;
-  const days = all.slice(0, cap);
-  const chosen = new Set(days);
-  return { days, remainingMissing: missing.filter((d) => !chosen.has(d)).length };
+function planDays(ctx: SourceContext, name: string, params: Record<string, unknown>): Promise<DayPlan> {
+  return planFlowDays(ctx, metricOf(ctx, name, params), {
+    since: typeof params.since === 'string' ? params.since : null,
+    maxScanDays: (params.max_scan_days as number | undefined) ?? DEFAULT_MAX_SCAN_DAYS,
+  });
 }
 
 // ---- warnings ----------------------------------------------------------------------------------------------------------

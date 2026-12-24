@@ -5,11 +5,11 @@ import { base58Encode } from '../../prices/offchainMethods.js';
 import { closedDays, dayStartMs } from '../solana/boundary.js';
 import { decodeAmmGlobalConfig, decodeBuybackVault, decodeGlobal, lamportBalances, parseClaimEvents, SOL_MINT, sweepBuybackAmounts, USDC_MINT } from '../solana/pumpDecode.js';
 import { accountKeysOf, solanaReader, type Boundary, type SolanaAccountData, type SolanaFullTx, type SolanaReader } from '../solana/reader.js';
+import { metricOf } from '../dayPlan.js';
 import { addDays, observationDays } from '../time.js';
 import { DEFAULT_SOL_RPC_ENV, solanaRpcUrl } from '../transport/solana.js';
 import type { AdapterWarning, DailyPoint, SourceContext, SourceValue } from '../types.js';
 import { intIn } from './dates.js';
-import { metricOf } from './pool.js';
 import type { AdapterDef, AdapterValidateContext } from './registry.js';
 import { dailyMeanChainPrice } from './solana.js';
 
