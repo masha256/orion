@@ -41,7 +41,13 @@ export function rpcChainReader(rpc: RpcTransport, chainId: number, opts: { chunk
     async blockAt(tsSec) {
       const hit = found.get(tsSec);
       if (hit) return hit;
-      latest ??= rpc.latestBlock();
+      // A failed head read is not kept, so the next block search reads it again.
+      if (!latest) {
+        latest = rpc.latestBlock();
+        latest.catch(() => {
+          latest = null;
+        });
+      }
       const head = await latest;
       // Anchor on the found block closest in time to the target (the head when none is known yet).
       let anchor = head;

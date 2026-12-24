@@ -1,11 +1,20 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { parseAbi, toFunctionSelector } from 'viem';
 import { describe, expect, it } from 'vitest';
+import { parseAssetYaml } from '../../src/config/load.js';
+import { listAnomalies } from '../../src/db/anomalies.js';
+import type { Db } from '../../src/db/connection.js';
+import { listActiveProvenance } from '../../src/db/observations.js';
 import type { EventSumSlice } from '../../src/ingest/adapters/eventSum.js';
 import { getAdapter } from '../../src/ingest/adapters/registry.js';
+import { fetchAsset } from '../../src/ingest/run.js';
 import type { SourceContext, SourceValue } from '../../src/ingest/types.js';
 import { ADAPTER_SOURCE_TYPES } from '../../src/report/sourceTypes.js';
 import { OrionError } from '../../src/types.js';
 import { ADAPTER_ENDPOINTS } from '../../tools/sources-register/generate.js';
+import { useTestDb } from '../helpers/db.js';
+import { harness } from '../helpers/fetchHarness.js';
 import {
   ARB, BASE, claimLog, CONVEX, eventSumParams, FX_FILES, fxDay, NEW_MARKET, OLD_MARKET, rawClaims, readmeDay, REFS, TAIL, votemarketWorld,
   type FxDay, type FxFile, type RawClaim, type VoteWorld, type WorldOptions,
@@ -114,6 +123,7 @@ describe('chain.event_sum', () => {
     const world = december();
     const s = await run(world);
     expect(days(s)).toEqual([D17, D18]);
+    for (const p of s.points) expect(p.coverage).toEqual(p.slice);
     expect(s.token).toBeUndefined();
     expect(s.warnings).toBeUndefined();
     expect(s.detail).toBe('Votemarket v2 claims USD, net of fee (on-chain hour prices), chains 42161, days 2026-12-17..2026-12-18 (2); remaining_missing: 0');
@@ -190,7 +200,11 @@ describe('chain.event_sum', () => {
     const first = await run(december((_d17, d18) => void d18.logs.push(at(534305759, 0))));
     expect([claims(first, D17), claims(first, D18)]).toEqual([[169, String(crv17)], [8, String(crv18 + 10n ** 18n)]]);
     // One block earlier (23:59:59Z) it is day 17's.
-    const last = await run(december((_d17, d18) => void d18.logs.push(at(534305758, 0))));
+    const last = await run(december((d17) => {
+      d17.block_timestamps['534305758'] = Date.parse('2026-12-17T23:59:59Z') / 1000;
+      d17.campaigns[`${NEW_MARKET}|2131`] = fxDay('arb-2026-12-18.json').campaigns[`${NEW_MARKET}|2131`]!;
+      d17.logs.push(at(534305758, 0));
+    }));
     expect([claims(last, D17), claims(last, D18)]).toEqual([[170, String(crv17 + 10n ** 18n)], [7, String(crv18)]]);
   });
 
@@ -221,7 +235,7 @@ describe('chain.event_sum', () => {
     expect(out).toHaveLength(2);
     const usd = (Number(sum(out)) / 1e18) * 0.12855;
     const slice = sliceOf(s, D18);
-    expect(slice.nonHolder).toEqual([{ account: VOTER, claims: 2, usd: expect.closeTo(usd, 8) }]);
+    expect(slice.nonHolder).toEqual([{ account: VOTER, claims: 2, usd: expect.closeTo(usd, 8), rawByToken: { [REFS.CRV]: String(sum(out)) } }]);
     expect(slice.byRef[REFS.CRV]).toMatchObject({ raw: String(sum(crv) - sum(out)), claims: 4 });
     expect(slice.markets.arb!.counted).toBe(5);
     expect(point(s, D18).value).toBeCloseTo(((Number(sum(crv)) - Number(sum(out))) / 1e18) * 0.12855 + 10.910934 * 0.999522, 6);
@@ -234,6 +248,34 @@ describe('chain.event_sum', () => {
     expect(world.state.filter((c) => c.fn === 'balanceOfAt').map((c) => c.args.join('|')).sort()).toEqual(
       [`${VOTER}|26395134`, `${VOTER}|26445400`, `${VOTER}|26495643`, `${VOTER}|26545882`, `${VOTER}|26596070`, `${VOTER}|26646332`, '0x4ffc5f22770ab6046c8d66dabae3a9cd1e7a03e7|26646332'].sort(),
     );
+  });
+
+  it('a zero-veCRV account\'s unpriced claims are kept raw by token, and an unlisted one still warns', async () => {
+    const token = '0x00000000000000000000000000000000000000aa';
+    const s = await run(only18((d) => {
+      d.ve_balances[`${VOTER}|1794441600`] = '0';
+      d.ve_balances[`${VOTER}|1795046400`] = '0';
+      d.campaigns[`${NEW_MARKET}|2131`]!.rewardToken = token; // both of campaign 2131's claims, by that voter at those epochs
+      d.native_tokens[token] = '0x0000000000000000000000000000000000000000';
+    }));
+    const raw = String(sum(rawClaims(fxDay('arb-2026-12-18.json')).filter((c) => c.id === 2131n)));
+    const slice = sliceOf(s, D18);
+    expect(slice.nonHolder).toEqual([{ account: VOTER, claims: 2, usd: 0, rawByToken: { [`eip155:42161/${token}`]: raw } }]);
+    expect(slice.unpriced).toEqual({}); // only claims that would have counted
+    expect(s.warnings!.map((w) => w.dedupeKey)).toEqual([`event_sum:token_unlisted:42161:${token}`, `event_sum:non_holder_claim:${VOTER}`]);
+    expect(s.warnings![0]!.detail).toEqual({ chain: ARB, token, ref: null, days: [{ day: D18, raw, claims: 2 }] });
+  });
+
+  it('an unlisted token only an excluded account claimed warns and stays out of `unpriced`', async () => {
+    // OUSD on 2026-12-17: Convex alone claimed it.
+    const params = eventSumParams(D17);
+    params.price_refs = params.price_refs.filter((r) => r !== REFS.OUSD);
+    const s = await run(december(undefined, { params }));
+    const token = Object.entries(fxDay('arb-2026-12-17.json').native_tokens).find(([, native]) => `eip155:1/${native}` === REFS.OUSD)![0];
+    expect(s.warnings).toEqual([{ dedupeKey: `event_sum:token_unlisted:42161:${token}`, detail: { chain: ARB, token, ref: REFS.OUSD, days: [{ day: D17, raw: '37732313051358543306', claims: 2 }] } }]);
+    expect(sliceOf(s, D17).unpriced[REFS.OUSD]).toBeUndefined();
+    expect(sliceOf(s, D17).excluded[CONVEX]!.rawByToken[REFS.OUSD]).toBe('37732313051358543306');
+    near(point(s, D17).value, 36_562.11);
   });
 
   it('without holder_check no account is asked for its veCRV', async () => {
@@ -297,14 +339,46 @@ describe('chain.event_sum', () => {
   });
 
   describe('a day that cannot be read in full', () => {
-    /** Day 17 is written, day 18 is not; the detail says why. */
+    /** Day 17 is written, day 18 is not; the detail and the one warning say why. */
     const fails18 = async (world: VoteWorld, why: RegExp) => {
       const s = await run(world);
       expect(days(s)).toEqual([D17]);
       near(point(s, D17).value, 36_562.11);
       expect(s.detail).toMatch(/days 2026-12-17 \(1\); remaining_missing: 0; failed, not written: 2026-12-18: /);
       expect(s.detail).toMatch(why);
+      expect(s.warnings).toEqual([{ dedupeKey: 'event_sum:day_failed', detail: { days: [{ day: D18, reason: expect.stringMatching(why) }] } }]);
     };
+
+    it('the day_failed warning gives the reason of every failed day, past the detail\'s five', async () => {
+      const world = only18(undefined, { params: eventSumParams() });
+      const bad = range('2026-12-09', 7);
+      const rpc = world.rpcs.get(ARB)!;
+      const { getLogs } = rpc;
+      rpc.getLogs = async (q) => {
+        const day = new Date(rpc.timestampOf(q.fromBlock) * 1000).toISOString().slice(0, 10);
+        if (bad.includes(day)) throw new Error(`logs of ${day} refused`);
+        return getLogs!(q);
+      };
+      const s = await run(world, world.ctx({ backfillDays: 10, explicitBackfill: true }));
+      expect(days(s)).toEqual(['2026-12-16', D17, D18]);
+      expect(s.warnings).toEqual([{ dedupeKey: 'event_sum:day_failed', detail: { days: bad.map((day) => ({ day, reason: `market arb (chain 42161): logs of ${day} refused` })) } }]);
+      expect(s.detail).toMatch(/logs of 2026-12-13 refused; and 2 more days: 2026-12-14, 2026-12-15$/);
+    });
+
+    it.each([[ARB, /market arb \(chain 42161\): head read failed/], [1, /holder check \(chain 1\): head read failed/]])('one failed head read on chain %i fails only its own day', async (chain, why) => {
+      const world = december();
+      const rpc = world.rpcs.get(chain)!;
+      const { latestBlock } = rpc;
+      let failures = 1;
+      rpc.latestBlock = async () => {
+        if (failures-- > 0) throw new Error('head read failed');
+        return latestBlock();
+      };
+      const s = await run(world);
+      expect(days(s)).toEqual([D18]);
+      near(point(s, D18).value, 947.35);
+      expect(s.warnings).toEqual([{ dedupeKey: 'event_sum:day_failed', detail: { days: [{ day: D17, reason: expect.stringMatching(why) }] } }]);
+    });
 
     it('missing price hour fails only its day', async () => {
       await fails18(december(undefined, { noPrice: (ref, ms) => ref === REFS.CRV && ms === Date.parse('2026-12-18T08:00:00Z') }), new RegExp(`${REFS.CRV}.*2026-12-18T08:00:00.000Z`));
@@ -374,10 +448,8 @@ describe('chain.event_sum', () => {
     const empty = (over: Partial<WorldOptions> = {}) => only18((d) => void (d.logs = []), over);
     const world = empty();
     const s = await run(world);
-    expect(s.points).toEqual([{
-      day: D18, value: 0,
-      slice: { markets: { arb: { blocks: ['534305759', '534615589'], logs: 0, counted: 0 } }, byRef: {}, excluded: {}, nonHolder: [], unpriced: {}, feeUsd: 0, overBudget: [] },
-    }]);
+    const slice = { markets: { arb: { blocks: ['534305759', '534615589'], logs: 0, counted: 0 } }, byRef: {}, excluded: {}, nonHolder: [], unpriced: {}, feeUsd: 0, overBudget: [] };
+    expect(s.points).toEqual([{ day: D18, value: 0, slice, coverage: slice }]);
     expect(world.state.map((c) => [c.fn, c.address, c.block])).toEqual([['campaignCount', NEW_MARKET, 534615588n], ['campaignCount', OLD_MARKET, 534615588n]]);
     expect(toFunctionSelector(parseAbi(['function campaignCount() view returns (uint256)'])[0])).toBe('0x7274e30d');
     await expect(run(empty({ revert: (c) => c.address === NEW_MARKET }))).rejects.toThrow(new RegExp(`${NEW_MARKET} campaignCount`));
@@ -476,5 +548,48 @@ describe('chain.event_sum', () => {
     // Two markets on one chain are one endpoint.
     const [arb] = eventSumParams().markets;
     expect(ADAPTER_ENDPOINTS[NAME]!({ ...eventSumParams(), markets: [arb, { ...arb, id: 'b' }] }, undefined as never)).toHaveLength(2);
+  });
+});
+
+/** Through fetchAsset and the series writer (Postgres test DB): what a stored row carries, and which anomalies are raised. */
+describe('chain.event_sum in a fetch', () => {
+  const testDb = useTestDb();
+  const FIXTURE = readFileSync(join(import.meta.dirname, '..', 'fixtures', 'hype.yaml'), 'utf8');
+  const LINE = 'source: { type: defillama, slug: hyperliquid, data_type: dailyHoldersRevenue }';
+  const FLOW = 'flow_usd.buyback';
+  const fetchWith = async (world: VoteWorld, db: Db) => {
+    if (!FIXTURE.includes(LINE)) throw new Error('the fixture no longer has the line this test edits');
+    const loaded = parseAssetYaml(FIXTURE.replace(LINE, `source: { type: adapter, name: ${NAME}, params: ${JSON.stringify(world.params)} }`), world.prices);
+    const env = { ORION_ETH_RPC_URL: 'http://eth.test', ORION_ARB_RPC_URL: 'http://arb.test' };
+    const h = harness(db, { loaded: { ...loaded, prices: world.prices }, now: new Date('2026-12-19T03:00:00.000Z'), env, price: world.price });
+    h.deps.rpcFactory = (_url, chainId) => world.rpcs.get(chainId)!;
+    const r = await fetchAsset(h.db, h.loaded, h.deps.now(), h.deps);
+    return { r, source: r.sources.find((x) => x.sourceId === `adapter:${NAME}`)! };
+  };
+
+  it('a stored row carries the day\'s breakdown in its coverage', async () => {
+    const db = testDb();
+    const { source } = await fetchWith(december(), db);
+    expect(source).toMatchObject({ status: 'ok', metricsWritten: [FLOW], conflicts: [] });
+    const rows = await listActiveProvenance(db, 'hype', [FLOW]);
+    expect(rows.map((r) => r.observedAt)).toEqual(['2026-12-18T00:00:00.000Z', '2026-12-19T00:00:00.000Z']);
+    const s = await run(december());
+    expect(rows.map((r) => r.coverage)).toEqual(s.points.map((p) => p.slice));
+    const stored = rows[0]!.coverage as unknown as EventSumSlice;
+    expect(stored.byRef[REFS.USDC]).toEqual({ raw: '19655543467', usd: expect.closeTo(19_655.543467 * 0.999562, 6), claims: 47 });
+    expect(stored.excluded[CONVEX]).toMatchObject({ reason: 'Convex VoterProxy', claims: 47, rawByToken: { [REFS.USDC]: '24903379250' } });
+    expect(stored.unpriced[TAIL.USD3]).toEqual({ raw: '2013190640', claims: 1, known: true });
+    near(stored.feeUsd, 1_523.42);
+  });
+
+  it('a failed day raises its anomaly though every good day is unchanged', async () => {
+    const db = testDb();
+    expect((await fetchWith(december(), db)).r.anomalies).toEqual([]);
+    const second = await fetchWith(december(undefined, { revert: (c) => c.fn === 'getPeriodPerCampaign' && c.block === 534615588n }), db);
+    expect(second.source).toMatchObject({ status: 'ok', metricsWritten: [] });
+    const anomalies = await listAnomalies(db, { assetId: 'hype' });
+    expect(anomalies.map((a) => [a.kind, a.severity, a.metricKey, a.dedupeKey, a.detail])).toEqual([
+      ['cross_check_mismatch', 'advisory', FLOW, 'event_sum:day_failed', { days: [{ day: D18, reason: expect.stringMatching(/getPeriodPerCampaign\(2131, 1794441600\) reverted/) }] }],
+    ]);
   });
 });

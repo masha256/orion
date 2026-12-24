@@ -164,10 +164,23 @@ export interface VoteWorld {
   state: StateCall[];
   logQueries: (RawLogQuery & { chain: number })[];
   priceReads: { ref: string; from: string; to: string }[];
+  /** The prices.yaml entries of `price_refs`, and a ref's price at an hour. */
+  prices: Map<string, PriceEntry>;
+  price: (ref: string, hourMs: number) => number;
   ctx(over?: Partial<SourceContext> & { stored?: string[] }): SourceContext;
 }
 
-/** Timestamps through the known (block, second) points: linear between them, `blockSec` outside. */
+/** Decimals of the priced refs no fixture claim pays (USDT: read on chain, README "Verifications"; crvUSD: prices.yaml). */
+const NOT_IN_README: Record<string, number> = { [REFS.USDT]: 6, [REFS.crvUSD]: 18 };
+
+/** A block's captured timestamp: a claim block's, or the day's first or end block's; any other block throws. */
+export function capturedTs(d: FxDay, block: string): number {
+  const ts = d.block_timestamps[block] ?? { [d.blocks.s]: d.blocks.s_ts, [d.blocks.e]: d.blocks.e_ts }[block];
+  if (ts === undefined) throw new Error(`${d.day} chain ${d.chain_id}: no timestamp for block ${block}: set it in block_timestamps`);
+  return ts;
+}
+
+/** Timestamps through the known (block, second) points, for the block search's probes: linear between them, `blockSec` outside. */
 function clock(points: Map<number, number>, blockSec: number): (n: number) => number {
   const known = [...points].sort((a, b) => a[0] - b[0]);
   return (n) => {
@@ -196,10 +209,9 @@ export function votemarketWorld(o: WorldOptions): VoteWorld {
     const points = new Map<number, number>();
     for (const d of days) {
       points.set(d.blocks.s - 1, sec(d.day) - 1);
-      points.set(d.blocks.s, d.blocks.s_ts);
-      for (const [b, ts] of Object.entries(d.block_timestamps)) points.set(Number(b), ts);
       points.set(d.blocks.e - 1, sec(d.day) + DAY_SEC - 1);
-      points.set(d.blocks.e, d.blocks.e_ts);
+      for (const b of [d.blocks.s, d.blocks.e, ...Object.keys(d.block_timestamps)]) points.set(Number(b), capturedTs(d, String(b)));
+      for (const l of d.logs) capturedTs(d, l.blockNumber); // a claim is never served from an interpolated block
     }
     if (chain === 1) {
       for (const [epoch, b] of o.days.flatMap((d) => Object.entries(d.eth_epoch_blocks))) {
@@ -266,19 +278,30 @@ export function votemarketWorld(o: WorldOptions): VoteWorld {
 
   const readme = new Map<string, ReadmeRef>();
   for (const file of FX_FILES) for (const [r, row] of readmeDay(file).refs) readme.set(`${fxDay(file).day}|${r}`, row);
-  const anyRow = (r: string) => [...readme].find(([k]) => k.endsWith(`|${r}`))?.[1];
-  const price = o.price ?? ((r: string, ms: number) => readme.get(`${new Date(ms).toISOString().slice(0, 10)}|${r}`)?.price ?? 1);
-  const entry = (r: string): PriceEntry => ({ ref: r, symbol: 'T', decimals: anyRow(r)?.decimals ?? 18 }) as PriceEntry;
+  const price = o.price ?? ((r: string, ms: number): number => {
+    const day = new Date(ms).toISOString().slice(0, 10);
+    const row = readme.get(`${day}|${r}`);
+    if (!row) throw new Error(`the README has no price of ${r} on ${day}: give the world one (WorldOptions.price)`);
+    return row.price;
+  });
+  const decimals = (r: string): number => {
+    const d = NOT_IN_README[r] ?? [...readme].find(([k]) => k.endsWith(`|${r}`))?.[1].decimals;
+    if (d === undefined) throw new Error(`neither the README nor NOT_IN_README has the decimals of ${r}`);
+    return d;
+  };
+  const feed = { kind: 'chainlink', feed: '0x0000000000000000000000000000000000000001' } as const; // never read: prices come from `price`
+  const entry = (r: string): PriceEntry => ({ ref: r, symbol: 'T', decimals: decimals(r), chain: 'eip155:1', validFrom: '2026-01-01', primary: feed, check: { ...feed, tolerancePct: 1, consecutive: 1 } });
+  const prices = new Map(o.params.price_refs.map((r) => [r, entry(r)]));
 
   return {
-    params: o.params, rpcs, state, logQueries, priceReads,
+    params: o.params, rpcs, state, logQueries, priceReads, prices, price,
     ctx({ stored, ...over } = {}) {
       const asset = { id: 'crv', contracts: {}, ingest: { chain_id: 1, backfill_days: 100 }, metrics: { [METRIC]: { type: 'flow', source: { type: 'adapter', name: 'chain.event_sum', params: o.params } } } };
       return sourceCtx({
         asset: asset as unknown as SourceContext['asset'],
         nowIso: o.nowIso,
         rpcFor: (chain) => rpcs.get(chain) ?? (() => { throw new Error(`the world has no chain ${chain}`); })(),
-        prices: new Map(o.params.price_refs.map((r) => [r, entry(r)])),
+        prices,
         chainHourPrices: async (r, fromMs, toMs) => {
           priceReads.push({ ref: r, from: new Date(fromMs).toISOString(), to: new Date(toMs).toISOString() });
           const out = new Map<number, number>();
@@ -315,7 +338,7 @@ export function rawClaims(d: FxDay): RawClaim[] {
     return {
       contract: l.address, id, account: `0x${l.topics[2]!.slice(26)}`, amount: dataWord(l.data, 0), fee: dataWord(l.data, 1), epoch: dataWord(l.data, 2), token,
       ref: STATIC[`eip155:${d.chain_id}/${token}`] ?? (native !== undefined && BigInt(native) !== 0n ? `eip155:1/${native}` : null),
-      hourMs: Math.floor((d.block_timestamps[l.blockNumber] ?? d.blocks.s_ts) / 3600) * HOUR_MS,
+      hourMs: Math.floor(capturedTs(d, l.blockNumber) / 3600) * HOUR_MS,
     };
   });
 }

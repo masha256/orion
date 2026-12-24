@@ -27,8 +27,8 @@ import type { AdapterDef } from './registry.js';
  *
  * A day is written whole or not at all: any failed or reverted read, an undecodable log, a scanned contract that does not
  * answer `campaignCount()` (else no logs would read as a real 0) or a priced claim without its hour's price fails it.
- * The other days are still written, the detail naming the failed ones with their reasons, and a later run reads them
- * again as missing days. A run with no whole day throws.
+ * The other days are still written; the `event_sum:day_failed` warning gives every failed day's reason (the detail the
+ * first few), and a later run reads them again as missing days. A run with no whole day throws.
  *
  * Days per run: dayPlan.ts, never before the earliest market `since`; at most `max_scan_days` (default 7) except on an
  * explicit backfill, which reads its whole window (Phase 3 R6 Ruling R22). Campaign tokens, token refs and block times are
@@ -41,15 +41,15 @@ const MS_PER_HOUR = 3_600_000;
 /** Failed days whose reasons the detail spells out; the rest are named only. */
 const MAX_REASONS = 5;
 
-/** The stored detail of one day; on-chain integers as decimal strings. */
+/** One day's breakdown, stored as its row's `coverage` (the slice itself is kept only as a digest); on-chain integers as decimal strings. */
 export type EventSumSlice = {
   /** By market id: its blocks [first, end), the claims read there and how many of them count in the day's value. */
   markets: Record<string, { blocks: [string, string]; logs: number; counted: number }>;
   byRef: Record<string, { raw: string; usd: number; claims: number }>;
   /** By account; `usd` covers its priced tokens, `rawByToken` (Ethereum ref, else the market chain's) all of them. */
   excluded: Record<string, { reason: string; claims: number; usd: number; rawByToken: Record<string, string> }>;
-  nonHolder: { account: string; claims: number; usd: number }[];
-  /** By Ethereum ref, or the market chain's token ref when unmapped. */
+  nonHolder: { account: string; claims: number; usd: number; rawByToken: Record<string, string> }[];
+  /** The claims skipped for want of a price, by Ethereum ref, or the market chain's token ref when unmapped. */
   unpriced: Record<string, { raw: string; claims: number; known: boolean }>;
   /** The platform fee on the counted claims. */
   feeUsd: number;
@@ -258,24 +258,23 @@ class EventSumRun {
     const usd = await this.valuer(day, claims);
     const tokenKey = (c: Claim) => c.ref ?? `eip155:${c.chain}/${c.token}`;
     const isKnown = (c: Claim) => c.ref !== null && p.known_unpriced.includes(c.ref);
+    const rawByToken = (list: Claim[]) => Object.fromEntries([...groupBy(list, tokenKey)].map(([t, l]) => [t, String(sumOf(l, 'amount'))]));
 
     const slice: EventSumSlice = {
       markets,
       byRef: Object.fromEntries([...groupBy(counted, (c) => c.ref!)].map(([ref, list]) => [ref, { raw: String(sumOf(list, 'amount')), usd: usd(list, 'amount'), claims: list.length }])),
       excluded: Object.fromEntries(
-        [...groupBy(excluded, (c) => c.account)].map(([account, list]) => [
-          account,
-          { reason: reasons.get(account)!, claims: list.length, usd: usd(list, 'amount'), rawByToken: Object.fromEntries([...groupBy(list, tokenKey)].map(([t, l]) => [t, String(sumOf(l, 'amount'))])) },
-        ]),
+        [...groupBy(excluded, (c) => c.account)].map(([account, list]) => [account, { reason: reasons.get(account)!, claims: list.length, usd: usd(list, 'amount'), rawByToken: rawByToken(list) }]),
       ),
-      nonHolder: [...groupBy(voters.filter(isZero), (c) => c.account)].map(([account, list]) => ({ account, claims: list.length, usd: usd(list, 'amount') })),
+      nonHolder: [...groupBy(voters.filter(isZero), (c) => c.account)].map(([account, list]) => ({ account, claims: list.length, usd: usd(list, 'amount'), rawByToken: rawByToken(list) })),
       unpriced: Object.fromEntries([...groupBy(skipped, tokenKey)].map(([t, list]) => [t, { raw: String(sumOf(list, 'amount')), claims: list.length, known: isKnown(list[0]!) }])),
       feeUsd: usd(counted, 'fee'),
       overBudget: overBudget.map(({ chain: _chain, ...o }) => o),
     };
 
     const warnings: DayWarning[] = [
-      ...[...groupBy(skipped.filter((c) => !isKnown(c)), (c) => `${c.chain}:${c.token}`)].map(([key, list]) => ({
+      // Every claim of the token, whoever made it: the prompt to curate a ref does not depend on the claimer.
+      ...[...groupBy(claims.filter((c) => !this.isPriced(c) && !isKnown(c)), (c) => `${c.chain}:${c.token}`)].map(([key, list]) => ({
         key: `event_sum:token_unlisted:${key}`, detail: { chain: list[0]!.chain, token: list[0]!.token, ref: list[0]!.ref }, perDay: { raw: String(sumOf(list, 'amount')), claims: list.length },
       })),
       ...slice.nonHolder.map((n) => ({ key: `event_sum:non_holder_claim:${n.account}`, detail: { account: n.account, voting_escrow: p.holder_check!.voting_escrow }, perDay: { claims: n.claims, usd: n.usd } })),
@@ -331,13 +330,14 @@ async function eventSum(ctx: SourceContext, params: Record<string, unknown>): Pr
   for (const day of plan.days) {
     try {
       const d = await run.day(day);
-      points.push({ day, value: d.value, slice: d.slice });
+      points.push({ day, value: d.value, slice: d.slice, coverage: d.slice });
       for (const w of d.warnings) warnings.add(w.key, day, w.detail, w.perDay);
     } catch (err) {
       failures.push({ day, why: err instanceof Error ? err.message : String(err) });
     }
   }
   if (points.length === 0) throw new Error(`no day could be read in full: ${failureText(failures)}`);
+  for (const f of failures) warnings.add('event_sum:day_failed', f.day, {}, { reason: f.why });
 
   const ws = warnings.list();
   const chains = [...new Set(p.markets.map((m) => m.chain_id))].join('+');

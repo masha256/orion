@@ -542,6 +542,22 @@ describe('poolscan rpcChainReader (over RpcTransport)', () => {
     expect(await reader.blockAt(1_700_000_000 + 2 * 700_000)).toEqual({ number: 700_000n, timestamp: 1_700_000_000 + 2 * 700_000 });
   });
 
+  it('a failed head read is not kept: the next blockAt reads the head again, once', async () => {
+    const rpc = fakeRpc({ genesisTs: 1_700_000_000, latest: 1_000_000n, blockTimeSec: 2 });
+    const { latestBlock } = rpc;
+    let heads = 0;
+    rpc.latestBlock = async () => {
+      heads++;
+      if (heads === 1) throw new Error('head read failed');
+      return latestBlock();
+    };
+    const reader = rpcChainReader(rpc, 8453);
+    await expect(reader.blockAt(1_700_000_010)).rejects.toThrow('head read failed');
+    expect(await reader.blockAt(1_700_000_010)).toEqual({ number: 5n, timestamp: 1_700_000_010 });
+    expect(await reader.blockAt(1_700_000_020)).toEqual({ number: 10n, timestamp: 1_700_000_020 });
+    expect(heads).toBe(2);
+  });
+
   it('logs pass the address list and topic0 to getLogs', async () => {
     const vrm = '0x1085b4f49dc776a04a9467b57c271fe4c157789a';
     const log = { address: vrm, topics: [FEES_COLLECTED_TOPIC, pad('0x01'), pad('0x02')], data: pad('0x05'), logIndex: 0, blockNumber: 7n };
