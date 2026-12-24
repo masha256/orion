@@ -28,6 +28,9 @@ fetches, the runs, the purge and backfill rehearsals) are the controller's; this
 | `r6_acceptance.py <rows json> <dl-devref json> <FROM..TO> [--usdc-scan <json>] [--json]` | DEV-ONLY, offline (saved files only): per day and over the window, PUMP's six lines vs the scoping figures (curve, Mayhem reserved drop, Terminal's SOL part; app USDC and sweeps; PumpSwap as reference only) and DefiLlama's children, coverage of DefiLlama's parent total, the burn vs the buyback halves; the PumpSwap USDC line vs a fresh AT8Sy scan when given. Reports every gap, never fails on one; exit 1 only when a line (or `flow_usd.buyback`) misses a day on or after its `started`. `--print-sql` prints the sql-ro export the rows file is. |
 | `r6-allowlist.json` | The R6 gate (Task 10, RET-273): PUMP only, the 219 exact paths the prod-copy proof's PUMP flatdiffs showed (old orion-2026.12.07.1 vs the branch before and after the backfill + purge, D 2026-12-06 and D-91), one entry each with its reason (no wildcard, so no two overlap); config strings value-pinned where the proof's value is today's config, removals pinned absent, numbers unbounded (the copy held only 2026-12-01..07, so revenue at D was null there: the stage table Mike signs is the check). The 12 other assets have no entry (0 diffs in the proof). |
 | `test_r6.py` | All of the above, on synthetic inputs built in the test: the acceptance tables and their one failure (a missing line-day), the checks (queries, `--backfill-days`, `started` days against assets/pump.yaml), the backfill script in `--fake` mode (happy path in order prices -> lines -> burn -> verify -> purge, `--keep-burn-history`, reruns, every STOP, nothing purged after one), and the allowlist against the proof's PUMP reports in `fixtures/r6/` (every recorded PUMP diff allowed, every entry used, pins fail closed, nothing allowed for the 12 others). `python3 -m unittest tools/phase3-proof/test_r6.py` |
+| `r7-backfill.sh <stage\|prod> [--check] [--fake <dir>]`, `r7_check.py` | Phase 3 R7's history step on an env already on the R7 release, right after a nightly (docs/ops/deploy.md "Phase 3 R7 release" steps 3-4): the ten refs' price hours, then CRV's claims backfill in windows of 30, 60, 91, 120, 150, 190 days, each waited for and its days counted, then the go/no-go (91 consecutive days). `--check` runs only the go/no-go. It never purges. Sources r3-lib.sh. |
+| `r7_weekly.py sql\|claims\|check` | DEV-ONLY, offline (saved files only): CRV's stored vote-incentive days against the scoping's per-claim file (raw amounts, zero tolerance), the weekly dollar table, the 91- and 182-day sums, the 90% priced-share gate and the decimals check (section "R7" below). |
+| `test_r7.py`, `test_r7_weekly.py` | The script in `--fake` mode (order, reruns, every STOP, GO and NO-GO), the deploy block's paths and verbs, and the proof table on hand-made inputs (each kind of missing data, one-unit mismatches, the 0x5e5c rule). `python3 -m unittest tools/phase3-proof/test_r7.py`, and the same for `test_r7_weekly.py` |
 
 ## Paths
 
@@ -370,6 +373,44 @@ adapter's DefiLlama `history` param and `flow_usd.llama_revenue`. Its first fetc
 (the cursor was purged with the rows). A `--backfill-days` run of the burn pair on it would refill the purged burn days
 from DefiLlama; routine runs don't, since they read only the last 7 days, all on chain. The six revenue metrics' rows stay
 (the old config does not read them). Rolling forward again: run `r6-backfill.sh` again; it purges what came back.
+
+## R7 (CRV vote incentives on chain): history and proof table
+
+`r7-backfill.sh` runs after the deploy, on the day of a finished nightly; the order, the timing and what CRV shows
+meanwhile are in docs/ops/deploy.md "Phase 3 R7 release". A window whose days are all stored queues nothing, so a rerun
+resumes at the first incomplete one. In `--fake` mode the ten refs become the word `refs` in the file name (the slug would
+be too long); `commands.log` has the full calls.
+
+`r7_weekly.py` is the last gate before the published figure changes. Its inputs, all saved files:
+
+- **rows**: `r7_weekly.py sql <FROM..TO>` prints the `sql-ro` query (`data show` prints no `coverage`). Export about 65 days
+  a file (an estimate, not measured): a reply cut at 1 MB is not valid JSON and is refused.
+- **claims, tokens**: `claims_decoded_W0m30_to_head.json` and `tokens.json` in
+  `~/.hermes/profiles/raymond/workspace/orion/phase3-r7-scoping/raw/a-votemarket/` (read there, never copied here).
+- **prices**: one DEV-ONLY price per token, `{"prices": {"<ref>": <usd>}}`. From the scoping's weekly points (their mean):
+
+```bash
+S=~/.hermes/profiles/raymond/workspace/orion/phase3-r7-scoping/raw/a-votemarket
+jq '{_label: "DEV-ONLY: mean of the weekly points", prices: (.prices | with_entries(
+      .key |= (sub("^ethereum:"; "eip155:1/") | sub("^arbitrum:"; "eip155:42161/") | sub("^base:"; "eip155:8453/"))
+      | .value |= (.prices | map(.[1]) | add / length)))}' $S/devonly_prices_llama.json > prices.json
+python3 tools/phase3-proof/r7_weekly.py check 2026-06-18..<yesterday> --rows rows-1.json rows-2.json rows-3.json \
+  --claims $S/claims_decoded_W0m30_to_head.json --tokens $S/tokens.json --prices prices.json
+```
+
+AZND has no price in that file: the check fails naming it, if the rows hold it, until one is added by hand.
+
+- **What the claims file covers**: `0x8c2c` on Arbitrum and Base, whole days 2026-05-20..2026-12-22 (`r7_weekly.py claims`
+  prints it). Later days are listed as not compared. Its first and last days are partial, so they are not used.
+- **`0x5e5c` is not in it.** Its claims in the scoping window all paid CJPY, which Orion does not price. On a day whose row
+  shows claims read on `0x5e5c`, a CJPY amount above the claims file's is listed as "explained only by 0x5e5c, not verified"
+  and named again in the result line. Any other token, a shortfall, or a different claim count on the other two markets
+  is a mismatch.
+- **The dollar columns do not decide.** The scoping's side is its own per-claim dollars, without Convex and without the
+  tokens Orion does not price (`weekly_26w.json`'s claimed column holds both, so it is not comparable). A week outside
+  +/-5% is flagged to be explained.
+- **It fails** on any missing day, breakdown, market, price or decimals, any mismatch, a priced share below 90%, a window
+  shorter than 182 days, or when no day could be compared. Exit 2: an input is not what it should be.
 
 ## Run (controller)
 

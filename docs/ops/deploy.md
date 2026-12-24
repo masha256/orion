@@ -1485,6 +1485,139 @@ on it would refill the purged burn days from DefiLlama. Routine runs don't, sinc
 revenue lines' rows stay (the old config does not read them). Rolling forward again: run step 3 again; it purges what
 came back.
 
+## Phase 3 R7 release
+
+The release that carries Phase 3 R7, CRV vote incentives on chain (`ret-23-crv-vote-incentives`; spec
+`docs/superpowers/specs/2026-12-23-orion-phase3-r7-crv-vote-incentives-design.md`, plan
+`docs/superpowers/plans/2026-12-23-orion-phase3-r7-crv-vote-incentives.md`): CRV's below-the-line `vote_incentives` read
+from Votemarket claims (`flow_usd.vote_incentives`, `chain.event_sum`), ten new Ethereum price refs (USDC, USDT, DOLA,
+WFRAX, YB, ALCX, USG, frxUSD, SDT, OUSD), and llama.box's `vote_incentive_run_rate_usd` retired and purged. **No
+migration**, no new orion-remote verb (no `orion-host.sh` re-run).
+
+**Read first: CRV is blank until 91 days are stored.** CRV's holder flow and the yields built on it are blank (`n/a`, never
+fees only) until 91 consecutive days of `flow_usd.vote_incentives` are stored. The full report is published with the
+**nightly report** only: `fullBody` (`src/push/body.ts`) has one caller, `src/daemon/jobs/nightlyReport.ts`; the hourly
+`levels` job publishes `latest_levels` alone. So a blank report goes out only if a nightly report (scheduled, or a `job
+run-now nightly_report`) runs before those days are stored. **Deploy right after the env's nightly report has finished and
+finish both backfills before the next one** (prod 00:45 UTC, stage 02:45 UTC). Never `job run-now nightly_report` before
+step 4 says GO. Pausing CRV does not protect it: a paused asset's report is recomputed too, with the new config
+(`fullBody`), and the nightly stops fetching it.
+
+| `flow_usd.vote_incentives` days stored | what CRV shows (`report yield crv`) |
+|---|---|
+| old release | the llama.box run rate, as before |
+| none (just deployed) | the command fails: `crv: no stored day for every report flow yet`; with `--day`, or in a nightly, a report whose holder flow is blank |
+| 30, 60 (or any gap in the last 91) | yesterday's report, holder flow blank; revenue and the veCRV fee line are figures |
+| 91, 120, 150 | the line and holder flow are figures; their growth is blank |
+| 190 | growth too (it needs 182) |
+
+**Release notes (R7):**
+- **The line falls by definition, not because of a measurement error.** It counted incentives *added* on Votemarket, a run
+  rate from llama.box; it now counts what veCRV voters *claimed*, net of the platform fee, without Convex's share (paid on
+  to vlCVX). DEV-ONLY estimates from the spec (section 6), to be re-measured by the proof: the line $6.17M -> ~$4.43M a
+  year, CRV's gross holder flow $13.09M -> ~$11.34M, market cap / holder flow 16.6x -> ~19.1x.
+- **CRV now needs `ORION_ARB_RPC_URL`** (no keyless default) as well as `ORION_BASE_RPC_URL`. Without it the metric fails
+  every night and CRV's report day stops.
+- **The ten refs start with the first `levels` run after the deploy** (its last 48 hours) and may post `ORION WATCH` lines,
+  most likely DOLA, YB and WFRAX (thin or proxy checks). A ref that never prices posts nothing: step 3 checks all ten.
+- **Nothing watches the dead markets** (decision D4): Votemarket v1, Quest, yBribe, BribeV2, Votium's veCRV market. The
+  line's note names them.
+- **`data reprice crv` now always exits 3** once vote-incentive days exist: one refusal per day (`no token amounts`; a
+  `REFUSED` line in the local CLI, a `refused` entry in the env's JSON), the rows untouched. A scripted reprice loop must
+  expect it. `data compare-usd crv` counts the same days as `noTokens`.
+
+**Prerequisites (once per env):**
+1. Both RPC URLs in `~/shared/.env`. AERO's nightly already reads both. To check without printing a secret, Mike runs the
+   `orion` skill's script (on uranus `~/.hermes/profiles/raymond/skills/janus/orion/scripts/rpc-check.sh`, not in this
+   repo) on venus as the env's user: `sudo -u orion-<env> bash rpc-check.sh /home/orion-<env>/shared/.env`.
+   `ORION_ARB_RPC_URL` and `ORION_BASE_RPC_URL` must each answer chainId, batch and getLogs.
+2. Merge and tag on `main`, then `scripts/release/build.sh <tag>`; the block's scripts run from a checkout of the tag
+   (`T`). Staging first, one scheduled nightly soak, then prod on Mike's go.
+3. **No Sunday 10:30 UTC between the stage switch and the end of prod's step 3** (the next ones are 2026-12-27 and
+   2027-01-03): `staging_refresh` does not refuse (no migration) and copies prod's state onto stage, which loses its R7
+   rows and its soak baseline. It cannot be paused. If one falls there, run steps 3-5 on stage again, and the soak
+   nightly.
+
+**Timing.** Outside the env's backfill gate (allowed: prod 02:45-20:45 UTC, stage 04:45-22:45 UTC) and the RPC quiet
+windows 16:30-17:15 and 05:00-06:30 PT; `r7-backfill.sh` refuses inside them. **How long the backfills take is not known: it
+is measured on stage** (the script prints each job's minutes) before prod's day is planned. Basis of the estimate: about 60
+`getBlock` calls a day of history on Arbitrum and about 22 `getLogs` a day on Base, plus the ten refs' hourly prices.
+
+**Per-env block** (`<env>` = `stage`, then `prod`; paste every output into the thread). In the commands:
+
+```
+R='ssh -n -i ~/.ssh/orion-<env>_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes orion-<env>@192.168.0.12'
+```
+
+1. **Save `before/`**, once `$R status` shows the last nightly done: `$R report yield <a> --day <today - 2>` for the 13, and
+   `$R report yield crv`, with the old release still current.
+2. **Deploy**: `$T/scripts/release/deploy.sh <env> <tag>`; `migrations applied: none`. Then `$R status` (current = the tag)
+   and `$R logs 30` (`daemon started: ... release <tag>`, no `ORION ALERT`). The 12 other assets: `$R report yield <a>
+   --day <the same day>` into `after/`, each `cmp` equal to `before/`. CRV is blank from here on.
+3. **Prices, then claims (one script, one approval)**: `$T/tools/phase3-proof/r7-backfill.sh <env>`. It purges nothing. In
+   order:
+   - `job run-now backfill-prices --from <today - 190> --to <today> --refs <the ten>`, then every hour of all ten refs
+     checked over sql-ro. Never a day before 2026-06-17, the refs' `valid_from`: a claims day before it fails.
+   - `job run-now backfill crv --metrics flow_usd.vote_incentives --backfill-days <n>` for n = 30, 60, 91, 120, 150, 190,
+     each waited for: a job stores its days only when it ends, and holds the daemon's one worker. After each it counts the
+     stored days and reads `data anomalies crv`, because **the Slack line says "done" even when days failed**.
+
+   A `STOP` names what failed; fix it and rerun (stored windows queue nothing). For a failed day see "Failed days" below.
+4. **Go / no-go before the next nightly**: `$T/tools/phase3-proof/r7-backfill.sh <env> --check` (reads only; step 3 ends with
+   it). `GO` = 91 consecutive days to yesterday are stored. Decide while a backfill can still start: before 20:45 UTC on
+   prod, 22:45 UTC on stage. **On `NO-GO`, roll back before the nightly slot**: `$T/scripts/release/deploy.sh <env>
+   --rollback` once `$R jobs` shows no running backfill. The old release publishes CRV as before, the days already stored
+   stay, and after the next nightly the block restarts at step 2 with less to do. The alternative is Mike's explicit OK to
+   one night of a blank CRV: no verb holds back a single nightly's publish. On stage a blank night reaches only staging's
+   snapshot repo and channel, but another nightly must then be the soak.
+5. **Accept the report**: `$R report yield crv`: `vote_incentives` and holder flow are figures, no `third_party` source is
+   left, and the move from `before/` is what the release notes say. Then the proof table (below) on this env's rows. Mike
+   accepts the figures.
+6. **Purge, last, on Mike's separate go** (after step 5 is accepted):
+
+   ```
+   $R data anomalies crv                                          # open ones with metricKey vote_incentive_run_rate_usd
+   $R resolve <id> "'source removed in R7'"                       # each of them: the purge refuses an open one
+   $R data purge crv --metrics vote_incentive_run_rate_usd        # dry run: applied false, configured false, the count
+   $R data purge crv --metrics vote_incentive_run_rate_usd --yes  # only on Mike's go: applied true, the same count
+   ```
+
+   No `--source-type`: the metric is no longer in the config (`src/db/purge.ts` asks for one only while it is; on the old
+   release it refuses with `purge_configured_metric`). The count is read live: 77 on prod at 2026-12-23, growing with each
+   nightly until the deploy. Keep the `exportFile` and its `exportSha256` in the thread: with the nightly dumps, the only
+   copy. `$R report yield crv` must be the same before and after.
+
+**Failed days.** A day is stored whole or not at all. Its failure opens the anomaly `event_sum:day_failed`: the inbox shows
+it as `cross_check_mismatch` with the days but no reason; the reason is in `$R data anomalies crv`
+(`detail.days[].reason`). Fix the cause, rerun step 3, then `$R resolve <id> "'<why>'"`: a clean run does not close it.
+**Never `ack` it**: an acknowledged anomaly never reopens, so later failures would be hidden. Other warnings on the metric:
+- `event_sum:token_unlisted:<chain>:<token>`: skipped, not counted. Expect some: the scoping's claims since 2026-06-18
+  hold MUSD, pmUSD, ebUSD, ASF, AZND and sdUSD, which the config does not list.
+- `event_sum:non_holder_claim:<account>`: left out. `event_sum:over_budget:<campaign>:<epoch>`: counted. Read each one.
+
+**Redoing a stored day.** A backfill skips stored days, except the last 3, and rewrites a row, its breakdown included, only
+when the day's value changes. So: `$R data show crv flow_usd.vote_incentives` for the row's `id` (its `observedAt` is the
+next day's 00:00Z), `$R reject <id>`, then `$R job run-now backfill crv --metrics flow_usd.vote_incentives --backfill-days
+<n reaching the day>`.
+
+**Proof table (controller, DEV-ONLY, offline):** `tools/phase3-proof/r7_weekly.py` compares the stored days with the
+scoping's per-claim file: raw amounts with zero tolerance, weekly dollars for reading, and **the release gate: a priced
+share of at least 90%** over the last 182 days (spec section 5.3). Any `FAIL` stops the release. Export the rows about 65
+days at a time (an estimate; `sql-ro` cuts a reply at 1 MB, and a cut file is refused), then run it as in `tools/phase3-proof/README.md` "R7":
+
+```
+$R sql-ro "'$(python3 $T/tools/phase3-proof/r7_weekly.py sql <FROM..TO>)'" > rows-1.json
+```
+
+**Soak (stage):** one scheduled nightly on the tag with no failed source and a `flow_usd.vote_incentives` row for yesterday;
+the minutes of each step 3 job and any RPC error in `$R logs` recorded for prod. The soak cron's "known queue" line
+names CRV's moves (`vote_incentives`, holder flow and its yields, labels, provenance); the 12 others must match prod.
+
+**Rollback** (section 5): allowed (no migration). The previous release does not read the new rows; its next refresh reads
+llama.box again. Before the purge its line reads the rows it already had. After the purge the line is blank until that
+refresh stores one row, and the older rows are only in the export: no verb restores it, Mike does it by hand. Rolling
+forward again: from step 1; step 3 queues only what is missing.
+
 ## The ssh verbs (any release)
 
 ```
