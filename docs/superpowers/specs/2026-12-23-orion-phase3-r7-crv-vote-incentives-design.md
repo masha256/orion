@@ -270,3 +270,27 @@ printed). Stage: price backfill, claims backfill, one nightly soak (duration and
 - **J4** No `flow_tokens` row (the line is multi-token); the token breakdown lives in the row detail.
 - **J5** The adapter is generic over markets/contracts/chains with built-in named decoders, not a free-form ABI.
 - **J6** The fee (4%) is not counted and is reported in the detail.
+
+## 11. Amendments made during the build (controller rulings, 2026-12-24)
+
+These override the sections named.
+
+- **A1 (§5.1) Three price sources.** OUSD's primary is the Curve frxUSD/OUSD EMA × frxUSD, checked by `get_dy` on the
+  OUSD/USDC pool: the Chainlink OUSD/USD feed has no data before 2026-10-01. WFRAX's check is the Chainlink FXS/USD feed
+  (its predecessor, about 1:1): no WFRAX feed exists. ALCX has only a 0.5-10 USDC `bound` (`no_independent_check`). All ten
+  refs are valid from 2026-06-17.
+- **A2 (§4.1) Config.** Three markets, not two: the old Arbitrum contract is its own market, since `since` is per market.
+  `price_refs` lists the 13 priced refs. `known_unpriced` has ten tokens: §5.2's nine plus SPELL.
+- **A3 (§4.2, §5.4) Missing prices and dead reads.** A priced ref without a price row for a claim's hour fails the day,
+  also before its `valid_from` and for excluded claims. A scanned contract that does not answer `campaignCount()` fails the
+  day, so a broken read is never stored as 0.
+- **A4 (§4.3) Row detail.** The breakdown is stored in the row's `coverage`. `data show` does not print it (read it over
+  `sql-ro`), and it is refreshed only when the day's value changes.
+- **A5 (§4.4) A fourth warning,** `event_sum:day_failed`, lists every failed day with its reason. Resolve it, never ack it.
+- **A6 (§4.5) G2 is per day** (the plan's decision 3): it compares one day's gross claims with the period's reward.
+- **A7 (§4.7) Cost.** About 60 `getBlock` calls a day on Arbitrum and about 22 `getLogs` a day on Base (the transport's
+  2,000-block cap applies whatever `log_range` says). To be measured on stage.
+- **A8 (§6) Labels.** `priceBasis` is `onchain_usd`, not hourly (no token columns, J4). Provenance reads
+  `log_scan:chain.event_sum`, not one label per chain; the line's note names the chains.
+- **A9 (§6, §7) Release order.** CRV's holder flow is blank, never fees only, until 91 consecutive days are stored. The
+  full report is published with the nightly report, so both backfills must finish between a deploy and the next nightly.
