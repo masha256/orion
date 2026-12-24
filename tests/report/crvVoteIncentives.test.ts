@@ -6,7 +6,9 @@ import type { Db } from '../../src/db/connection.js';
 import { insertObservation } from '../../src/db/observations.js';
 import { addDays } from '../../src/ingest/time.js';
 import { fetchedProvenance } from '../../src/provenance/locator.js';
-import { assetReportDay } from '../../src/push/body.js';
+import { insertRegistryRow, listRegistry } from '../../src/db/registry.js';
+import { assetReportDay, fullBody } from '../../src/push/body.js';
+import type { IsV2 } from '../../src/report/incomeStatement.js';
 import { lastCompleteReportDay, loadHolderYieldReport } from '../../src/report/load.js';
 import { useTestDb } from '../helpers/db.js';
 
@@ -78,6 +80,30 @@ describe('report yield crv before and during the claims backfill', () => {
     expect([...f.flags, ...f.notes].filter((x) => /incentive/.test(x))).toEqual([]);
   });
 
+  it('no row: the published snapshot body carries null holder flow, and the fees alone only where a field is the fees', async () => {
+    const db = await deployed();
+    await insertRegistryRow(db, 'crv', 'active', loaded.hash, { at: '2026-12-01T00:00:00.000Z', by: 'test', reason: null, releaseTag: null });
+    const body = (await fullBody(db, ROOT, await listRegistry(db), DAY)) as { assets: Record<string, { report: { incomeStatement: IsV2 }; report_day: string; report_error: string | null }> };
+    const crv = body.assets.crv!;
+    expect([crv.report_day, crv.report_error]).toEqual([DAY, null]);
+    const is = crv.report.incomeStatement;
+    expect(is.holderFlow).toMatchObject({ gross: null, net: null, netOfDilution: null, fromBelowLine: null, byBucket: { cash: { gross: null, net: null, yield: null } } });
+    expect(is.belowLine.toHolders).toBeNull();
+    expect(is.yields).toMatchObject({ cash: null, shareholder: null, netShareholder: null, multiple: null });
+    expect(is.multiples.mcapToHolderFlow).toEqual({ burn: null, hold: null, cash: null, total: null });
+    expect(is.perToken.holderFlow).toEqual({ total: null, netOfDilution: null, byBucket: { burn: null, hold: null, cash: null } });
+    expect(is.perToken.perTokenFdv.holderFlow).toEqual({ total: null, netOfDilution: null, byBucket: { burn: null, hold: null, cash: null } });
+    // Every place the year's fees appear alone: the fee lines, the holders section (fees by definition) and the two
+    // `fromRevenue` parts. No holder-flow total is among them.
+    const at = (v: unknown, path: string): string[] =>
+      v === year(900) ? [path] : v !== null && typeof v === 'object' ? Object.entries(v).flatMap(([k, x]) => at(x, path === '' ? k : `${path}.${k}`)) : [];
+    expect(at(crv.report, '').sort()).toEqual([
+      'incomeStatement.holderFlow.byBucket.cash.fromRevenue', 'incomeStatement.holderFlow.fromRevenue', 'incomeStatement.holderFlow.lines.0.gross', 'incomeStatement.holderFlow.lines.0.net',
+      'incomeStatement.holders.annualized', 'incomeStatement.holders.byBucket.cash.annualized', 'incomeStatement.holders.lines.0.annualized', 'incomeStatement.holders.lines.0.gross',
+      'incomeStatement.holders.lines.0.net', 'incomeStatement.revenue.lines.0.annualized',
+    ]);
+  });
+
   it('90 of the 91 days: still blank, on the newest day', async () => {
     const db = await deployed();
     await flow(db, VOTE, DAY, 90, 500);
@@ -108,6 +134,18 @@ describe('report yield crv before and during the claims backfill', () => {
     await flow(db, VOTE, addDays(DAY, -93), 7, 500); // what a first routine run stores (tests/assets/crv.ingest.test.ts)
     expect(await assetReportDay(db, ROOT, 'crv', DAY)).toEqual({ day: addDays(DAY, -93), lagDays: 93 });
     expect(await figures(db)).toMatchObject({ day: addDays(DAY, -93), line: null, gross: null });
+  });
+
+  it('the line reads priceBasis onchain_usd (the adapter priced each claim); the fee lines keep theirs', async () => {
+    const db = await deployed();
+    await flow(db, VOTE, DAY, 182, 500);
+    const is = (await loadHolderYieldReport(db, asset)).incomeStatement!;
+    const below = is.belowLine.lines.find((l) => l.id === 'vote_incentives')!;
+    const holder = is.holderFlow.lines.find((l) => l.id === 'vote_incentives')!;
+    expect([below.priceBasis, holder.priceBasis]).toEqual(['onchain_usd', 'onchain_usd']);
+    expect(below.annualized).toBeCloseTo(year(500), 6);
+    // Transfer scans seeded without token columns: still legacy.
+    expect(is.holderFlow.lines.find((l) => l.id === 'vecrv_fees')!.priceBasis).toBe('legacy');
   });
 
   it('report yield crv provenance lists no third_party source', async () => {

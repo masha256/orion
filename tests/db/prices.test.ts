@@ -289,6 +289,23 @@ describe('listFlowUsd / priceBasisOf (the ingest gate removed)', () => {
     expect(got.get(pool.id)).toEqual({ usd: 297_000, basis: 'onchain_usd' });
     expect(got.get(other.id)).toEqual({ usd: 50, basis: 'legacy' });
   });
+
+  it('a chain.event_sum row without token columns has priceBasis onchain_usd, at its stored dollars; keyed on the adapter, not on log_scan', async () => {
+    // Phase 3 R7 (RET-372): the adapter priced each claim itself; one row sums many reward tokens.
+    const locator = (l: Record<string, string>) => ({ ...testProvenance('onchain'), sourceType: 'log_scan' as const, locator: l });
+    const row = async (day: string, value: number, l: Record<string, string>) =>
+      await insertObservation(testDb(), {
+        assetId: 'crv', metricKey: 'flow_usd.vote_incentives', observedAt: `${day}T00:00:00.000Z`, periodDays: 1, value, fetchedAt: '2026-11-05T06:00:00Z', provenance: locator(l),
+      });
+    const claims = await row('2026-10-22', 12_137.25, { adapter: 'chain.event_sum' });
+    // A transfer scan whose token columns were never filled keeps its write-time dollars, so it stays legacy.
+    const transfer = await row('2026-10-23', 50, { event: 'Transfer(address,address,uint256)' });
+    const otherAdapter = await row('2026-10-24', 60, { adapter: 'chain.event_sum_v2' });
+    const got = await listFlowUsd(testDb(), 'crv');
+    expect(got.get(claims.id)).toEqual({ usd: 12_137.25, basis: 'onchain_usd' });
+    expect(got.get(transfer.id)).toEqual({ usd: 50, basis: 'legacy' });
+    expect(got.get(otherAdapter.id)).toEqual({ usd: 60, basis: 'legacy' });
+  });
 });
 
 describe('compareUsd', () => {

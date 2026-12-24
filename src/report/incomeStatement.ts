@@ -39,8 +39,8 @@ export type IsMethod = 'measured' | 'derived' | 'disclosed' | 'not_measured';
  * Task 8: what a line's USD days are priced on, over every day its figures read: the window and growth's prior window
  * (a line's growth reads the same series as its annualized figure, over both windows). One label when every such day of
  * every USD series the line reads has it (`hourly`: tokens x hourly prices; `daily_mean`: a day amount x the mean
- * of its 24 chain hours; `usd_native`: a first-party API's dollars; `onchain_usd`: USD a pool_scan adapter computed from
- * on-chain prices, no token columns; `legacy`: the stored USD), `mixed` otherwise, null
+ * of its 24 chain hours; `usd_native`: a first-party API's dollars; `onchain_usd`: USD a pool_scan or chain.event_sum
+ * adapter computed from on-chain prices, no token columns; `legacy`: the stored USD), `mixed` otherwise, null
  * when the line reads no daily USD series (a level, a line not measured).
  */
 export type LinePriceBasis = PriceBasis | 'mixed' | null;

@@ -45,6 +45,15 @@ function reports(id: string): { v1: V1; v2: IsV2 } {
   return { v1: structuredClone(V1_GOLDEN[id]), v2: JSON.parse(JSON.stringify(incomeStatementV2(input))) };
 }
 
+/** v2 of a repo asset on the same synthetic series, passed as the loader does with every USD day on basis daily_mean. */
+function onDailyMean(id: string): IsV2 {
+  const input = syntheticInput(repoAsset(id));
+  const priceBasis = new Map([...input.daily].filter(([m]) => m.startsWith('flow_usd.')).map(([m, days]) => [m, new Map([...days.keys()].map((d) => [d, 'daily_mean' as const]))]));
+  const v2 = JSON.parse(JSON.stringify(incomeStatementV2({ ...input, statementDaily: input.daily, priceBasis }))) as IsV2;
+  expect(JSON.stringify(v2)).toContain('"priceBasis":"daily_mean"');
+  return v2;
+}
+
 const num = (obj: unknown, path: string): number => {
   const x = getPath(obj, path);
   if (typeof x !== 'number') throw new Error(`${path} is ${JSON.stringify(x)}`);
@@ -71,11 +80,7 @@ describe('parity map (ruling R7)', () => {
   });
 
   it.each(PARITY_EQUAL)('%s: a report whose USD days are on basis daily_mean (Phase 3 R2) reads the same pairs', (id) => {
-    const input = syntheticInput(repoAsset(id));
-    const priceBasis = new Map([...input.daily].filter(([m]) => m.startsWith('flow_usd.')).map(([m, days]) => [m, new Map([...days.keys()].map((d) => [d, 'daily_mean' as const]))]));
-    const v2 = JSON.parse(JSON.stringify(incomeStatementV2({ ...input, statementDaily: input.daily, priceBasis }))) as IsV2;
-    expect(JSON.stringify(v2)).toContain('"priceBasis":"daily_mean"');
-    const pairs = PARITY[id](v2, structuredClone(V1_GOLDEN[id]));
+    const pairs = PARITY[id](onDailyMean(id), structuredClone(V1_GOLDEN[id]));
     expect(pairs.filter(([, a, b]) => !(rel(a, b) <= REL))).toEqual([]);
   });
 
@@ -219,8 +224,9 @@ describe('parity map (ruling R7)', () => {
     }
   });
 
-  it('CRV (Phase 3 R7): only the pairs built on the vote incentives moved; every other one still equals v1', () => {
-    const { v1, v2 } = reports('crv');
+  it.each(['stored', 'daily_mean'] as const)('CRV (Phase 3 R7), USD days on basis %s: only the pairs built on the vote incentives moved; every other one still equals v1', (basis) => {
+    const v1: V1 = structuredClone(V1_GOLDEN.crv);
+    const v2 = basis === 'stored' ? reports('crv').v2 : onDailyMean('crv');
     const pairs = PARITY.crv(v2, v1);
     expect(pairs.length).toBe(PARITY_PATHS.crv.length);
     const byLabel = new Map(pairs.map(([l, a, b]) => [l, [a, b]] as const));

@@ -215,11 +215,12 @@ export interface UsdComparison extends GapStats {
 /**
  * The basis a report figure is priced on (Phase 3 R2, plan P3), from flow_usd_chain_v: `hourly` (tokens x the chain
  * writer's hourly prices, every hour with an amount priced), `daily_mean` (a day's amount without hourly buckets x the
- * mean of its 24 chain hours), `usd_native` (a first-party API's dollars), `onchain_usd` (Phase 3 R4: a `pool_scan` row
- * with no token columns, whose USD the adapter computed from on-chain prices inside its scan: one row sums hundreds of
- * pool tokens, so no token_ref can be stored), else `legacy` (the stored USD: some hour unpriced, no hourly buckets and
- * not 24 chain hours, no tokens, e.g. DefiLlama and derived rows). There is no ingest gate: a row's basis depends on the
- * prices stored now, not on how its `value` was priced when it was written.
+ * mean of its 24 chain hours), `usd_native` (a first-party API's dollars), `onchain_usd` (a row with no token columns whose
+ * USD its adapter computed from on-chain prices, because one row sums many tokens and no token_ref can be stored: Phase 3
+ * R4's `pool_scan` rows, hundreds of pool tokens, and Phase 3 R7's `chain.event_sum` rows, a day's reward tokens), else
+ * `legacy` (the stored USD: some hour unpriced, no hourly buckets and not 24 chain hours, no tokens, e.g. DefiLlama and
+ * derived rows, or a transfer scan whose token columns were never filled). There is no ingest gate: a row's basis depends
+ * on the prices stored now, not on how its `value` was priced when it was written.
  */
 export type PriceBasis = 'hourly' | 'daily_mean' | 'usd_native' | 'onchain_usd' | 'legacy';
 
@@ -232,17 +233,20 @@ export function priceBasisOf(usdBasis: string): PriceBasis {
 /**
  * Per active USD flow row of the asset (flow_usd_chain_v), the USD the report's income statement reads and its basis:
  * the view's `usd` where the basis is hourly, daily_mean or usd_native, else the stored `value` (`legacy_usd`), labelled
- * `onchain_usd` when the row is a `pool_scan` row without token columns (the view's `legacy_no_tokens`; the label is
- * TypeScript only, no migration). Keyed by observation id, so the caller selects the rows exactly as it selects `value`
- * rows. Read-only.
+ * `onchain_usd` when a row without token columns (the view's `legacy_no_tokens`) is a `pool_scan` row or was written by
+ * the `chain.event_sum` adapter. The adapter is read from the stored locator, not guessed from the `log_scan` rung: a
+ * transfer scan is on that rung too, and one without token columns is `legacy`. The label is TypeScript only (no
+ * migration) and never changes the dollars. Keyed by observation id, so the caller selects the rows exactly as it selects
+ * `value` rows. Read-only.
  */
 export async function listFlowUsd(db: Db, assetId: string): Promise<Map<number, { usd: number; basis: PriceBasis }>> {
-  const rows = await db.all<{ id: number; usd: number; legacy_usd: number; usd_basis: string; source_type: string }>(
-    'SELECT v.id, v.usd, v.legacy_usd, v.usd_basis, o.source_type FROM flow_usd_chain_v v JOIN observations o ON o.id = v.id WHERE v.asset_id = $1', [assetId],
+  const rows = await db.all<{ id: number; usd: number; legacy_usd: number; usd_basis: string; source_type: string; adapter: string | null }>(
+    "SELECT v.id, v.usd, v.legacy_usd, v.usd_basis, o.source_type, o.locator->>'adapter' AS adapter FROM flow_usd_chain_v v JOIN observations o ON o.id = v.id WHERE v.asset_id = $1", [assetId],
   );
   const out = new Map<number, { usd: number; basis: PriceBasis }>();
   for (const r of rows) {
-    const basis = r.usd_basis === 'legacy_no_tokens' && r.source_type === 'pool_scan' ? 'onchain_usd' : priceBasisOf(r.usd_basis);
+    const adapterPriced = r.source_type === 'pool_scan' || r.adapter === 'chain.event_sum';
+    const basis = r.usd_basis === 'legacy_no_tokens' && adapterPriced ? 'onchain_usd' : priceBasisOf(r.usd_basis);
     out.set(Number(r.id), { usd: basis === 'legacy' || basis === 'onchain_usd' ? r.legacy_usd : r.usd, basis });
   }
   return out;

@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import { loadAsset } from '../../src/config/load.js';
 import { loadPersona } from '../../src/config/personas.js';
 import { listActiveObservations, listActiveProvenance } from '../../src/db/observations.js';
+import { listFlowUsd } from '../../src/db/prices.js';
 import type { EventSumSlice } from '../../src/ingest/adapters/eventSum.js';
 import type { EventSumParams } from '../../src/ingest/eventsum/params.js';
 import { buildPlan } from '../../src/ingest/plan.js';
@@ -331,6 +332,10 @@ describe('flow_usd.vote_incentives: the real config, stored and read back (Phase
     expect(Math.abs(values.get('2026-12-18')! - readmeDay('arb-2026-12-17.json').usd.net)).toBeLessThan(0.1);
     expect(Math.abs(values.get('2026-12-19')! - readmeDay('arb-2026-12-18.json').usd.net)).toBeLessThan(0.1);
     expect(rows.map((x) => [x.method, x.sourceType])).toEqual([1, 2].map(() => ['measured', 'log_scan']));
+    // The row the fetch really stores is the one the report labels onchain_usd, at its stored dollars.
+    const usd = [...(await listFlowUsd(testDb(), 'crv')).values()];
+    expect(usd.map((u) => u.basis)).toEqual(['onchain_usd', 'onchain_usd']);
+    expect(usd.map((u) => u.usd).sort()).toEqual([...values.values()].sort());
 
     const c = stored('2026-12-18');
     expect(Object.fromEntries(Object.entries(c.markets).map(([id, m]) => [id, m.logs]))).toEqual({ votemarket_v2_curve_arb: 169, votemarket_v2_curve_arb_old: 0, votemarket_v2_curve_base: 0 });
