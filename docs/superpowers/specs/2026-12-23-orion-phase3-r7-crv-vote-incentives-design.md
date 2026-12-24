@@ -288,8 +288,9 @@ These override the sections named.
   `sql-ro`), and it is refreshed only when the day's value changes.
 - **A5 (§4.4) A fourth warning,** `event_sum:day_failed`, lists every failed day with its reason. Resolve it, never ack it.
 - **A6 (§4.5) G2 is per day** (the plan's decision 3): it compares one day's gross claims with the period's reward.
-- **A7 (§4.7) Cost.** About 60 `getBlock` calls a day on Arbitrum and about 22 `getLogs` a day on Base (the transport's
-  2,000-block cap applies whatever `log_range` says). To be measured on stage.
+- **A7 (§4.7) Cost.** About 60 `getBlock` calls a day on Arbitrum. Base takes about 216 `getLogs` for a day since
+  2026-11-05 (0.2 s blocks) and about 22 for an older one: the transport's 2,000-block cap applies whatever `log_range`
+  says. Estimates; to be measured on stage.
 - **A8 (§6) Labels.** `priceBasis` is `onchain_usd`, not hourly (no token columns, J4). Provenance reads
   `log_scan:chain.event_sum`, not one label per chain; the line's note names the chains.
 - **A9 (§6, §7) Release order.** CRV's holder flow is blank, never fees only, until 91 consecutive days are stored. The
