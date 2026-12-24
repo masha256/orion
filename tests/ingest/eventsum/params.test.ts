@@ -1,15 +1,25 @@
-import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { EventSumParamsSchema, validateEventSumParams, type EventSumParams } from '../../../src/ingest/eventsum/params.js';
-import { loadPrices } from '../../../src/prices/config.js';
-
-const PRICES = loadPrices(join(import.meta.dirname, '..', '..', '..'));
+import type { PriceEntry } from '../../../src/prices/config.js';
 
 const CRV = 'eip155:1/0xd533a949740bb3306d119cc777fa900ba034cd52';
 const CVX = 'eip155:1/0x4e3fbd56cd56c3e72c1403e103b45db9da5b9d2b';
 const CRVUSD = 'eip155:1/0xf939e0a03fb07f59a73314e73794be0e57ac1b4e';
 const USDC = 'eip155:1/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48';
 const FXN = 'eip155:1/0x365accfca291e7d3914637abf1f7635db165bb09';
+
+const FEED = '0x0000000000000000000000000000000000000001';
+const entry = (ref: string): PriceEntry => ({
+  ref,
+  symbol: 'T',
+  decimals: 18,
+  chain: 'eip155:1',
+  validFrom: '2026-01-01',
+  primary: { kind: 'chainlink', feed: FEED },
+  check: { kind: 'chainlink', feed: FEED, tolerancePct: 1, consecutive: 1 },
+});
+/** The priced refs of these tests, not the live prices.yaml: FXN has no entry here whatever is priced later. */
+const PRICES = new Map([CRV, CVX, CRVUSD].map((ref) => [ref, entry(ref)]));
 
 /** Spec §4.1 with Base's measured log_range, `price_refs` and one tail token (a fresh copy per call). */
 const params = (): EventSumParams => ({
@@ -93,6 +103,33 @@ describe('event_sum params', () => {
   it('refuses duplicate market ids', () => {
     const [arb, base] = params().markets;
     expect(problem({ ...params(), markets: [arb, { ...base, id: arb.id }] })).toBe('markets.1.id: "votemarket_v2_curve_arb" is listed twice');
+  });
+
+  it('refuses a contract listed in two markets of one chain', () => {
+    const [arb, base] = params().markets;
+    const again = { id: 'again', chain_id: 42161, contracts: [arb.contracts[1].toLowerCase()] };
+    expect(problem({ ...params(), markets: [arb, base, again] })).toBe('markets.2.contracts.0: chain 42161 contract 0x5e5c922a5eeab508486eb906ebe7bdffb05d81e5 is listed twice');
+  });
+
+  it('refuses a contract listed twice in one market, whatever its letter case', () => {
+    const [arb, base] = params().markets;
+    const [c] = base.contracts;
+    for (const dup of [c, c.toLowerCase()]) {
+      expect(problem({ ...params(), markets: [arb, { ...base, contracts: [c, dup] }] })).toBe('markets.1.contracts.1: chain 8453 contract 0x8c2c5a295450ddff4cb360ca73fccc12243d14d9 is listed twice');
+    }
+  });
+
+  it('accepts one address on two chains', () => {
+    const contracts = ['0x8c2c5A295450DDFf4CB360cA73FCCC12243D14D9'];
+    expect(check({ ...params(), markets: [{ id: 'arb', chain_id: 42161, contracts }, { id: 'base', chain_id: 8453, contracts }] })).toEqual([]);
+  });
+
+  it('refuses a mapped, priced or unpriced ref that is not on Ethereum', () => {
+    const p = params();
+    const arbUsdc = 'eip155:42161/0xaf88d065e77c8cc2239327c5edb3a432268e5831';
+    expect(problem({ ...p, token_map: { static: { [arbUsdc]: arbUsdc } } })).toMatch(/^token_map\.static\..*Ethereum/);
+    expect(problem({ ...p, price_refs: [arbUsdc] })).toMatch(/^price_refs\.0: .*Ethereum/);
+    expect(problem({ ...p, known_unpriced: [arbUsdc] })).toMatch(/^known_unpriced\.0: .*Ethereum/);
   });
 
   it('refuses chain 137 (no rpc env)', () => {
