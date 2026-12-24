@@ -2,8 +2,8 @@
 
 Linear: RET-23
 
-Status: draft for Mike's review, 2026-12-23. Decisions D1-D5 taken by Mike ("Go" on all five recommendations, RET-23
-thread, 2026-12-23). Branch `ret-23-crv-vote-incentives`.
+Status: approved by Mike 2026-12-23 (D1-D5 "Go"; spec incl. J1-J6 approved). Branch `ret-23-crv-vote-incentives`.
+Plan: `docs/superpowers/plans/2026-12-23-orion-phase3-r7-crv-vote-incentives.md`.
 
 Parent: Phase 3 spec `2026-11-09-orion-phase3-third-party-removal-design.md` §3.3 (`event_sum`), §4 (CRV), §5 (R7), D7 A.
 This document **narrows §4's CRV line**: "Votemarket v1/v2 and the others the scoping finds" turns out to be one live
@@ -206,7 +206,7 @@ it. A ref whose `valid_from` is later than the backfill start leaves its token u
 1. **Purge** (release-block step, Mike's approval): `vote_incentive_run_rate_usd` for `crv`, all rows (77 on prod at
    scoping; re-counted in the plan for both envs), via `data purge` with an export.
 2. **Price backfill** for the ten new refs (§5.4).
-3. **Claims backfill**: `job run-now backfill crv --metrics flow_usd.vote_incentives --backfill-days 190`, outside the
+3. **Claims backfill**: `job run-now backfill crv --metric flow_usd.vote_incentives --backfill-days 190`, outside the
    nightly windows.
 
 ## 8. Code, tests, proof, rollout
