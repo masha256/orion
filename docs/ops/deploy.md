@@ -1514,8 +1514,8 @@ step 5 is accepted. Pausing CRV does not protect it: a paused asset's report is 
 **Release notes (R7):**
 - **The line falls by definition, not because of a measurement error.** It counted incentives *added* on Votemarket, a run
   rate from llama.box; it now counts what veCRV voters *claimed*, net of the platform fee, without Convex's share (paid on
-  to vlCVX). DEV-ONLY estimates from the spec (section 6), to be re-measured by the proof: the line $6.17M -> ~$4.43M a
-  year, CRV's gross holder flow $13.09M -> ~$11.34M, market cap / holder flow 16.6x -> ~19.1x.
+  to vlCVX). Measured by the prod-copy proof for report day 2026-12-22: the line $6.17M -> $4.08M a year, CRV's gross
+  holder flow $13.09M -> $10.99M, net $12.90M -> $10.87M, market cap / net holder flow 16.6x -> 19.6x.
 - **CRV now needs `ORION_ARB_RPC_URL`** (no keyless default) as well as `ORION_BASE_RPC_URL`. Without it the metric fails
   every night and CRV's report day stops.
 - **The ten refs start with the first `levels` run after the deploy** (its last 48 hours) and may post `ORION WATCH` lines,
