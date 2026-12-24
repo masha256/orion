@@ -404,10 +404,12 @@ AZND has no price in that file: the check fails naming it, if the rows hold it, 
 
 - **What the claims file covers**: `0x8c2c` on Arbitrum and Base, whole days 2026-05-20..2026-12-22 (`r7_weekly.py claims`
   prints it). Later days are listed as not compared. Its first and last days are partial, so they are not used.
-- **`0x5e5c` comes from the sweep file**: its 84 raw `Claim` logs, days 2026-06-18..2026-12-22. The log names no token, so
-  each claim's token is that of the transfer out of `0x5e5c` of exactly its amount in its own transaction (CJPY for all 84).
-  The outflows run to the scoping's head and every one is a claim's payout or fee, so no claim is missing up to there. These
-  days are compared like the others, with no exception. A row with `0x5e5c` claims on any other day fails, by name.
+- **`0x5e5c` comes from the sweep file**: its 84 raw `Claim` logs, used for days 2026-06-18..2026-12-22. The log names no
+  token, so each claim's token is that of the transfer out of `0x5e5c` of exactly its amount in its own transaction (CJPY
+  for all 84). The end date is an inference: the file does not state where its scan ended, but its outflows are labelled "to
+  head", every one is a claim's payout or fee, and the last is of 2026-09-21. These days are compared like the others, with
+  no exception. A row with `0x5e5c` claims on any other day fails, by name. Days before 2026-06-18 are listed as not verified
+  for `0x5e5c` and not counted as compared; `0x8c2c`'s amounts are still checked there.
 - **Non-holder claims** are listed with their transaction hashes, taken from the claim files; "tx not available" on a day
   they do not cover.
 - **The dollar columns do not decide.** The scoping's side is its own per-claim dollars, without Convex and without the

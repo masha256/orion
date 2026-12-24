@@ -14,7 +14,8 @@ docs/superpowers/specs/2026-12-23-orion-phase3-r7-crv-vote-incentives-design.md)
             (counted + excluded + non-holder + unpriced) equal the claims file's per token, and Convex's part on its own,
             with zero tolerance; also the claims read per market. The claims file holds 0x8c2c only: 0x5e5c's claims are
             decoded from the sweep file's raw logs, each token read from the claim's own payout transfer. A row with
-            0x5e5c claims on a day the sweep does not cover fails.
+            0x5e5c claims on a day the sweep does not cover fails. Days before the sweep's first (2026-06-18) are listed as
+            not verified for 0x5e5c and not counted as compared; 0x8c2c's amounts are still checked there.
   weeks     per Thursday week (UTC): Orion's dollars beside the claims file's DEV-ONLY dollars for the same money (not
             Convex, priced tokens only), the gap on the days both have; a gap outside +/-5% is flagged for reading, never
             a failure. Non-holder claims stay in the scoping's side; Orion leaves them out and counts them.
@@ -202,8 +203,8 @@ class Claims:
         self.sweep = None
 
     def add(self, sweep):
-        """0x5e5c's claims join their days. Both scans ran to the scoping's head, so the sweep covers this file's full days
-        from its own first day on."""
+        """0x5e5c's claims join their days. The sweep file does not state where its scan ended. That it covers this file's
+        full days from its own first day on is an inference: its outflows are labelled "to head", and every claim makes one."""
         self.sweep = sweep
         for c in sweep.claims:
             self.by_day[c["day"]].append(c)
@@ -228,10 +229,10 @@ class Claims:
 
 
 class Sweep:
-    """old_vm_and_v1_sweep.json: 0x5e5c's raw logs over the scoping's window, and its ERC20 outflows from the same first day
-    to the head. A `Claim` log names no token, so each claim's token is read from its payout: the transfer out of 0x5e5c
-    of exactly its amount in its own transaction. Every outflow must be a claim's payout or fee: one that is not means a
-    claim log is missing (the outflows run to the head, the logs perhaps only to the window's end)."""
+    """old_vm_and_v1_sweep.json: 0x5e5c's raw logs over the scoping's window, and its ERC20 outflows from the same first day,
+    labelled "to head". A `Claim` log names no token, so each claim's token is read from its payout: the transfer out of
+    0x5e5c of exactly its amount in its own transaction. Every outflow must be a claim's payout or fee: one that is not
+    means a claim log is missing (the logs may end earlier than the outflows; the file states neither end)."""
 
     def __init__(self, path):
         doc = load(path)
@@ -430,13 +431,15 @@ def read_rows(paths, a, b):
 # ---- the comparisons -----------------------------------------------------------------------------------------------
 
 def compare(by_day, claims, tokens):
-    """The exact comparison: (days compared, token-days compared, mismatches)."""
+    """The exact comparison: (days compared, token-days compared, mismatches, days not verified for 0x5e5c). The last are the
+    claims file's days before the sweep's first: 0x8c2c's amounts are checked there too, but the days do not count as compared."""
     bad, pairs = [], 0
-    days = [d for d in claims.full if d in by_day]
+    both = [d for d in claims.full if d in by_day]
+    days, unverified = [d for d in both if claims.covers_old(d)], [d for d in both if not claims.covers_old(d)]
     for d, row in sorted(by_day.items()):
         if row.old_claims and not claims.covers_old(d):
             bad.append(f"{d}: {row.old_claims} claim(s) on 0x5e5c, a day the sweep file does not cover: they cannot be compared")
-    for d in days:
+    for d in both:
         row = by_day[d]
         want, convex, n = defaultdict(int), defaultdict(int), defaultdict(int)
         for c in claims.by_day.get(d, []):
@@ -452,10 +455,10 @@ def compare(by_day, claims, tokens):
         for what, mine, theirs in (("raw", row.total, want), ("Convex", row.convex, convex)):
             for ref in sorted({*mine, *theirs}, key=tokens.name):
                 x, y = mine.get(ref, 0), theirs.get(ref, 0)
-                pairs += what == "raw"
+                pairs += what == "raw" and claims.covers_old(d)
                 if x != y:
                     bad.append(f"{what} mismatch {d} {tokens.name(ref)}: Orion {x}, scoping {y} ({x - y:+d})")
-    return days, pairs, bad
+    return days, pairs, bad, unverified
 
 
 def txs(claims, tokens, day, x):
@@ -623,12 +626,14 @@ def c_check(o):
     print(claims.sweep.line(tokens))
     bad += claim_problems(claims, tokens)
 
-    days, pairs, mismatches = compare(by_day, claims, tokens)
+    days, pairs, mismatches, unverified = compare(by_day, claims, tokens)
     print(f"\nexact: {len(days)} day(s) compared" + (f", {spans(days)}".replace(f" ({len(days)})", "") if days else "")
           + f", {pairs} token-days; {len(mismatches)} mismatch{'' if len(mismatches) == 1 else 'es'}")
     bad += mismatches
     if not days:
-        bad.append("no day was compared: no day has both a row and a full day in the claims file")
+        bad.append("no day was compared: no day has both a row and a full day in both claim files")
+    if unverified:
+        print(f"  not verified for 0x5e5c, before the sweep's first day {SWEEP_FROM} (0x8c2c's amounts are still checked): {spans(unverified)}")
     past = [d for d in day_range(a, b) if d not in set(claims.full)]
     if past:
         print(f"  not compared, outside the claims file's full days: {spans(past)}")
@@ -653,7 +658,7 @@ def c_check(o):
     sums(by_day, b)
     bad += share(by_day, tokens, prices, a, b)
     bad += report_decimals(tokens)
-    return verdict(bad, f"; {len(past)} day(s) not compared" if past else "")
+    return verdict(bad, (f"; {len(unverified)} day(s) not verified for 0x5e5c" if unverified else "") + (f"; {len(past)} day(s) not compared" if past else ""))
 
 
 def main(argv):

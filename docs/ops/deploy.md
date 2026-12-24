@@ -1522,6 +1522,10 @@ step 4 says GO. Pausing CRV does not protect it: a paused asset's report is reco
   most likely DOLA, YB and WFRAX (thin or proxy checks). A ref that never prices posts nothing: step 3 checks all ten.
 - **Nothing watches the dead markets** (decision D4): Votemarket v1, Quest, yBribe, BribeV2, Votium's veCRV market. The
   line's note names them.
+- **The levels snapshot can still carry the old llama.box figure for up to a day.** Nothing refreshes
+  `vote_incentive_run_rate_usd` after the switch, but its last `latest_levels` row stays, and the `levels` snapshot (hourly on
+  prod, every 6 h on stage) publishes every row. The `retention` job (03:30 UTC) deletes the rows of metrics the config no
+  longer has: frozen until the first 03:30 after the switch. The report does not read it.
 - **`data reprice crv` now always exits 3** once vote-incentive days exist: one refusal per day (`no token amounts`; a
   `REFUSED` line in the local CLI, a `refused` entry in the env's JSON), the rows untouched. A scripted reprice loop must
   expect it. `data compare-usd crv` counts the same days as `noTokens`.
@@ -1540,8 +1544,16 @@ step 4 says GO. Pausing CRV does not protect it: a paused asset's report is reco
 
 **Timing.** Outside the env's backfill gate (allowed: prod 02:45-20:45 UTC, stage 04:45-22:45 UTC) and the RPC quiet
 windows 16:30-17:15 and 05:00-06:30 PT; `r7-backfill.sh` refuses inside them. **How long the backfills take is not known: it
-is measured on stage** (the script prints each job's minutes) before prod's day is planned. Basis of the estimate: about 60
-`getBlock` calls a day of history on Arbitrum and about 22 `getLogs` a day on Base, plus the ten refs' hourly prices.
+is measured on stage** (the script prints each job's minutes) before prod's day is planned. Basis, all estimates:
+- **Arbitrum**: about 60 `getBlock` calls a day of history. Then the ten refs' hourly prices.
+- **Base `getLogs`**: about 216 calls for each day since 2026-11-06 (0.2 s blocks, at most 2,000 blocks a call), about 22 for
+  each day before 2026-11-05 (2 s blocks). For a step 3 run on 2026-12-28: about 14,300 calls for the 190 days, about 17,600
+  with the last 3 days that each later window reads again; each day the run is later adds about 200. A nightly reads 3
+  days when none is missing: about 650.
+- **The first windows are the slowest**: they hold the recent days (30 days: about 6,500 calls; 60: about 5,600 more; each
+  later one 1,300-1,500). So the first window's minutes do not scale to the rest.
+- `log_range: 1000000` on the Base market changes nothing: the transport splits every request at the chain's 2,000-block cap
+  (`src/ingest/transport/chains.ts`).
 
 **Per-env block** (`<env>` = `stage`, then `prod`; paste every output into the thread). In the commands:
 
@@ -1564,15 +1576,22 @@ R='ssh -n -i ~/.ssh/orion-<env>_ed25519 -o IdentitiesOnly=yes -o BatchMode=yes o
 
    A `STOP` names what failed; fix it and rerun (stored windows queue nothing). For a failed day see "Failed days" below.
 4. **Go / no-go before the next nightly**: `$T/tools/phase3-proof/r7-backfill.sh <env> --check` (reads only; step 3 ends with
-   it). `GO` = 91 consecutive days to yesterday are stored. Decide while a backfill can still start: before 20:45 UTC on
-   prod, 22:45 UTC on stage. **On `NO-GO`, roll back before the nightly slot**: `$T/scripts/release/deploy.sh <env>
-   --rollback` once `$R jobs` shows no running backfill. The old release publishes CRV as before and the days already stored
-   stay. After that nightly, go on as in "Forward again after a rollback" below, with less to backfill. The alternative is
-   Mike's explicit OK to one night of a blank CRV: no verb holds back a single nightly's publish. On stage a blank night
-   reaches only staging's snapshot repo and channel, but another nightly must then be the soak.
-5. **Accept the report**: `$R report yield crv`: `vote_incentives` and holder flow are figures, no `third_party` source is
-   left, and the move from `before/` is what the release notes say. Then the proof table (below) on this env's rows. Mike
-   accepts the figures.
+   it). `GO` = 91 consecutive days to yesterday are stored; it does not say the figure is right (step 5 does). Decide while
+   a backfill can still start: before 20:45 UTC on prod, 22:45 UTC on stage. **On `NO-GO`, roll back before the nightly
+   slot**: `$T/scripts/release/deploy.sh <env> --rollback` once `$R jobs` shows no running backfill. The old release
+   publishes CRV as before and the days already stored stay. After that nightly, go on as in "Forward again after a
+   rollback" below, with less to backfill. The alternative is Mike's explicit OK to one night of a blank CRV: no verb holds
+   back a single nightly's publish. On stage a blank night reaches only staging's snapshot repo and channel, but another
+   nightly must then be the soak.
+5. **Accept the report, before the same nightly slot**: `$R report yield crv`: `vote_incentives` and holder flow are
+   figures, no `third_party` source is left, and the move from `before/` is what the release notes say. Then the proof table
+   (below) on this env's rows. Mike accepts the figures.
+   - **Not accepted, or any `FAIL`, by the nightly slot: roll back as on `NO-GO`**, even after a `GO`. A figure nobody
+     accepted must never reach the nightly.
+   - **A backfilled day can be stored too low**: if a provider answers a log request with an empty list instead of an error,
+     the day is stored without those claims, and once it is older than the last 3 days nothing reads it again. The proof
+     table's exact comparison is what catches it, and only for days through 2026-12-22. A later day has no such check; to
+     correct any of them, see "Redoing a stored day".
 6. **Purge, last, on Mike's separate go** (after step 5 is accepted):
 
    ```
@@ -1619,25 +1638,29 @@ refresh stores one row, and the older rows are only in the export: no verb resto
 
 **Forward again after a rollback: `switch`, not `deploy.sh`.** `deploy.sh <env> <tag>` stops at its install step with
 `<tag> is already installed (~/releases/<tag>); a release is immutable` and switches nothing. The release is still on the
-env, so, again right after a finished nightly and outside the closed windows:
+env, so, again right after a finished nightly and outside the closed windows, in this order:
 
-```
-$R switch <tag>
-```
+1. **Both envs, before the switch**: a nightly has run since step 1, so save `before/` again as in step 1, with the old
+   release still current. After the switch it is too late.
+2. **Prod only, before the switch**: stage's `status --json` shows `release.tag` = the tag and a `soak` on it, with no
+   `failed_sources` that prod's `last_nightly` lacks. If not, wait for that soak nightly.
+3. **Switch**:
 
-- **It does what a deploy's own switch does**, because `deploy.sh` calls this same verb: drains the daemon, applies pending
-  migrations (R7 has none), makes the tag current, logs it in `~/deploys.log`, restarts the daemon and waits for its first
-  heartbeat on the tag. It prints `from`, `to`, `migrations` (`[]` here) and the registry. A non-zero exit means it failed:
-  read the message and `$R status`. If the tag is current all the same (the restart failed),
+   ```
+   $R switch <tag>
+   ```
+
+4. **Step 2's checks**: `$R status` (it also gives the next slots), `$R logs 30`, the 12 other assets against `before/`.
+5. **Steps 3, 4 and 5**: step 3 queues only what is missing, and the figures must be accepted before the next nightly.
+
+- **The switch does what a deploy's own switch does**, because `deploy.sh` calls this same verb: drains the daemon, applies
+  pending migrations (R7 has none), makes the tag current, logs it in `~/deploys.log`, restarts the daemon and waits for its
+  first heartbeat on the tag. It prints `from`, `to`, `migrations` (`[]` here) and the registry. A non-zero exit means it
+  failed: read the message and `$R status`. If the tag is current all the same (the restart failed),
   `$T/scripts/release/deploy.sh <env> --rollback` goes back; if not, the old release is still current.
 - **It skips the rest of `deploy.sh`**: the tag, tarball and commit checks and the install checks (`asset validate`, `db
-  status`, `asset registry diff`), which passed when this release was installed; **prod's soak gate**; and the report. So do
-  these by hand:
-  1. prod only, before the switch: stage's `status --json` shows `release.tag` = the tag and a `soak` on it, with no
-     `failed_sources` that prod's `last_nightly` lacks. If not, wait for that soak nightly.
-  2. After it: step 2's checks (`$R status`, `$R logs 30`, the 12 other assets against `before/`; if a nightly has run since
-     step 1, save `before/` again on the old release first). `$R status` also gives the next slots.
-- Then step 3 (it queues only what is missing) and step 4.
+  status`, `asset registry diff`), which passed when this release was installed; **prod's soak gate** (2 above); and the
+  report (4 above).
 - If the switch says `<tag> is not installed` (later installs prune old releases), use `deploy.sh <env> <tag>` as in step 2.
 
 ## The ssh verbs (any release)

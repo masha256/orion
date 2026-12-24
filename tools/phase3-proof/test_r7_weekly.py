@@ -406,6 +406,29 @@ class OldContract(Base):
                 self.w.rows.append(r)
                 self.fails(f"{day}: 1 claim(s) on 0x5e5c, a day the sweep file does not cover", window=window)
 
+    def test_days_before_the_sweep_are_listed_not_counted(self):
+        for d in ("2026-06-16", "2026-06-15"):
+            self.w.claim(d, VOTER, PUSDC, 100_000000, 4_000000, 100.0)
+            self.w.claim(d, VOTER, PEVA, 5_000000, 200000, 5.0)
+            self.w.claim(d, CONVEX, ACRV, 50 * 10**18, 2 * 10**18, 10.0)
+        self.w.rows += [self.w.row("2026-06-16"), self.w.row("2026-06-17")]
+        window = f"2026-06-16..{TO}"
+        rc, out = self.check(window)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("exact: 182 day(s) compared, 2026-06-18..2026-12-16, 547 token-days; 0 mismatches", out)
+        self.assertIn("not verified for 0x5e5c, before the sweep's first day 2026-06-18 (0x8c2c's amounts are still checked): "
+                      "2026-06-16..2026-06-17 (2)", out)
+        self.assertTrue(out.rstrip().endswith("RESULT: PASS; 2 day(s) not verified for 0x5e5c"), out)
+        # Not counted, but a 0x8c2c difference there still fails.
+        self.w.cov("2026-06-17")["unpriced"][EVA]["raw"] = "5000001"
+        self.fails("raw mismatch 2026-06-17 evaUSDT: Orion 5000001, scoping 5000000 (+1)", window=window)
+
+    def test_only_days_before_the_sweep_is_nothing_compared(self):
+        self.w.rows = [self.w.row("2026-06-17")]
+        for d in ("2026-06-16",):
+            self.w.claim(d, VOTER, PUSDC, 1, 0, 0.0)
+        self.fails("no day was compared", window="2026-06-17..2026-06-17")
+
     def test_a_missing_sweep_input_fails(self):
         rc, out = self.check(sweep=())
         self.assertEqual(rc, 2, out)
