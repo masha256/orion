@@ -11,16 +11,22 @@ const PARITY_ASSETS = ['aero', 'cake', 'crv', 'cvxcrv', 'hype', 'link', 'pump', 
  * its v2 figures no longer equal v1's by design. Phase 3 R5 (RET-253): HYPE's revenue moved first party (the fund's
  * inflow / 0.99, a burned-fees line, HLP 1 percent a cost), likewise. Phase 3 R6 (RET-22): PUMP's revenue moved first
  * party on Solana (five products, DefiLlama retired), likewise. Their maps stay (the new line ids, see PARITY_PATHS) and
- * are checked for shape below; the rel-1e-12 equality covers the other seven.
+ * are checked for shape below; the rel-1e-12 equality covers the other six.
  */
 const R4_CHANGED = ['aero', 'hype', 'pump'];
+/**
+ * Phase 3 R7 (RET-372): CRV's vote incentives moved from a third-party run rate (a level) to a daily on-chain flow, so
+ * holder flow and what is built on it no longer equal v1's by design. Its lines keep their ids and every pair; the ones
+ * R7 leaves alone are still held to v1 at rel 1e-12 (the CRV test below). v1's frozen golden is not edited.
+ */
+const R7_CHANGED = ['crv'];
 /**
  * Lines with no v1 counterpart, so no pair: AERO's LP revenue (R4), HYPE's burned fees and their payout (R5), PUMP's
  * revenue lines (R6: v1's one DefiLlama stream covered every product at once).
  */
 const PUMP_REVENUE = ['curve', 'pumpswap_sol', 'pumpswap_usdc', 'app', 'mayhem', 'terminal'];
 const NO_V1_LINE: Record<string, string[]> = { aero: ['lp_rev'], hype: ['burned_fees', 'burned_fees_paid'], pump: PUMP_REVENUE };
-const PARITY_EQUAL = PARITY_ASSETS.filter((a) => !R4_CHANGED.includes(a));
+const PARITY_EQUAL = PARITY_ASSETS.filter((a) => !R4_CHANGED.includes(a) && !R7_CHANGED.includes(a));
 const REL = 1e-12;
 const rel = (a: number | null, b: number | null) => (a === null && b === null ? 0 : a === null || b === null ? Infinity : a === b ? 0 : Math.abs(a - b) / Math.max(Math.abs(a), Math.abs(b)));
 
@@ -211,6 +217,24 @@ describe('parity map (ruling R7)', () => {
       const [a, b] = byLabel.get(l)!;
       expect(rel(a, b), `pump ${l}`).toBeLessThanOrEqual(REL);
     }
+  });
+
+  it('CRV (Phase 3 R7): only the pairs built on the vote incentives moved; every other one still equals v1', () => {
+    const { v1, v2 } = reports('crv');
+    const pairs = PARITY.crv(v2, v1);
+    expect(pairs.length).toBe(PARITY_PATHS.crv.length);
+    const byLabel = new Map(pairs.map(([l, a, b]) => [l, [a, b]] as const));
+    expect(byLabel.get('holder flow line vote_incentives growth.annualized')).toEqual([expect.any(Number), null]); // a run rate had no growth
+    for (const l of ['revenue', 'holders', 'protocol', 'payout ratio', 'holder flow total', 'holder flow line vecrv_fees', 'yield dilution']) {
+      expect(byLabel.get(l)![0], `crv ${l}`).toEqual(expect.any(Number));
+      expect(byLabel.get(l)![1], `crv ${l}`).toEqual(expect.any(Number));
+    }
+    const moved = pairs.filter(([, a, b]) => !(rel(a, b) <= REL)).map(([l]) => l);
+    expect(moved.sort()).toEqual([
+      'below line to holders = v1 vote incentives', 'holder flow cash', 'holder flow cash net', 'holder flow cash yield', 'holder flow growth',
+      'holder flow line vote_incentives', 'holder flow line vote_incentives growth.annualized', 'holder flow line vote_incentives net', 'holder flow line vote_incentives yield',
+      'holder flow total', 'holder flow total net', 'yield cash', 'yield multiple', 'yield netShareholder', 'yield shareholder',
+    ].sort());
   });
 
   it('VVV revenue growth is a number on both sides (I1: the null = null pair is gone)', () => {

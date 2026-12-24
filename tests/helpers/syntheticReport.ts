@@ -17,12 +17,13 @@ export const SYNTHETIC_DAY = '2026-11-02';
  * AERO's list moved on purpose in Phase 3 R4 (RET-203): flow_usd.fees retired for the on-chain pool-scan metrics, in
  * reportFlowMetrics order. HYPE's moved on purpose in Phase 3 R5 (RET-253): the DefiLlama series retired for the fund's
  * fee inflow and the burns, in reportFlowMetrics order (the reserve yield keeps its place and its series). PUMP's moved
- * on purpose in Phase 3 R6 (RET-22): see its entry.
+ * on purpose in Phase 3 R6 (RET-22): see its entry. CRV's grew on purpose in Phase 3 R7 (RET-372): the vote incentives, a
+ * run-rate level until then, are a daily flow, listed last so the three fee series keep their places.
  */
 const SYNTHETIC_FLOWS: Record<string, string[]> = {
   aero: ['flow_usd.voter_fees', 'flow_usd.lp_fees', 'flow_usd.vote_incentives', 'flow_usd.protocol_subsidy'],
   cake: ['flow_usd.burn', 'flow_usd.treasury', 'flow_usd.fees', 'flow_tokens.burn'],
-  crv: ['flow_usd.fees', 'flow_usd.curve_treasury', 'flow_usd.protocol_revenue'],
+  crv: ['flow_usd.fees', 'flow_usd.curve_treasury', 'flow_usd.protocol_revenue', 'flow_usd.vote_incentives'],
   cvxcrv: ['flow_usd.fees', 'flow_usd.crv', 'flow_usd.cvx', 'flow_usd.convex_rev_cvxcrv', 'flow_usd.convex_rev_cvx', 'flow_usd.convex_rev_treasury', 'flow_usd.convex_gross_crv'],
   hype: ['flow_usd.af_fee_inflow', 'flow_usd.hype_burned', 'flow_usd.reserve_yield'],
   link: ['flow_usd.reserve'],

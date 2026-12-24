@@ -305,11 +305,39 @@ describe('source types and provenance', () => {
       const input = syntheticInput(repoAsset(id));
       return incomeStatementV2(input).provenance.thirdParty;
     };
-    expect(tp('crv')).toEqual(['below_line.vote_incentives', 'below_line.vote_incentives.cross_checks']);
     // Phase 3 R1: LIT's buyback and VVV's burn/revenue DefiLlama cross-checks are gone. Phase 3 R4: AERO's revenue is on chain.
     // Phase 3 R5 (RET-253): HYPE's trading and burned fees are read from Hyperliquid (was revenue.trading, holders.af_buyback).
     // Phase 3 R6 (RET-22): PUMP's revenue is read on Solana (was revenue.protocol, DefiLlama's dailyRevenue).
-    for (const id of ['aero', 'cake', 'cvxcrv', 'hype', 'link', 'lit', 'pump', 'sdcrv', 'sky', 'uni', 'vvv', 'ycrv']) expect(tp(id), id).toEqual([]);
+    // Phase 3 R7 (RET-372): CRV's vote incentives are Votemarket claims (was llama.box, with its cross-check): none is left.
+    for (const id of ALL_ASSETS) expect(tp(id), id).toEqual([]);
+    // The listing itself still works: a third-party primary and cross-check put back on the line are both named.
+    const crv = syntheticInput(repoAsset('crv'));
+    const llama = { type: 'http_json' as const, url: 'https://llama.box/x', path: 'a', scale: 1, decimals: 0 };
+    crv.asset.metrics['flow_usd.vote_incentives'] = { ...crv.asset.metrics['flow_usd.vote_incentives']!, source: llama, cross_checks: [{ source: llama, tolerance_pct: 5 }] } as MetricDef;
+    expect(incomeStatementV2(crv).provenance.thirdParty).toEqual(['below_line.vote_incentives', 'below_line.vote_incentives.cross_checks']);
+  });
+
+  it('CRV below_line vote_incentives reads a flow metric with growth and no third_party flag', () => {
+    const input = syntheticInput(repoAsset('crv'));
+    const v2 = incomeStatementV2(input);
+    const metric = 'flow_usd.vote_incentives';
+    const sum = windowSum(input.daily, [metric], input.day, 91)!;
+    expect(sum).toBeGreaterThan(0);
+    const annualized = (sum * 365) / 91;
+    const growth = growthOf(input.daily, [metric], input.day, 91);
+    expect(growth.annualized).toEqual(expect.any(Number));
+    const line = v2.belowLine.lines.find((l) => l.id === 'vote_incentives')!;
+    expect(line).toMatchObject({
+      to: 'holders', method: 'measured', sourceTypes: ['log_scan'], annualized: expect.closeTo(annualized, 6), growth, bucket: 'cash', haircut: 0.03, recipientBase: 'locked', captureRule: 'programmatic',
+    });
+    // The coverage, published on the line: what is read, what is left out and the dead markets with their dates.
+    for (const part of ['Votemarket v2', 'Arbitrum', 'Base', 'net of', 'Convex', 'vlCVX', '2025-03-28', '2026-01-19', '2024-07-16', '2022-10-04', 'BribeV2']) expect(line.note, part).toContain(part);
+    expect(line.note).not.toMatch(/\d\s?%|percent/); // no priced share until it is measured (Task 8)
+    const flow = v2.holderFlow.lines.find((l) => l.id === 'vote_incentives')!;
+    expect(flow).toMatchObject({ metric, fromBelowLine: true, gross: expect.closeTo(annualized, 6), net: expect.closeTo(annualized * 0.97, 6), growth });
+    expect(v2.holderFlow.gross).toBeCloseTo(v2.holders.annualized! + annualized, 6);
+    expect(v2.flags.filter((f) => f.includes('third_party'))).toEqual([]);
+    expect(v2.provenance.sources).toContain('log_scan:chain.event_sum');
   });
 
   it('provenance.sources names each statement series by rung, never a full URL', () => {
@@ -381,6 +409,9 @@ describe('the default report day (Task 11, ruling R11.1 B)', () => {
       'flow_tokens.buyback', 'flow_usd.app_fees', 'flow_usd.buyback', 'flow_usd.curve_fees', 'flow_usd.mayhem_fees', 'flow_usd.pumpswap_fees_sol',
       'flow_usd.pumpswap_fees_usdc', 'flow_usd.terminal_fees',
     ],
+    // Phase 3 R7 (RET-372) moved CRV's day on purpose: the vote incentives were a level (a run rate), which never gated
+    // it; as a daily flow they do (tests/report/crvVoteIncentives.test.ts: what that means before the backfill).
+    crv: ['flow_usd.curve_treasury', 'flow_usd.fees', 'flow_usd.protocol_revenue', 'flow_usd.vote_incentives'],
   };
   const periodic = (id: string) => new Set(repoAsset(id).income_statement!.revenue.filter((l) => l.settlement === 'periodic').map((l) => l.metric!));
   const dayFlows = (id: string) => [...new Set(defaultDayFlowMetrics(repoAsset(id)))].filter((m) => !periodic(id).has(m)).sort();
@@ -629,10 +660,10 @@ describe('fix round 1: provenance blind spots (M4)', () => {
       const input = syntheticInput(repoAsset(id));
       return incomeStatementV2(input).provenance.thirdParty;
     };
-    // LIT's and VVV's were removed in Phase 3 R1; CRV's (llama.box, R7) stays.
+    // LIT's and VVV's were removed in Phase 3 R1, CRV's (llama.box) in R7. The listing of one: "thirdParty lists every line".
     expect(tp('lit')).toEqual([]);
     expect(tp('vvv')).toEqual([]);
-    expect(tp('crv')).toEqual(['below_line.vote_incentives', 'below_line.vote_incentives.cross_checks']);
+    expect(tp('crv')).toEqual([]);
   });
 });
 

@@ -87,8 +87,11 @@ export function adapterSourceType(s: { type: 'adapter'; name: string; params?: R
   return ADAPTER_SOURCE_TYPES[s.name] ?? null;
 }
 
-/** Hosts of third-party aggregators reached through `http_json` (DefiLlama's coins/api hosts, Llama Airforce). */
-const THIRD_PARTY_HOST = /(^|\.)llama\.(fi|box)$/;
+/**
+ * Hosts of third-party aggregators reached through `http_json` (DefiLlama's coins/api hosts, Llama Airforce). No asset
+ * reads one since Phase 3 R7 (tests/assets/r1-third-party.test.ts); it stays as the guard that would flag one.
+ */
+export const THIRD_PARTY_HOST = /(^|\.)llama\.(fi|box)$/;
 
 const hostOf = (url: string): string => {
   try {

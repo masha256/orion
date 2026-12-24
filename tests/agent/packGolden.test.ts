@@ -77,6 +77,10 @@ import { ALL_ASSETS } from '../helpers/syntheticReport.js';
  * (held needs a rise of 50% of the median of the line's last 7 days). Only that text moved; no value or metric. The 12
  * other packs are byte-identical. R40 fix round 3 re-pinned the app paramsDoc again (the median counts only non-held days,
  * at least 3); nothing else moved.
+ *
+ * Phase 3 R7 Task 6 (RET-372) rewrote crv's pack only: the llama.box level vote_incentive_run_rate_usd retired for the
+ * daily flow_usd.vote_incentives (its seeded rows, which shift the later rows' ids, and chain.event_sum's adapter_params
+ * entry). The 12 other packs are byte-identical.
  */
 const GOLDEN = fileURLToPath(new URL('./golden/packs-13.json', import.meta.url));
 const ROOT = fileURLToPath(new URL('../..', import.meta.url));
@@ -136,7 +140,8 @@ const V1_HOLDER_FLOWS: Record<string, string[]> = {
     // vote incentives below the line (protocol_subsidy is in_holder_flow: false).
     aero: ['flow_usd.voter_fees', 'flow_usd.vote_incentives'],
     cake: ['flow_usd.burn'],
-    crv: ['flow_usd.fees'],
+    // Phase 3 R7 (RET-372): CRV's vote incentives, a run-rate level until then, are a daily holder flow below the line.
+    crv: ['flow_usd.fees', 'flow_usd.vote_incentives'],
     cvxcrv: ['flow_usd.fees', 'flow_usd.crv', 'flow_usd.cvx'],
     // Phase 3 R5 (RET-253): HYPE's holder flow moved on purpose, the DefiLlama series retired for the fund's fee inflow
     // (af_buyback, of trading) and the burned fees (burned_fees_paid).

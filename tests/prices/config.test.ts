@@ -193,8 +193,8 @@ describe('prices.yaml (the committed file)', () => {
     const pinned: Record<string, string> = {
       aero: 'dc338c70e280434d870936ff8b557e4fc7bfffc391996fbba84d2f83306f34ee',
       cake: 'dadc6433569f055fb48e20b7313f39067450dde5ef1a2439270cd8fe17e7befa',
-      // CRV too, until crv.yaml names R7's price_refs.
-      crv: 'caddc27342140a7c883e65e3c2cdce63c2612f7f2d4d4d0afa1e886d730305a4',
+      // Re-pinned in R7 Task 6 (RET-372): crv.yaml's chain.event_sum names 13 price_refs (CVX and the ten new refs are new).
+      crv: 'ecbabd0609dd6a2a0328aaf57b934678b75881103e690b7810d7dd2c2f8ca344',
       cvxcrv: 'ace9989875c57e8d5a4ff9a7aa4110056c830b0ca22bbb772bbb25b88de3b360',
       hype: '063adb24bbf5848b3ae17bee30dfa6d8e30b57b2d049e45af6a1493e318bccd9',
       link: '03f0d352b667fcc4f26c717705baed23100bb653a9350bf3aaa8ae3bf770d097',

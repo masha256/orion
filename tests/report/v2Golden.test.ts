@@ -46,6 +46,11 @@ import { ALL_ASSETS, repoAsset, syntheticInput } from '../helpers/syntheticRepor
  * of the 12 other assets are byte-identical (flatdiff, empty allowlist). Its rework (ruling R25) rewrote pump's 5
  * reports only (inputs unchanged): the not_measured `other` revenue line dropped, so the revenue total, the protocol
  * remainder, the payout ratio and mcap/revenue are figures; the curve line's label states the coverage.
+ *
+ * Phase 3 R7 Task 6 (RET-372) rewrote crv's 5 entries only, inputs and reports: its vote incentives moved from llama.box's
+ * run-rate level to Votemarket claims (the synthetic input gains the flow_usd.vote_incentives series and loses the level;
+ * the three fee series are unchanged), so the below-line figure, holder flow, its growth, the yields and multiples built
+ * on it, provenance, flags and notes moved. The 60 entries of the 12 other assets are byte-identical.
  */
 const GOLDEN = fileURLToPath(new URL('./golden/v2-report-13.json', import.meta.url));
 

@@ -3,14 +3,19 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { parse as parseYaml } from 'yaml';
+import { listAssetIds } from '../../src/config/load.js';
+import { THIRD_PARTY_HOST } from '../../src/report/sourceTypes.js';
+import { collectUses, loadAssets } from '../../tools/sources-register/generate.js';
 
 /**
  * Phase 3 R1 (spec §5): the 12 assets other than AERO read no DefiLlama/CoinGecko figure that feeds no revenue, holder
- * flow or price. What stays is the out-of-scope list of the Global Constraints: CRV llama.box (R7), and every price / circulating
- * primary (R2/R3). identifiers (external_ids) stay until R8. HYPE's af_buyback / revenue_proxy left in R5 (RET-253); PUMP's
- * llama_revenue and solana.supply_burn_daily's history left in R6 (RET-22), so no defillama source is allowed.
+ * flow or price. Its out-of-scope list is now empty: prices and circulating supplies went on chain in R2/R3, HYPE's
+ * af_buyback / revenue_proxy left in R5 (RET-253), PUMP's llama_revenue and solana.supply_burn_daily's history in R6
+ * (RET-22), and CRV's llama.box vote incentives in R7 (RET-372). So no asset, AERO included, names a third-party host
+ * (last describe). Identifiers (external_ids) stay until R8.
  */
-const ASSETS_DIR = fileURLToPath(new URL('../../assets/', import.meta.url));
+const ROOT = fileURLToPath(new URL('../..', import.meta.url));
+const ASSETS_DIR = join(ROOT, 'assets');
 const R1_ASSETS = ['cake', 'crv', 'cvxcrv', 'hype', 'link', 'lit', 'pump', 'sdcrv', 'sky', 'uni', 'vvv', 'ycrv'];
 
 /** `<asset>:<metric>` whose primary source may still be a `defillama` read (out of scope for R1): none since R6 (RET-22). */
@@ -63,5 +68,40 @@ describe('Phase 3 R1: no third-party read outside the out-of-scope list (12 asse
       const u = sources(asset).find((s) => s.metric === 'unlocks_next_year' && s.where === 'source');
       expect(u?.source.name).toBe('schedule.unlocks_next_year');
     }
+  });
+});
+
+/** Every string anywhere inside a source object: its url, its params, their citations. */
+function strings(v: unknown): string[] {
+  if (typeof v === 'string') return [v];
+  if (v === null || typeof v !== 'object') return [];
+  return Object.values(v).flatMap(strings);
+}
+const thirdPartyUrl = (s: string): boolean => /^https?:\/\//.test(s) && THIRD_PARTY_HOST.test(new URL(s).hostname);
+
+describe('Phase 3 R7: no asset reads a third-party host (13 assets, RET-372)', () => {
+  const ids = listAssetIds(ROOT);
+  const every = ids.flatMap(sources);
+
+  it('the walk covers the 13 assets, cross-checks included, and catches a llama host', () => {
+    expect(ids).toEqual([...R1_ASSETS, 'aero'].sort());
+    expect(every.some((s) => s.where !== 'source')).toBe(true);
+    const planted = { type: 'adapter', params: { nested: [{ url: 'https://llama.box/x' }, 'https://coins.llama.fi/y', 'https://notllama.box/z'] } };
+    expect(strings(planted).filter(thirdPartyUrl)).toEqual(['https://llama.box/x', 'https://coins.llama.fi/y']);
+  });
+
+  it('no asset YAML source names a llama host', () => {
+    const bad = every.filter((s) => s.source.type === 'defillama' || s.source.type === 'defillama_share' || strings(s.source).some(thirdPartyUrl));
+    expect(bad.map((s) => `${s.asset}:${s.metric}:${s.where}`)).toEqual([]);
+  });
+
+  it('nor does an adapter read one by default (the register\'s resolved endpoints)', () => {
+    const hosts = [...collectUses(loadAssets(ROOT)).keys()].filter((k) => !k.startsWith('rpc:'));
+    expect(hosts.length).toBeGreaterThan(0);
+    expect(hosts.filter((h) => THIRD_PARTY_HOST.test(h))).toEqual([]);
+  });
+
+  it('no asset names vote_incentive_run_rate_usd', () => {
+    expect(ids.filter((a) => readFileSync(join(ASSETS_DIR, `${a}.yaml`), 'utf8').includes('vote_incentive_run_rate_usd'))).toEqual([]);
   });
 });

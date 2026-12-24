@@ -179,11 +179,6 @@ function priceEndpoints(name: PriceAdapterName, p: AdapterParams): Endpoint[] {
  * quotes the terms; `checked` is set only on those rows. Edit this table after reading a terms page, then regenerate.
  */
 export const TERMS: Record<string, Terms> = {
-  'llama.box': {
-    label: 'Llama Airforce API', kind: 'third_party', operator: 'Llama Airforce (community)',
-    commercial: 'unknown',
-    note: 'no stated licence (spec §11 D4): internal only, labelled third_party, until replaced by on-chain incentive-market scans (Phase 3)',
-  },
   'blockworks.com': {
     label: 'Blockworks Token Transparency filing', kind: 'third_party', operator: 'Blockworks',
     commercial: 'unknown',
@@ -251,7 +246,7 @@ export const TERMS: Record<string, Terms> = {
   'rpc:eip155:42161:ORION_ARB_RPC_URL': {
     label: 'Arbitrum One RPC', kind: 'rpc', operator: 'the provider ORION_ARB_RPC_URL names',
     commercial: 'unknown',
-    note: 'no keyless default: the env var must be set (AERO pool scan)',
+    note: 'no keyless default: the env var must be set (AERO pool scan; CRV Votemarket claims)',
   },
   'rpc:eip155:57073:ORION_INK_RPC_URL': {
     label: 'Ink RPC', kind: 'rpc', operator: 'the provider ORION_INK_RPC_URL names (chains.ts and the scan config cap its log range at 10,000 blocks)',

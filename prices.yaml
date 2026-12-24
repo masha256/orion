@@ -8,9 +8,10 @@
 #   chain       where the PRIMARY is read: eip155:1 | eip155:56 | eip155:8453 | solana | hyperliquid | lighter. LIT's ref is
 #               its Ethereum address, but its primary is Lighter's candle, so its chain is `lighter`.
 #   valid_from  the first hour Orion writes for this ref (00:00Z of that day); no row is written for an earlier hour.
-#               Measured by the controller (Ruling R2): every EVM ref but AERO 2025-10-13 (all reads worked at the
-#               2025-10-13T01:00Z block); AERO 2026-10-22 (Ruling R36, replacing R2's 2026-09-23); HYPE and LIT
-#               2026-10-01; PUMP 2026-10-12. The ten R7 reward tokens (RET-371) 2026-06-17.
+#               Measured by the controller (Ruling R2): every EVM ref but AERO and the ten R7 reward tokens 2025-10-13
+#               (all reads worked at the 2025-10-13T01:00Z block); AERO 2026-10-22 (Ruling R36, replacing R2's
+#               2026-09-23); the ten R7 reward tokens (RET-371: USDC, USDT, DOLA, WFRAX, YB, ALCX, USG, frxUSD, SDT,
+#               OUSD) 2026-06-17; HYPE and LIT 2026-10-01; PUMP 2026-10-12.
 #   primary     the method whose value is stored. check: a second method compared with it each hour; tolerance_pct is the
 #               allowed gap, consecutive the hours in a row it must be exceeded before it is a breach (default 1).
 #               A `bound` check has no tolerance: its band [min_in_quote, max_in_quote] is the tolerance.

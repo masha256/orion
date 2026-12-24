@@ -131,9 +131,8 @@ metrics:
 
   # The revenue-funded flow to lockers, read on chain: crvUSD into the FeeDistributor from the FeeAllocator, weekly on
   # Wednesdays (six of seven days are zero). DefiLlama's holders revenue adds third-party bribes and runs about 3x this,
-  # so it is not a cross-check; bribes are reported separately (vote_incentive_run_rate_usd, income_statement.below_line
-  # run_rate). Staleness 10 allows one missed Wednesday (staleness_days is unread since Phase 1; Phase 2 decides its
-  # future).
+  # so it is not a cross-check; bribes are reported separately (flow_usd.vote_incentives, below the line). Staleness 10
+  # allows one missed Wednesday (staleness_days is unread since Phase 1; Phase 2 decides its future).
   flow_usd.fees:
     type: flow
     unit: usd
@@ -142,16 +141,70 @@ metrics:
     critical: true
     source: { type: transfer_flow, token: crvusd, to: fee_distributor, from_allowlist: [ fee_allocator ], unit: usd }
 
-  # Votemarket incentives committed to veCRV voters, 180 days scaled to a year (CurveDEX's feed, the one DefiLlama uses).
-  # Votium (vlCVX) is excluded: it pays CVX lockers, not CRV holders. Not critical: if the feed dies the signal grades C.
-  # The 30-day check is loose on purpose: it catches a dead or restated feed, not a lumpy month.
-  vote_incentive_run_rate_usd:
-    type: level
+  # Vote incentives (Phase 3 R7, spec 2026-12-23): what veCRV voters claimed on Votemarket each UTC day, net of the
+  # platform fee, less Convex's share, each claim at its own hour's chain price. It replaced a third-party run rate,
+  # which counted incentives added, not claimed. Not critical, as that was not.
+  # Coverage:
+  # - Read: the Votemarket v2 Curve markets on Arbitrum and Base, every live market paying veCRV voters (scoping
+  #   2026-12-23). `since` is each contract's own first day; the old Arbitrum contract pays only a tail of late claims.
+  # - Dead, not read: Votemarket v1 on Ethereum (last claim 2025-03-28), Paladin Quest's veCRV boards (last add
+  #   2026-01-19), yBribe (last add 2024-07-16), Votium's veCRV market (last add 2022-10-04), bribe.crv.finance BribeV2
+  #   (dust). Nothing watches them (decision D4).
+  # - Out of scope: Votium proper, which pays vlCVX (CVX lockers), not CRV holders.
+  # - Excluded: claims by Convex's VoterProxy, because Convex's share is paid on to vlCVX. Stake DAO's and Yearn's shares
+  #   stay: they reach sdCRV and yCRV holders (and are on those assets' own statements: never add the lines together).
+  # - Unpriced reward tokens are skipped and listed in the row's stored breakdown, never imputed: `known_unpriced`
+  #   silently, any other token with a warning (the prompt to curate a price ref).
+  # The day fails rather than reads low when a market, a price hour or a contract does not answer.
+  flow_usd.vote_incentives:
+    type: flow
     unit: usd
+    cadence: daily
     staleness_days: 10
-    source: { type: http_json, url: "https://llama.box/curvedex/api/bribes/stats.json", path: claimsLast180Days.veCRVTotalClaimed, scale: 2.0277777777777777 }
-    cross_checks:
-      - { tolerance_pct: 50, source: { type: http_json, url: "https://llama.box/curvedex/api/bribes/stats.json", path: claimsLast30Days.veCRVTotalClaimed, scale: 12.166666666666666 } }
+    source:
+      type: adapter
+      name: chain.event_sum
+      params:
+        event: votemarket_v2_claim
+        markets:
+          - { id: votemarket_v2_curve_arb, chain_id: 42161, contracts: [ "0x8c2c5A295450DDFf4CB360cA73FCCC12243D14D9" ], log_range: 1000000, since: "2025-02-21" }
+          - { id: votemarket_v2_curve_arb_old, chain_id: 42161, contracts: [ "0x5e5C922a5Eeab508486eB906ebE7bDFFB05D81e5" ], log_range: 1000000, since: "2024-10-30" }
+          - { id: votemarket_v2_curve_base, chain_id: 8453, contracts: [ "0x8c2c5A295450DDFf4CB360cA73FCCC12243D14D9" ], log_range: 1000000, since: "2025-03-17" }
+        exclude_accounts:
+          - { account: "0x989AEb4d175e16225E39E87d0D97A3360524AD80", reason: "Convex VoterProxy: its share is paid on to vlCVX (CVX lockers)" }
+        token_map:
+          laposte_factory: "0x96006425Da428E45c282008b00004a00002B345e" # LaPoste TokenFactory, the same address on both chains
+          static: # natives the factory does not know -> their Ethereum token
+            "eip155:42161/0xaf88d065e77c8cc2239327c5edb3a432268e5831": "eip155:1/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" # Arbitrum USDC
+            "eip155:42161/0x11cdb42b0eb46d95f990bedd4695a6e3fa034978": "eip155:1/0xd533a949740bb3306d119cc777fa900ba034cd52" # Arbitrum CRV
+            "eip155:8453/0x833589fcd6edb6e08f4c7c32d4f71b54bda02913": "eip155:1/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" # Base USDC
+            "eip155:8453/0xe5020a6d073a794b6e7f05678707de47986fb0b6": "eip155:1/0xcacd6fd266af91b8aed52accc382b4e165586e29" # Base frxUSD
+        price_refs: # prices.yaml
+          - "eip155:1/0xd533a949740bb3306d119cc777fa900ba034cd52" # CRV
+          - "eip155:1/0x4e3fbd56cd56c3e72c1403e103b45db9da5b9d2b" # CVX
+          - "eip155:1/0xf939e0a03fb07f59a73314e73794be0e57ac1b4e" # crvUSD
+          - "eip155:1/0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48" # USDC
+          - "eip155:1/0xdac17f958d2ee523a2206206994597c13d831ec7" # USDT
+          - "eip155:1/0x865377367054516e17014ccded1e7d814edc9ce4" # DOLA
+          - "eip155:1/0x04acaf8d2865c0714f79da09645c13fd2888977f" # WFRAX
+          - "eip155:1/0x01791f726b4103694969820be083196cc7c045ff" # YB
+          - "eip155:1/0xdbdb4d16eda451d0503b854cf79d55697f90c8df" # ALCX
+          - "eip155:1/0xb1c2db5d6ca03fce73dbd304d320bf76c55ae1b1" # USG
+          - "eip155:1/0xcacd6fd266af91b8aed52accc382b4e165586e29" # frxUSD
+          - "eip155:1/0x73968b9a57c6e53d41345fd57a6e6ae27d6cdb2f" # SDT
+          - "eip155:1/0x2a8e1e676ec238d8a992307b495b45b3feaa5e86" # OUSD
+        known_unpriced:
+          - "eip155:1/0x501ebf66d76a96d4fb26ccead42957653e16b8b8" # evaUSDT
+          - "eip155:1/0x741bd193b6b40f8703d2e116fd1965421f290f58" # evaUSDC
+          - "eip155:1/0xf4c13d631450de6b12a19829e37c8e2826891dc4" # avUSD
+          - "eip155:1/0x419905009e4656fdc02418c7df35b1e61ed5f726" # RSUP
+          - "eip155:1/0x1cfa5641c01406ab8ac350ded7d735ec41298372" # CJPY
+          - "eip155:1/0x8207c1ffc5b6804f6024322ccf34f29c3541ae26" # OGN
+          - "eip155:1/0x856c4efb76c1d1ae02e20ceb03a2a6a08b0b8dc3" # OETH
+          - "eip155:1/0x056b269eb1f75477a8666ae8c7fe01b64dd55ecc" # USD3
+          - "eip155:1/0x365accfca291e7d3914637abf1f7635db165bb09" # FXN
+          - "eip155:1/0x090185f2135308bad17527004364ebcc2d37e5f6" # SPELL (seen 2026-07-16)
+        holder_check: { chain_id: 1, voting_escrow: "0x5f3b5DfEb7B28CDbD7FAba78963EE202a494e2A2" } # veCRV: a claimer with none at the claimed epoch is left out and warned
 
   # Report-only (monitor_only, never a driver): Curve's own revenue, every protocol fee in crvUSD as it enters the
   # FeeAllocator (90 percent to veCRV, 10 to the treasury). Weekly, like the holder flow. Read 2026-10-10: 1.42M crvUSD
@@ -197,7 +250,9 @@ income_statement:
   protocol:
     - { id: treasury, of: treasury_rev }
   below_line:
-    - { id: vote_incentives, run_rate: vote_incentive_run_rate_usd, to: holders, bucket: cash, haircut: 0.03, recipient_base: locked, capture_rule: programmatic, note: "third parties paying veCRV voters" }
+    # The note is the line's published coverage; the full text is at the metric. recipient_base stays `locked`, Convex's
+    # veCRV included, although its share is excluded: conservative (spec J3).
+    - { id: vote_incentives, metric: flow_usd.vote_incentives, to: holders, bucket: cash, haircut: 0.03, recipient_base: locked, capture_rule: programmatic, note: "third parties paying veCRV voters: Votemarket v2 claims on Arbitrum and Base, net of the platform fee, on chain. Convex's share is excluded (paid on to vlCVX); reward tokens without a price are skipped and listed. Not read: Votium (pays vlCVX) and the dead veCRV markets: Votemarket v1 (last claim 2025-03-28), Quest (2026-01-19), yBribe (2024-07-16), Votium veCRV (2022-10-04), BribeV2 (dust)" }
   checks:
     # tolerance_abs: dust is not a breach (Mike, pre-G2 decision 1): a day breaches past 2 percent AND $1.
     - { id: splitter, type: sum, total: [ flow_usd.protocol_revenue ], parts: [ vecrv_fees, treasury ], tolerance_pct: 2, tolerance_abs: 1 }

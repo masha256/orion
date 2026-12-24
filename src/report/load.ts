@@ -204,7 +204,7 @@ export async function loadHolderYieldReport(db: Db, asset: AssetConfig, day?: st
     const rows = (await listActiveObservations(db, asset.id, key)).filter((o) => o.status === 'confirmed');
     return latestLevel(rows, asOf)?.value ?? null;
   };
-  // The run-rate lines below the line (CRV's vote incentives).
+  // The run-rate lines below the line (no asset has one since Phase 3 R7).
   const extra: Record<string, number | null> = {};
   for (const b of is.below_line ?? []) if (b.run_rate !== undefined && !(b.run_rate in extra)) extra[b.run_rate] = await level(b.run_rate);
   // The disclosed revenue line reads the metric its `disclosed` key names (VVV's run rate).

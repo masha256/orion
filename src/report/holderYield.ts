@@ -23,7 +23,7 @@ export interface ReportLevels {
   stakedSupply: number | null;
   lockedSupply: number | null;
   emissionRateAnnual: number | null;
-  /** Annual run rates of the below_line `run_rate` level metrics (CRV's vote incentives), by metric key. */
+  /** Annual run rates of the below_line `run_rate` level metrics, by metric key (no asset has one since Phase 3 R7). */
   extra: Record<string, number | null>;
   /** `income_statement.dilution` lines: the rate (tokens a year) and the cap (tokens), by line id; null when unread. */
   dilution?: Record<string, { rate: number | null; cap: number | null }>;
