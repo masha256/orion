@@ -57,7 +57,7 @@ CoinGecko commands, extends `rebuild-supply-levels` to the unlock rows, then del
 
 **Files:**
 - Create: `src/config/retiredHosts.ts`
-- Modify: `src/config/schema.ts` or `src/config/sources.ts` (where `sourceIssues` is called for the whole asset)
+- Modify: `src/config/schema.ts:160` (beside the `sourceIssues` loop)
 - Test: `tests/config/retiredHosts.test.ts`, `tests/app/proposals.test.ts`, `tests/agent/tools.test.ts`
 
 **Interfaces:**
@@ -80,11 +80,11 @@ it.each(['coingecko', 'https://notcoingecko.com/x', 'https://coingecko.com.examp
 ```
 
   Load tests, each through `parseAssetYaml` with and without a `prices` map: an `http_json` url, an `http_json` cross-check url, a
-  `schedule.unlocks_next_year` `citation.url`, and an `external_ids` value. Each throws `invalid_asset_config` with exactly
+  `schedule.unlocks_next_year` `citation.url`, and an `external_ids` value. Each throws `invalid_asset_config` with a message containing
   `metrics.<key>.source: names the retired host <host> (Phase 3 R8)`, `metrics.<key>.cross_checks.<i>.source: ...` or
   `external_ids.<key>: ...`. One test each for a proposal refused at filing (`tools.test.ts`) and at approval (`proposals.test.ts`).
 - [ ] **Step 2: Run them; they fail** (`npx vitest run tests/config/retiredHosts.test.ts`: module not found).
-- [ ] **Step 3: Implement**, called unconditionally wherever `sourceIssues` is called. An asset that names no such host loads
+- [ ] **Step 3: Implement**, called unconditionally beside `sourceIssues` in `schema.ts`. An asset that names no such host loads
   exactly as before.
 - [ ] **Step 4: Run** the three test files, then the full suite. Only baseline failures remain.
 - [ ] **Step 5: Commit** `feat(config): refuse retired hosts at load (<ID>)`.
@@ -164,14 +164,16 @@ it.each(['coingecko', 'https://notcoingecko.com/x', 'https://coingecko.com.examp
 - Delete: `src/ingest/sources/coingecko.ts`, `defillama.ts`, `defillamaShare.ts`, and the tests that only cover them
 - Modify: `src/config/{sources,load}.ts`, `src/ingest/{sourceId,run,apiFlow,tokenBackfill}.ts`, `src/ingest/sources/registry.ts`,
   `src/ingest/transport/http.ts`, `src/ingest/adapters/lit.ts`, `src/provenance/locator.ts`,
-  `src/report/{sourceTypes,incomeStatement}.ts`, `src/levels/levels.ts`, `src/registry/actions.ts`, `src/db/prices.ts` and every
+  `src/report/{sourceTypes,incomeStatement}.ts`, `src/levels/levels.ts`, `src/registry/actions.ts`,
+  `src/cli/commands/asset.ts`, `src/daemon/jobs/nightlyReport.ts`, `src/db/prices.ts` and every
   `coingeckoId:` literal, the 13 `assets/*.yaml`, `tools/sources-register/generate.ts`, `docs/ops/sources-register.md`
 - Test: `tests/config/retiredTypes.test.ts` (new), `tests/meta/retiredHosts.grep.test.ts` (new), `tests/assets/r1-third-party.test.ts`
 
 **Interfaces:**
 - Consumes: `retiredHostsIn` (Task 1).
 - Produces: `TokenInfo` without `coingeckoId`; `upsertToken` neither reads nor writes `coingecko_id`; `runLevels` keeps its
-  signature. `apiBackfillDays` and `ResumeResult.backfillDays` / `refillShort` go if nothing but `defillama` fed them.
+  signature. `apiBackfillDays`, `ResumeResult.backfillDays` and `refillShort` go, with their text in `asset.ts` and
+  `nightlyReport.ts`: only a `defillama` source could set them, so for every asset they are already null and false.
 
 - [ ] **Step 1: Write the failing tests.**
   - `retiredTypes.test.ts`: each of the three types, as a primary and as a cross-check, with and without `prices`, throws
