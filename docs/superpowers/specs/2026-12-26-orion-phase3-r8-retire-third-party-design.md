@@ -2,8 +2,8 @@
 
 Linear: RET-24
 
-Status: design approved by Mike 2026-12-26 ("Approve all: rebuild unlocks, both releases"); this written spec awaits
-review. Branch `ret-24-retire-third-party`, from `main` `839f15b`.
+Status: approved by Mike 2026-12-26 (design "Approve all: rebuild unlocks, both releases"; spec incl. J1-J4 approved).
+Branch `ret-24-retire-third-party`, from `main` `839f15b`.
 
 Parent: Phase 3 spec `2026-11-09-orion-phase3-third-party-removal-design.md` §3.5, §5 (R8). R8 is the last Phase 3 step.
 Scoping measurements: `~/.hermes/profiles/raymond/workspace/orion/phase3-r8-scoping/findings.md`.
@@ -17,7 +17,7 @@ Success:
 - a config naming a retired source type or host is refused at load, at proposal filing and at approval;
 - a test fails if `src/` or `assets/` names a retired host outside the one file that holds the list;
 - 0 observations on either env have source type `third_party` or name a retired host;
-- current reports for all 13 assets are the same before and after each release, apart from the config hash;
+- current reports for all 13 assets are the same before and after each release (a report carries no config hash);
 - `docs/ops/sources-register.md` is generated from the final code and lists no retired source.
 
 ## 2. Measured facts (2026-12-24 and 2026-12-26, read-only, prod and stage)
@@ -49,6 +49,7 @@ text describes the whole run's 7-day window, and each row's own day is one of th
 - Delete `coingeckoIssues`: the schema now refuses the type in every root, not only one with `prices.yaml` entries.
 - The rung names `third_party` and `market_data` stay in the vocabulary: the 0004 CHECK allows them and `data purge` must
   accept them. No source can produce either, so the `third_party` report flag and its inheritance through derived metrics go.
+  The report field `incomeStatement.provenance.thirdParty` stays, always `[]`, so the published payload keeps its shape.
 - Release A also stops reading and writing `tokens.coingecko_id`, so Release B can drop it.
 
 ### 3.2 Retired hosts refused
@@ -62,7 +63,7 @@ text describes the whole run's 7-day window, and each row's own day is one of th
 
 ### 3.3 Asset files
 Remove `external_ids.coingecko`, `coingecko_diem` and `defillama` from all 13. Hyperliquid's ids stay. All 13 config
-hashes move; the goldens are re-pinned and the diff must show only hashes.
+hashes move; no report golden may change.
 
 ### 3.4 One-time commands removed
 Delete `data reprice`, `data rebuild-price-levels` and `data purge-prices`, with `src/db/reprice.ts`, `src/db/priceLevels.ts`,
@@ -87,6 +88,9 @@ terms sentences. Commercial-use terms stay `unknown` until someone reads them. U
 (an R8 block for each release) and `docs/ops/postgres.md`.
 
 ## 4. Release B: cleanup migration `0009` (`-- breaking`, shipped alone)
+
+Built on its own branch, `ret-24-r8b-cleanup`, and merged only after Release A is on prod: a tag cut from a `main` that
+holds `0009` is a breaking release.
 
 In one transaction:
 1. Delete the F6 rows: `superseded_by` set, `metric_key` starting `flow_usd`, `source_type = 'log_scan'`,
@@ -116,7 +120,7 @@ on-chain level is 2026-09-20; the proof records which past days change.
 1. **Prerequisite: R7 finished on both envs.** On 2026-12-26 both run `orion-2026.12.24.1`. Stage holds 191 days of CRV
    vote incentives. Prod holds none yet and a job was running there.
 2. **Release A proof** on a prod copy taken after R7 is finished: old release against new for all 13 assets. Current
-   reports identical apart from the config hash. After the rebuild and purge, LIT's past days differ only by F5's amounts
+   reports identical. After the rebuild and purge, LIT's past days differ only by F5's amounts
    and PUMP's not at all.
 3. Stage: deploy, rebuild, purge, one scheduled nightly soak. Prod on Mike's go, same steps.
 4. **Release B proof** on a fresh prod copy after Release A is on prod: the same comparison. Then stage, one nightly, and
