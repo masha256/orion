@@ -53,7 +53,7 @@ CoinGecko commands, extends `rebuild-supply-levels` to the unlock rows, then del
 
 ---
 
-### Task 1: Retired hosts refused at load
+### Task 1: Retired hosts refused at load — RET-375
 
 **Files:**
 - Create: `src/config/retiredHosts.ts`
@@ -89,7 +89,7 @@ it.each(['coingecko', 'https://notcoingecko.com/x', 'https://coingecko.com.examp
 - [ ] **Step 4: Run** the three test files, then the full suite. Only baseline failures remain.
 - [ ] **Step 5: Commit** `feat(config): refuse retired hosts at load (<ID>)`.
 
-### Task 2: One-time CoinGecko commands removed
+### Task 2: One-time CoinGecko commands removed — RET-376
 
 **Files:**
 - Delete: `src/db/reprice.ts`, `src/db/priceLevels.ts`, `tests/db/reprice.test.ts`, `tests/db/priceLevels.test.ts`, `tests/cli/reprice.cli.test.ts`
@@ -109,7 +109,7 @@ it.each(['coingecko', 'https://notcoingecko.com/x', 'https://coingecko.com.examp
   `git grep -nE "priceLevels|reprice\.js|purgePrices" src tests` prints nothing.
 - [ ] **Step 5: Commit** `refactor(data): drop the finished CoinGecko one-time commands (<ID>)`.
 
-### Task 3: Unlock rows rebuilt from the cited schedule
+### Task 3: Unlock rows rebuilt from the cited schedule — RET-377
 
 **Files:**
 - Modify: `src/db/supplyLevels.ts`, `src/cli/commands/data.ts` (output and help text)
@@ -140,7 +140,7 @@ it.each(['coingecko', 'https://notcoingecko.com/x', 'https://coingecko.com.examp
 - [ ] **Step 4: Run** `tests/db/unlockRebuild.test.ts tests/db/supplyLevels.test.ts tests/cli/supplyLevels.cli.test.ts`, then the full suite.
 - [ ] **Step 5: Commit** `feat(data): rebuild unlock rows from the cited schedule (<ID>)`.
 
-### Task 4: Test fixtures off the retired types
+### Task 4: Test fixtures off the retired types — RET-378
 
 **Files:**
 - Modify: `tests/helpers/ingestAsset.ts`, `tests/helpers/agentWorld.ts`, `tests/fixtures/aero.yaml`, `tests/fixtures/hype.yaml`, and each
@@ -158,7 +158,7 @@ it.each(['coingecko', 'https://notcoingecko.com/x', 'https://coingecko.com.examp
 - [ ] **Step 3: Run** the full suite: the same number of tests as before this task, and only baseline failures.
 - [ ] **Step 4: Commit** `test: move shared fixtures off the retired source types (<ID>)`.
 
-### Task 5: Source types, adapter and slugs deleted
+### Task 5: Source types, adapter and slugs deleted — RET-379
 
 **Files:**
 - Delete: `src/ingest/sources/coingecko.ts`, `defillama.ts`, `defillamaShare.ts`, and the tests that only cover them
@@ -191,7 +191,7 @@ it.each(['coingecko', 'https://notcoingecko.com/x', 'https://coingecko.com.examp
 - [ ] **Step 5: Run** every gate. `git diff --stat` shows no report golden changed.
 - [ ] **Step 6: Commit** `feat!: delete the DefiLlama and CoinGecko source types (<ID>)`.
 
-### Task 6: Docs and Release A runbook
+### Task 6: Docs and Release A runbook — RET-380
 
 **Files:**
 - Modify: `README.md`, `run-daily.sh` (comment), `scripts/provision/files/env.template`, `docs/ops/deploy.md`, `docs/ops/postgres.md`,
@@ -213,7 +213,7 @@ it.each(['coingecko', 'https://notcoingecko.com/x', 'https://coingecko.com.examp
 - [ ] **Step 4: Check** every command and flag against `src/cli/commands/data.ts` and `orion-remote`. Run the full suite.
 - [ ] **Step 5: Commit** `docs(ops): Phase 3 R8 release A (<ID>)`.
 
-### Task 7: Release A proof, stage and prod (controller)
+### Task 7: Release A proof, stage and prod (controller) — RET-381
 
 - [ ] **Step 1: Final whole-branch review** and its one fix wave, then the PR.
 - [ ] **Step 2: Wait for R7** to be finished on prod, by Task 6's prerequisite check.
@@ -224,7 +224,7 @@ it.each(['coingecko', 'https://notcoingecko.com/x', 'https://coingecko.com.examp
 - [ ] **Step 4: Merge, tag, deploy stage,** run the block, and wait for one scheduled nightly with no failed source.
 - [ ] **Step 5: Ask Mike for the prod go** with the proof table. On his go, run the same block on prod.
 
-### Task 8: Migration 0009
+### Task 8: Migration 0009 — RET-382
 
 **Files** (branch `ret-24-r8b-cleanup`, from Release A's head):
 - Create: `src/db/pg/migrations/0009_retire_coingecko.sql`
@@ -255,7 +255,7 @@ ALTER TABLE tokens DROP COLUMN coingecko_id;
   `deploy.sh <env> <tag> --breaking`, 0 and 0 after it, the dump's name, and that the only undo is Mike restoring that dump.
 - [ ] **Step 6: Commit** `feat(db)!: 0009 drops the CoinGecko leftovers (<ID>)`.
 
-### Task 9: Release B proof, stage and prod (controller)
+### Task 9: Release B proof, stage and prod (controller) — RET-383
 
 - [ ] **Step 1: Review** the branch and open its PR, marked "do not merge before Release A is on prod".
 - [ ] **Step 2: Proof on a fresh prod copy** taken after Release A is on prod: 13 assets, yesterday and 91 days back, 0 differences.
